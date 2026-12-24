@@ -38,6 +38,8 @@ export class CircularMallWorld {
   private lightShafts: THREE.Mesh[] = [];
   private treeStar!: THREE.Mesh;
   private fairyMesh!: THREE.InstancedMesh;
+  private snowMesh?: THREE.InstancedMesh;
+  private snowPositions: { x: number; y: number; z: number; speed: number }[] = [];
   private contactShadowInstances: { x: number; y: number; z: number; sx: number; sz: number }[] = [];
 
   constructor(scene: THREE.Scene, isMobile: boolean) {
@@ -45,15 +47,15 @@ export class CircularMallWorld {
     scene.add(this.group);
 
     // Atmospheric depth: subtle cool-warm festive exponential fog
-    scene.fog = new THREE.FogExp2(0x141724, 0.0098);
-    scene.background = new THREE.Color(0x0d101a);
+    scene.fog = new THREE.FogExp2(0x0a0d18, 0.0122);
+    scene.background = new THREE.Color(0x060811);
 
     // Hemisphere ambient fill (cool skylight above, warm terrazzo bounce below)
-    const hemi = new THREE.HemisphereLight(0xb8d0ff, 0x3b2a1e, 0.65);
+    const hemi = new THREE.HemisphereLight(0x3a5694, 0x2c1a12, 0.34);
     this.group.add(hemi);
 
     // Main skylight DirectionalLight with tight PCFSoftShadowMap frustum
-    this.dirLight = new THREE.DirectionalLight(0xfff1dc, 1.85);
+    this.dirLight = new THREE.DirectionalLight(0xffcf94, 1.38);
     this.dirLight.position.set(16, 32, 12);
     this.dirLight.castShadow = true;
     const shadowRes = isMobile ? 512 : 1024;
@@ -90,6 +92,7 @@ export class CircularMallWorld {
     this.buildChristmasTreeCenterpiece();
     this.buildVolumetricLightShafts();
     this.buildRadialWings();
+    this.buildBlackFridayChaosProps();
     this.buildStaticContactShadows();
   }
 
@@ -742,6 +745,261 @@ export class CircularMallWorld {
     }
   }
 
+  private buildBlackFridayChaosProps(): void {
+    const _m = new THREE.Matrix4();
+    const _p = new THREE.Vector3();
+    const _q = new THREE.Quaternion();
+    const _e = new THREE.Euler();
+    const _s = new THREE.Vector3();
+
+    const metalMat = this.makePBRMat("gunmetal", 1, 1, { metalness: 0.85, roughness: 0.32, envMapIntensity: 1.4 });
+    const woodMat = this.makePBRMat("darkWood", 1, 1, { roughness: 0.64, metalness: 0.08 });
+    const pineMat = this.makePBRMat("pineFoliage", 1, 1, { roughness: 0.82, color: 0x1c4a2b });
+    const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xe6eef8, roughness: 0.72, metalness: 0.02 });
+    const giftRedMat = this.makePBRMat("giftWrap", 1, 1, { roughness: 0.45, color: 0xc82333 });
+    const giftGoldMat = this.makePBRMat("giftWrap", 1, 1, { roughness: 0.38, metalness: 0.25, color: 0xd9a438 });
+    const bagGreenMat = this.makePBRMat("fabricDark", 1, 1, { roughness: 0.78, color: 0x1e6b43 });
+
+    // A. Deep winter night-blue skylight dome backdrop & falling snow streaks above skylight
+    const nightDomeGeo = new THREE.SphereGeometry(28.5, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.48);
+    const nightDomeMat = new THREE.MeshBasicMaterial({
+      color: 0x071024,
+      side: THREE.BackSide,
+      fog: false,
+    });
+    const nightDome = new THREE.Mesh(nightDomeGeo, nightDomeMat);
+    nightDome.position.y = 14.5;
+    this.group.add(nightDome);
+
+    const snowCount = 90;
+    const snowGeo = new THREE.BoxGeometry(0.05, 0.36, 0.05);
+    const snowMat = new THREE.MeshBasicMaterial({ color: 0xdcecff, transparent: true, opacity: 0.62 });
+    this.snowMesh = new THREE.InstancedMesh(snowGeo, snowMat, snowCount);
+    for (let i = 0; i < snowCount; i++) {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const rad = 2.0 + ((i * 7.3) % 20.5);
+      const sp = { x: Math.cos(ang) * rad, y: 15.5 + (i % 12) * 1.1, z: Math.sin(ang) * rad, speed: 2.2 + (i % 4) * 0.7 };
+      this.snowPositions.push(sp);
+      _p.set(sp.x, sp.y, sp.z);
+      _q.identity();
+      _s.set(1, 1, 1);
+      _m.compose(_p, _q, _s);
+      this.snowMesh.setMatrixAt(i, _m);
+    }
+    this.group.add(this.snowMesh);
+
+    // B. Warm draped golden fairy-light garlands along 2F (OG1) balcony railing
+    const garlandCount = 144;
+    const garlandGeo = new THREE.SphereGeometry(0.075, 6, 5);
+    const garlandMat = new THREE.MeshBasicMaterial({ color: 0xffd275 });
+    const garlandMesh = new THREE.InstancedMesh(garlandGeo, garlandMat, garlandCount);
+    for (let i = 0; i < garlandCount; i++) {
+      const a = (i / garlandCount) * Math.PI * 2;
+      const drape = Math.sin(a * 18) * 0.24;
+      _p.set(Math.cos(a) * (BALCONY_INNER_RADIUS + 0.12), OG1_HEIGHT + 0.85 - Math.abs(drape), Math.sin(a) * (BALCONY_INNER_RADIUS + 0.12));
+      _q.identity();
+      _s.setScalar(0.85 + (i % 3) * 0.22);
+      _m.compose(_p, _q, _s);
+      garlandMesh.setMatrixAt(i, _m);
+    }
+    this.group.add(garlandMesh);
+
+    // C. Instanced Mall Benches (ring around Atrium + wings)
+    const benchCoords: { x: number; z: number; rot: number }[] = [
+      { x: 9.2, z: 7.4, rot: -0.65 },
+      { x: -9.4, z: 7.2, rot: 0.65 },
+      { x: 10.5, z: -6.8, rot: -2.4 },
+      { x: -10.2, z: -7.1, rot: 2.4 },
+      { x: 17.5, z: 12.0, rot: 0.5 },
+      { x: -17.5, z: 11.8, rot: -0.5 },
+    ];
+    for (const w of WINGS) {
+      if (w.id === "atrium") continue;
+      const c = Math.cos(w.angleRad);
+      const s = Math.sin(w.angleRad);
+      benchCoords.push({ x: c * 33 - s * 4.8, z: s * 33 + c * 4.8, rot: w.angleRad });
+      benchCoords.push({ x: c * 43 + s * 4.8, z: s * 43 - c * 4.8, rot: w.angleRad + Math.PI });
+    }
+    const benchSeatGeo = ensureUV2(new THREE.BoxGeometry(2.1, 0.14, 0.62));
+    const benchLegGeo = ensureUV2(new THREE.BoxGeometry(1.9, 0.38, 0.52));
+    const benchSeats = new THREE.InstancedMesh(benchSeatGeo, woodMat, benchCoords.length);
+    const benchLegs = new THREE.InstancedMesh(benchLegGeo, metalMat, benchCoords.length);
+    benchSeats.castShadow = true;
+    benchSeats.receiveShadow = true;
+    benchCoords.forEach((b, i) => {
+      _e.set(0, b.rot, 0);
+      _q.setFromEuler(_e);
+      _s.set(1, 1, 1);
+      _p.set(b.x, 0.44, b.z);
+      _m.compose(_p, _q, _s);
+      benchSeats.setMatrixAt(i, _m);
+      _p.set(b.x, 0.19, b.z);
+      _m.compose(_p, _q, _s);
+      benchLegs.setMatrixAt(i, _m);
+      this.contactShadowInstances.push({ x: b.x, y: 0.015, z: b.z, sx: 2.4, sz: 1.0 });
+    });
+    this.group.add(benchSeats, benchLegs);
+
+    // D. Overturned Metal Shopping Carts (Dead Rising 4 Black Friday chaos!)
+    const cartSpots: { x: number; z: number; rotY: number; tip: number }[] = [
+      { x: -6.4, z: 10.6, rotY: 0.4, tip: 1.38 },
+      { x: 7.2, z: 12.2, rotY: -1.1, tip: 1.42 },
+      { x: -12.8, z: 3.5, rotY: 2.1, tip: 0.0 },
+      { x: 13.4, z: -2.6, rotY: 0.8, tip: 1.40 },
+      { x: -4.2, z: -12.5, rotY: -0.7, tip: 1.36 },
+      { x: 5.8, z: -14.2, rotY: 1.8, tip: 0.0 },
+      { x: 29.0, z: 2.2, rotY: 0.5, tip: 1.4 },
+      { x: -30.0, z: -2.8, rotY: -1.4, tip: 1.38 },
+      { x: 2.5, z: -31.5, rotY: 2.3, tip: 1.42 },
+      { x: 21.5, z: -22.0, rotY: 0.2, tip: 0.0 },
+    ];
+    const cartBasketGeo = ensureUV2(new THREE.BoxGeometry(0.62, 0.52, 0.92));
+    const cartFrameGeo = ensureUV2(new THREE.BoxGeometry(0.58, 0.14, 0.88));
+    const cartMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b0, metalness: 0.88, roughness: 0.28, wireframe: false });
+    const cartBaskets = new THREE.InstancedMesh(cartBasketGeo, cartMat, cartSpots.length);
+    const cartFrames = new THREE.InstancedMesh(cartFrameGeo, metalMat, cartSpots.length);
+    cartBaskets.castShadow = true;
+    cartSpots.forEach((c, i) => {
+      _e.set(0, c.rotY, c.tip);
+      _q.setFromEuler(_e);
+      _s.set(1, 1, 1);
+      const cy = c.tip > 0.5 ? 0.34 : 0.64;
+      _p.set(c.x, cy, c.z);
+      _m.compose(_p, _q, _s);
+      cartBaskets.setMatrixAt(i, _m);
+      _p.set(c.x, c.tip > 0.5 ? 0.28 : 0.22, c.z);
+      _m.compose(_p, _q, _s);
+      cartFrames.setMatrixAt(i, _m);
+      this.contactShadowInstances.push({ x: c.x, y: 0.015, z: c.z, sx: 1.25, sz: 1.25 });
+    });
+    this.group.add(cartBaskets, cartFrames);
+
+    // E. Potted Snow-Dusted Pine Planters around Atrium & Wings
+    const planterSpots: [number, number][] = [];
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + 0.18;
+      planterSpots.push([Math.cos(a) * 18.8, Math.sin(a) * 18.8]);
+    }
+    const potGeo = ensureUV2(new THREE.CylinderGeometry(0.52, 0.42, 0.62, 10));
+    const pineGeo = ensureUV2(new THREE.ConeGeometry(0.76, 1.85, 8));
+    const snowGeoTop = ensureUV2(new THREE.ConeGeometry(0.42, 0.65, 8));
+    const pots = new THREE.InstancedMesh(potGeo, woodMat, planterSpots.length);
+    const pines = new THREE.InstancedMesh(pineGeo, pineMat, planterSpots.length);
+    const snowCaps = new THREE.InstancedMesh(snowGeoTop, snowCapMat, planterSpots.length);
+    pines.castShadow = true;
+    planterSpots.forEach(([px, pz], i) => {
+      _q.identity();
+      _s.set(1, 1, 1);
+      _p.set(px, 0.31, pz);
+      _m.compose(_p, _q, _s);
+      pots.setMatrixAt(i, _m);
+      _p.set(px, 1.48, pz);
+      _m.compose(_p, _q, _s);
+      pines.setMatrixAt(i, _m);
+      _p.set(px, 2.12, pz);
+      _m.compose(_p, _q, _s);
+      snowCaps.setMatrixAt(i, _m);
+      this.contactShadowInstances.push({ x: px, y: 0.015, z: pz, sx: 1.5, sz: 1.5 });
+    });
+    this.group.add(pots, pines, snowCaps);
+
+    // F. Holiday Kiosks / Stalls (4 festive booths around outer Atrium)
+    const kioskAngles = [0.55, 2.25, 3.85, 5.45];
+    const kioskCounterGeo = ensureUV2(new THREE.BoxGeometry(3.2, 1.05, 1.6));
+    const kioskRoofGeo = ensureUV2(new THREE.ConeGeometry(2.35, 0.95, 4));
+    const kiosks = new THREE.InstancedMesh(kioskCounterGeo, woodMat, kioskAngles.length);
+    const kioskRoofs = new THREE.InstancedMesh(kioskRoofGeo, giftRedMat, kioskAngles.length);
+    kiosks.castShadow = true;
+    kioskRoofs.castShadow = true;
+    kioskAngles.forEach((a, i) => {
+      const kx = Math.cos(a) * 15.2;
+      const kz = Math.sin(a) * 15.2;
+      _e.set(0, -a + Math.PI * 0.5, 0);
+      _q.setFromEuler(_e);
+      _s.set(1, 1, 1);
+      _p.set(kx, 0.525, kz);
+      _m.compose(_p, _q, _s);
+      kiosks.setMatrixAt(i, _m);
+      _e.set(0, -a + Math.PI * 0.25, 0);
+      _q.setFromEuler(_e);
+      _p.set(kx, 2.65, kz);
+      _m.compose(_p, _q, _s);
+      kioskRoofs.setMatrixAt(i, _m);
+      this.contactShadowInstances.push({ x: kx, y: 0.015, z: kz, sx: 3.6, sz: 2.1 });
+    });
+    this.group.add(kiosks, kioskRoofs);
+
+    // G. Scattered Gift Boxes, Shopping Bags & Fallen Sale Signs (Black Friday clutter)
+    const clutterCount = 34;
+    const boxGeo = ensureUV2(new THREE.BoxGeometry(0.46, 0.36, 0.42));
+    const bagGeo = ensureUV2(new THREE.BoxGeometry(0.32, 0.44, 0.16));
+    const boxes = new THREE.InstancedMesh(boxGeo, giftGoldMat, clutterCount);
+    const bags = new THREE.InstancedMesh(bagGeo, bagGreenMat, clutterCount);
+    for (let i = 0; i < clutterCount; i++) {
+      const a = (i * 2.17) % (Math.PI * 2);
+      const rad = 6.2 + ((i * 3.7) % 16.5);
+      const cx = Math.cos(a) * rad;
+      const cz = Math.sin(a) * rad;
+      _e.set((i % 3 === 0 ? 0.35 : 0), a * 1.7, (i % 4 === 0 ? 0.4 : 0));
+      _q.setFromEuler(_e);
+      _s.setScalar(0.75 + (i % 4) * 0.22);
+      _p.set(cx, 0.18, cz);
+      _m.compose(_p, _q, _s);
+      boxes.setMatrixAt(i, _m);
+
+      _e.set(1.35, a + 0.8, 0.2);
+      _q.setFromEuler(_e);
+      _s.setScalar(0.85 + (i % 3) * 0.18);
+      _p.set(cx + 0.65, 0.10, cz - 0.52);
+      _m.compose(_p, _q, _s);
+      bags.setMatrixAt(i, _m);
+    }
+    this.group.add(boxes, bags);
+
+    // H. Glowing Recessed Shopfront Display Windows & Festive Neon Sign Strips in all 5 Radial Wings
+    const wingList = WINGS.filter(w => w.id !== "atrium");
+    const winGeo = new THREE.PlaneGeometry(4.8, 3.2);
+    const winMat = new THREE.MeshStandardMaterial({
+      color: 0xffdfab,
+      emissive: 0xffa64d,
+      emissiveIntensity: 1.55,
+      roughness: 0.22,
+      metalness: 0.15,
+    });
+    const neonGeo = new THREE.BoxGeometry(5.0, 0.22, 0.16);
+    const neonCrimson = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
+    const neonEmerald = new THREE.MeshBasicMaterial({ color: 0x2ee88a });
+
+    const winMesh = new THREE.InstancedMesh(winGeo, winMat, wingList.length * 4);
+    const neonMeshA = new THREE.InstancedMesh(neonGeo, neonCrimson, wingList.length * 2);
+    const neonMeshB = new THREE.InstancedMesh(neonGeo, neonEmerald, wingList.length * 2);
+    let wi = 0, na = 0, nb = 0;
+
+    for (const w of wingList) {
+      const ca = Math.cos(w.angleRad);
+      const sa = Math.sin(w.angleRad);
+      for (const dist of [32, 44]) {
+        for (const side of [-1, 1]) {
+          const wx = ca * dist - sa * (side * (WING_HALF_WIDTH - 0.18));
+          const wz = sa * dist + ca * (side * (WING_HALF_WIDTH - 0.18));
+          const faceRot = -w.angleRad + (side > 0 ? Math.PI : 0);
+          _e.set(0, faceRot, 0);
+          _q.setFromEuler(_e);
+          _s.set(1, 1, 1);
+          _p.set(wx, 2.05, wz);
+          _m.compose(_p, _q, _s);
+          winMesh.setMatrixAt(wi++, _m);
+
+          _p.set(wx, 3.95, wz);
+          _m.compose(_p, _q, _s);
+          if (side > 0) neonMeshA.setMatrixAt(na++, _m);
+          else neonMeshB.setMatrixAt(nb++, _m);
+        }
+      }
+    }
+    this.group.add(winMesh, neonMeshA, neonMeshB);
+  }
+
   private buildStaticContactShadows(): void {
     if (this.contactShadowInstances.length === 0) return;
     const geo = new THREE.PlaneGeometry(1, 1);
@@ -770,6 +1028,21 @@ export class CircularMallWorld {
     this.dirLight.target.position.set(playerPos.x, 0, playerPos.z);
     this.dirLight.position.set(playerPos.x + 14, 30, playerPos.z + 10);
     this.dirLight.target.updateMatrixWorld();
+
+    if (this.snowMesh && this.snowPositions.length > 0) {
+      const sm = new THREE.Matrix4();
+      const sp = new THREE.Vector3();
+      const sq = new THREE.Quaternion();
+      const ss = new THREE.Vector3(1, 1, 1);
+      for (let i = 0; i < this.snowPositions.length; i++) {
+        const p = this.snowPositions[i];
+        const y = 15.2 + ((p.y - 15.2 - elapsed * p.speed) % 12 + 12) % 12;
+        sp.set(p.x + Math.sin(elapsed * 0.7 + i) * 0.35, y, p.z);
+        sm.compose(sp, sq, ss);
+        this.snowMesh.setMatrixAt(i, sm);
+      }
+      this.snowMesh.instanceMatrix.needsUpdate = true;
+    }
 
     // Gentle star rotation & volumetric light breathing
     if (this.treeStar) {

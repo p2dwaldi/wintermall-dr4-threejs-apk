@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { InputState, WeaponDef } from "../types";
 import { CircularMallWorld } from "../world/CircularMallWorld";
 import { ensureUV2, getContactShadowTexture, getPBRTextures } from "../world/proceduralTextures";
@@ -46,6 +47,10 @@ export class HankPlayer {
   public readonly weaponLight: THREE.PointLight; // 6th & final PointLight in scene
 
   private currentWeaponMesh: THREE.Group | null = null;
+  private fallbackGroup = new THREE.Group();
+  private glbRoot: THREE.Object3D | null = null;
+  private glbNodes: Partial<Record<"Torso" | "Head" | "ArmL" | "ArmR" | "LegL" | "LegR" | "WeaponMount", THREE.Object3D>> = {};
+  public readonly readyPromise: Promise<boolean>;
   private attackHitPending = false;
   private attackHitDelay = 0;
   private pendingHeavy = false;
@@ -54,6 +59,7 @@ export class HankPlayer {
     this.root.name = "HankPlayer";
     this.root.position.copy(this.position);
     this.root.add(this.bodyGroup);
+    this.bodyGroup.add(this.fallbackGroup);
     scene.add(this.root);
 
     const fabricTex = getPBRTextures("fabricDark", 1, 1);
@@ -113,7 +119,7 @@ export class HankPlayer {
     // Torso (leather winter jacket)
     const torso = makePart(new THREE.BoxGeometry(0.54, 0.68, 0.30), jacketMat);
     torso.position.y = 1.18;
-    this.bodyGroup.add(torso);
+    this.fallbackGroup.add(torso);
 
     // Scarf (festive dark red accent)
     const scarfMat = new THREE.MeshStandardMaterial({
@@ -126,16 +132,16 @@ export class HankPlayer {
     });
     const scarf = makePart(new THREE.CylinderGeometry(0.18, 0.21, 0.14, 10), scarfMat);
     scarf.position.y = 1.54;
-    this.bodyGroup.add(scarf);
+    this.fallbackGroup.add(scarf);
 
     // Head + Hair
     const head = makePart(new THREE.SphereGeometry(0.175, 12, 10), skinMat);
     head.position.y = 1.72;
-    this.bodyGroup.add(head);
+    this.fallbackGroup.add(head);
 
     const hair = makePart(new THREE.SphereGeometry(0.182, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
     hair.position.set(0, 1.75, -0.02);
-    this.bodyGroup.add(hair);
+    this.fallbackGroup.add(hair);
 
     // Arms
     this.rightArmPivot.position.set(0.35, 1.46, 0);
@@ -145,26 +151,26 @@ export class HankPlayer {
     this.weaponSocket.position.set(0, -0.54, 0.08);
     this.weaponSocket.rotation.x = Math.PI * 0.42;
     this.rightArmPivot.add(this.weaponSocket);
-    this.bodyGroup.add(this.rightArmPivot);
+    this.fallbackGroup.add(this.rightArmPivot);
 
     this.leftArmPivot.position.set(-0.35, 1.46, 0);
     const lArm = makePart(new THREE.CapsuleGeometry(0.085, 0.44, 4, 8), jacketMat);
     lArm.position.y = -0.26;
     this.leftArmPivot.add(lArm);
-    this.bodyGroup.add(this.leftArmPivot);
+    this.fallbackGroup.add(this.leftArmPivot);
 
     // Legs
     this.leftLegPivot.position.set(-0.15, 0.84, 0);
     const lLeg = makePart(new THREE.CapsuleGeometry(0.095, 0.58, 4, 8), pantsMat);
     lLeg.position.y = -0.36;
     this.leftLegPivot.add(lLeg);
-    this.bodyGroup.add(this.leftLegPivot);
+    this.fallbackGroup.add(this.leftLegPivot);
 
     this.rightLegPivot.position.set(0.15, 0.84, 0);
     const rLeg = makePart(new THREE.CapsuleGeometry(0.095, 0.58, 4, 8), pantsMat);
     rLeg.position.y = -0.36;
     this.rightLegPivot.add(rLeg);
-    this.bodyGroup.add(this.rightLegPivot);
+    this.fallbackGroup.add(this.rightLegPivot);
 
     // Grounded Contact Shadow plane
     const csGeo = new THREE.PlaneGeometry(1.15, 1.15);
@@ -185,6 +191,52 @@ export class HankPlayer {
     this.root.add(this.weaponLight);
 
     this.equipWeapon(initialWeapon);
+
+    // Load sculpted Blender 5.3.1 PBR GLB for Hank (1.82m, feet strictly at Y=0, wired AO)
+    const loader = new GLTFLoader();
+    this.readyPromise = new Promise<boolean>((resolve) => {
+      loader.load(
+        "/models/hank_hero.glb",
+        (gltf) => {
+          const model = gltf.scene;
+          // Blender +Y nose exports to glTF -Z; rotate PI around Y so Hank faces +Z local forward
+          model.rotation.y = Math.PI;
+          model.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) {
+              const mesh = obj as THREE.Mesh;
+              mesh.castShadow = true;
+              mesh.receiveShadow = true;
+              ensureUV2(mesh.geometry);
+              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              for (const m of mats) {
+                const sm = m as THREE.MeshStandardMaterial;
+                if (sm && sm.isMeshStandardMaterial) {
+                  sm.envMapIntensity = 1.45;
+                  sm.needsUpdate = true;
+                }
+              }
+            }
+            if (["Torso", "Head", "ArmL", "ArmR", "LegL", "LegR", "WeaponMount"].includes(obj.name)) {
+              this.glbNodes[obj.name as keyof typeof this.glbNodes] = obj;
+            }
+          });
+          this.glbRoot = model;
+          this.bodyGroup.add(model);
+          this.fallbackGroup.visible = false;
+
+          // Reparent weaponSocket to sculpted right hand WeaponMount!
+          const mount = this.glbNodes.WeaponMount || this.glbNodes.ArmR;
+          if (mount) {
+            this.weaponSocket.position.set(0, 0, 0);
+            this.weaponSocket.rotation.set(-Math.PI * 0.42, 0, 0);
+            mount.add(this.weaponSocket);
+          }
+          resolve(true);
+        },
+        undefined,
+        () => resolve(false)
+      );
+    });
   }
 
   public equipWeapon(weapon: WeaponDef): void {
@@ -210,6 +262,40 @@ export class HankPlayer {
       this.yaw = faceYaw;
       this.cameraYaw = faceYaw;
     }
+    // Mirror articulated animations onto sculpted Blender GLB limb nodes (rotated PI around Y, so invert X pitch cleanly)
+    if (this.glbRoot) {
+      const swing = Math.sin(this.walkCycle) * 0.58;
+      if (this.glbNodes.LegL) this.glbNodes.LegL.rotation.x = -swing;
+      if (this.glbNodes.LegR) this.glbNodes.LegR.rotation.x = swing;
+      if (this.glbNodes.ArmL) this.glbNodes.ArmL.rotation.x = swing * 0.72;
+      if (this.glbNodes.ArmR) {
+        if (this.attackTimer > 0) {
+          const t = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
+          const slash = Math.sin(t * Math.PI);
+          this.glbNodes.ArmR.rotation.x = 0.65 - slash * (this.attackIsHeavy ? 2.35 : 1.85);
+          this.glbNodes.ArmR.rotation.z = -slash * 0.45;
+        } else {
+          this.glbNodes.ArmR.rotation.x = 0.25 - swing * 0.55;
+          this.glbNodes.ArmR.rotation.z = 0;
+        }
+      }
+      if (this.glbNodes.Torso) {
+        this.glbNodes.Torso.rotation.y = this.attackTimer > 0 ? Math.sin((1 - this.attackTimer / Math.max(0.01, this.attackDuration)) * Math.PI) * 0.28 : 0;
+      }
+    }
+
+    // Animate Flammenschwert ember particles if equipped
+    if (this.currentWeaponMesh) {
+      const embers = this.currentWeaponMesh.getObjectByName("FlameEmbers");
+      if (embers) {
+        const tNow = performance.now() * 0.008;
+        embers.children.forEach((ch, idx) => {
+          ch.scale.setScalar(0.75 + 0.45 * Math.sin(tNow + idx * 1.1));
+          ch.rotation.y = tNow + idx;
+        });
+      }
+    }
+
     this.root.position.copy(this.position);
     this.bodyGroup.rotation.y = this.yaw;
   }

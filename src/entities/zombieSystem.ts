@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ElementType, WeaponDef, ZombieArchetype, ZoneId } from "../types";
 import { CircularMallWorld, WINGS } from "../world/CircularMallWorld";
 import { DR4GoreSystem } from "../vfx/dr4GoreSystem";
@@ -11,6 +12,7 @@ export interface ZombieEntity {
   zone: ZoneId;
   isBoss: boolean;
   mesh: THREE.Group;
+  glbNodes?: Partial<Record<"Torso" | "Head" | "ArmL" | "ArmR" | "LegL" | "LegR", THREE.Object3D>>;
   position: THREE.Vector3;
   yaw: number;
   hp: number;
@@ -75,6 +77,8 @@ export class ZombieSystem {
   private readonly group = new THREE.Group();
   private readonly contactShadows: THREE.InstancedMesh;
   private readonly maxEntities = 64;
+  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss", THREE.Group>> = {};
+  public readonly readyPromise: Promise<boolean>;
 
   // Shared geometries for low memory & high batching efficiency
   private readonly torsoGeo = ensureUV2(new THREE.BoxGeometry(0.5, 0.66, 0.28));
@@ -108,6 +112,104 @@ export class ZombieSystem {
     scene.add(this.contactShadows);
 
     this.spawnInitialMallPopulation();
+
+    const loader = new GLTFLoader();
+    const loadOne = (key: "shopper" | "staff" | "boss", url: string) =>
+      new Promise<boolean>((resolve) => {
+        loader.load(
+          url,
+          (gltf) => {
+            this.glbTemplates[key] = gltf.scene;
+            resolve(true);
+          },
+          undefined,
+          () => resolve(false)
+        );
+      });
+
+    this.readyPromise = Promise.all([
+      loadOne("shopper", "/models/zombie_shopper.glb"),
+      loadOne("staff", "/models/zombie_staff.glb"),
+      loadOne("boss", "/models/boss_maniac.glb"),
+    ]).then((results) => {
+      // Upgrade already-spawned zombies seamlessly to sculpted Blender GLBs
+      for (const z of this.entities) {
+        if (!z.alive) continue;
+        this.attachSculptedModelToEntity(z);
+      }
+      return results.every(Boolean);
+    });
+  }
+
+  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" {
+    if (isBoss) return "boss";
+    if (
+      archetype === "food_chef" ||
+      archetype === "food_barista" ||
+      archetype === "security_guard" ||
+      archetype === "retail_clerk" ||
+      archetype === "santa_elf"
+    ) {
+      return "staff";
+    }
+    return "shopper";
+  }
+
+  private attachSculptedModelToEntity(z: ZombieEntity): void {
+    const spec = ARCHETYPE_SPECS[z.archetype];
+    const key = this.getTemplateKey(z.archetype, z.isBoss);
+    const tpl = this.glbTemplates[key];
+    if (!tpl) return;
+
+    // Clear fallback children
+    while (z.mesh.children.length > 0) {
+      z.mesh.remove(z.mesh.children[0]);
+    }
+
+    const clone = tpl.clone(true);
+    clone.rotation.y = Math.PI; // Blender +Y -> glTF -Z -> rotate PI so zombie faces +Z forward
+    const nodes: NonNullable<ZombieEntity["glbNodes"]> = {};
+
+    clone.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        ensureUV2(mesh.geometry);
+        // Clone materials so each zombie can flash red / burn / freeze / tint uniform independently
+        if (Array.isArray(mesh.material)) {
+          mesh.material = mesh.material.map((m) => {
+            const cm = m.clone();
+            const sm = cm as THREE.MeshStandardMaterial;
+            if (sm.isMeshStandardMaterial) sm.envMapIntensity = 1.4;
+            if (cm.name.includes("UniformMat") || cm.name.includes("CoatMat")) {
+              sm.color.setHex(spec.shirtColor);
+            }
+            return cm;
+          });
+        } else if (mesh.material) {
+          const cm = mesh.material.clone();
+          const sm = cm as THREE.MeshStandardMaterial;
+          if (sm.isMeshStandardMaterial) sm.envMapIntensity = 1.4;
+          if (cm.name.includes("UniformMat") || (key === "shopper" && cm.name.includes("CoatMat"))) {
+            sm.color.setHex(spec.shirtColor);
+          }
+          mesh.material = cm;
+        }
+      }
+      if (["Torso", "Head", "ArmL", "ArmR", "LegL", "LegR"].includes(obj.name)) {
+        nodes[obj.name as keyof typeof nodes] = obj;
+      }
+    });
+
+    // Outstretched zombie arm pose (separate shoulder pivots -> zero coat stretching!)
+    if (nodes.ArmL) nodes.ArmL.rotation.x = 0.88;
+    if (nodes.ArmR) nodes.ArmR.rotation.x = 0.88;
+
+    z.mesh.add(clone);
+    // Boss GLB is already 2.15m tall; normalize scale nicely
+    z.mesh.scale.setScalar(z.isBoss ? 1.0 : spec.scale);
+    z.glbNodes = nodes;
   }
 
   private buildZombieMesh(spec: ArchetypeSpec, archetype: ZombieArchetype): THREE.Group {
@@ -246,6 +348,7 @@ export class ZombieSystem {
       walkPhase: Math.random() * Math.PI * 2,
       telegraphTimer: 0
     };
+    this.attachSculptedModelToEntity(entity);
     this.entities.push(entity);
     return entity;
   }
@@ -381,6 +484,16 @@ export class ZombieSystem {
       const dx = playerPos.x - z.position.x;
       const dz = playerPos.z - z.position.z;
       const dist = Math.hypot(dx, dz);
+      const visibleNow = z.isBoss ? dist < 32 : dist < 20;
+      z.mesh.visible = visibleNow;
+      if (!visibleNow) {
+        this.contactShadows.setMatrixAt(i, this._zeroMat);
+        continue;
+      }
+      const castNow = dist < 10;
+      z.mesh.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = castNow;
+      });
 
       // Shadow budget: castShadow ONLY for nearby zombies (<= 18 m) & bosses!
       const shouldCastShadow = dist <= 18.0 || z.isBoss;
@@ -463,6 +576,7 @@ export class ZombieSystem {
       // Hit-flash / elemental emissive feedback on torso
       const torso = z.mesh.children[0] as THREE.Mesh;
       const mat = torso.material as THREE.MeshStandardMaterial;
+      if (mat && mat.emissive) {
       if (z.hitFlashTimer > 0) {
         mat.emissive.setHex(0x991111);
         mat.emissiveIntensity = 1.4;
@@ -478,6 +592,7 @@ export class ZombieSystem {
       } else {
         mat.emissive.setHex(0x000000);
         mat.emissiveIntensity = 0;
+      }
       }
 
       // Grounded Contact Shadow instance

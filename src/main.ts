@@ -35,7 +35,7 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(getCappedDpr());
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.04;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -44,8 +44,8 @@ appContainer.appendChild(renderer.domElement);
 
 // 2. Scene, Fog, Procedural HDRI IBL
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0d0b14);
-scene.fog = new THREE.FogExp2(0x14101d, 0.0115);
+scene.background = new THREE.Color(0x060811);
+scene.fog = new THREE.FogExp2(0x0a0d18, 0.0122);
 
 const hdri = createMallProceduralHDRI(renderer);
 scene.environment = hdri.envMap;
@@ -390,6 +390,7 @@ requestAnimationFrame(animate);
 
 // Deterministic QA Hook for Playwright
 interface WintermallQAHook {
+  waitForModels: () => Promise<boolean>;
   getStats: () => TelemetrySnapshot & { mode: UIMode; playerId: string };
   setMode: (mode: UIMode) => boolean;
   setPlayerId: (id: string) => void;
@@ -417,6 +418,10 @@ declare global {
 }
 
 window.__WINTERMALL_QA__ = {
+  waitForModels: async () => {
+    const [hOk, zOk] = await Promise.all([player.readyPromise, zombies.readyPromise]);
+    return hOk && zOk;
+  },
   getStats: () => {
     const info = renderer.info;
     const activeZombies = zombies.entities.filter(z => z.alive).length;

@@ -117,6 +117,48 @@ type TexturePreset =
   | "giftWrap"
   | "festiveBanner";
 
+
+const POLYHAVEN_MAP: Partial<Record<TexturePreset, { prefix: string; tint?: string }>> = {
+  terrazzo: { prefix: "/textures/terrazzo" },
+  snowPlaster: { prefix: "/textures/wall" },
+  darkWood: { prefix: "/textures/wood" },
+};
+const _texLoader = new THREE.TextureLoader();
+
+function overlayPolyHavenImage(targetTex: THREE.CanvasTexture, url: string, darkenFactor = 1.0, addGrout = false): void {
+  _texLoader.load(
+    url,
+    (loaded) => {
+      const img = loaded.image as HTMLImageElement | undefined;
+      if (!img || !img.width) return;
+      const canvas = targetTex.image as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.save();
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      if (darkenFactor < 0.99) {
+        ctx.fillStyle = `rgba(22, 20, 26, ${(1 - darkenFactor).toFixed(2)})`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      if (addGrout) {
+        // Subtle mall floor slab joints & foot-traffic wear scuffs
+        ctx.strokeStyle = "rgba(18, 16, 22, 0.55)";
+        ctx.lineWidth = 3;
+        const step = canvas.width / 2;
+        for (let i = 0; i <= canvas.width; i += step) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(canvas.width, i); ctx.stroke();
+        }
+      }
+      ctx.restore();
+      targetTex.needsUpdate = true;
+      loaded.dispose();
+    },
+    undefined,
+    () => { /* keep procedural fallback silently */ }
+  );
+}
+
 const cache = new Map<string, PBRTextureSet>();
 
 /**
