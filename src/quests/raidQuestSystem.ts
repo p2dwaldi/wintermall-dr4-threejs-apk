@@ -1,0 +1,164 @@
+import type { RaidQuest, ZoneId } from "../types";
+
+const INITIAL_QUESTS: Omit<RaidQuest, "progress" | "completed">[] = [
+  {
+    id: "q1_atrium_tree",
+    title: "Blutiger Christbaum",
+    zone: "atrium",
+    description: "Säubere das Rotunda-Atrium rund um den Riesen-Christbaum (6 Kills).",
+    targetCount: 6,
+    rewardPP: 350,
+    kind: "kills",
+  },
+  {
+    id: "q2_santa_plaza",
+    title: "Elfen-Aufstand",
+    zone: "santa_plaza",
+    description: "Räume Santa's Winter Plaza von tollwütigen Weihnachtselfen (8 Kills).",
+    targetCount: 8,
+    rewardPP: 450,
+    kind: "kills",
+  },
+  {
+    id: "q3_food_court",
+    title: "Küchenschlacht",
+    zone: "food_court",
+    description: "Beende das Chaos im Festive Food Court (8 Kills).",
+    targetCount: 8,
+    rewardPP: 450,
+    kind: "kills",
+  },
+  {
+    id: "q4_medieval_wing",
+    title: "Ritterrüstung-Raubzug",
+    zone: "medieval_wing",
+    description: "Besiege untote Reenactors im Medieval Christmas Wing (7 Kills).",
+    targetCount: 7,
+    rewardPP: 500,
+    kind: "kills",
+  },
+  {
+    id: "q5_security_shelter",
+    title: "Schutzraum sichern",
+    zone: "security_shelter",
+    description: "Sichere den Security & Shelter Hub für Überlebende (6 Kills).",
+    targetCount: 6,
+    rewardPP: 450,
+    kind: "kills",
+  },
+  {
+    id: "q6_shopping_gallery",
+    title: "Blackest Friday Rush",
+    zone: "shopping_gallery",
+    description: "Stoppe den Ansturm in der Shopping & Arcade Gallery (8 Kills).",
+    targetCount: 8,
+    rewardPP: 500,
+    kind: "kills",
+  },
+  {
+    id: "q7_elemental_chaos",
+    title: "Elementar-Feuerwerk",
+    zone: "atrium",
+    description: "Erziele 6 Elementar-Kills mit Feuer-, Eis- oder Blitz-Kombiwaffen.",
+    targetCount: 6,
+    rewardPP: 600,
+    kind: "elemental",
+  },
+  {
+    id: "q8_boss_santa",
+    title: "Maniac: Irrer Weihnachtsmann",
+    zone: "santa_plaza",
+    description: "Besiege den Maniac-Boss in Santa's Winter Plaza.",
+    targetCount: 1,
+    rewardPP: 1200,
+    kind: "boss",
+  },
+  {
+    id: "q9_boss_knight",
+    title: "Maniac: Schwarzer Ritter",
+    zone: "medieval_wing",
+    description: "Besiege den Schwarzen Ritter im Medieval Christmas Wing.",
+    targetCount: 1,
+    rewardPP: 1500,
+    kind: "boss",
+  },
+];
+
+export class RaidQuestSystem {
+  private quests: RaidQuest[];
+
+  constructor() {
+    this.quests = INITIAL_QUESTS.map(q => ({ ...q, progress: 0, completed: false }));
+  }
+
+  public getQuests(): RaidQuest[] {
+    return this.quests;
+  }
+
+  public getActiveQuest(): RaidQuest | null {
+    return this.quests.find(q => !q.completed) ?? null;
+  }
+
+  public getCompletedCount(): number {
+    return this.quests.filter(q => q.completed).length;
+  }
+
+  public recordCombat(
+    zone: ZoneId,
+    kills: number,
+    elementalKills: number,
+    bossKilled: string | null
+  ): { newlyCompleted: RaidQuest[]; rewardPP: number } {
+    const newlyCompleted: RaidQuest[] = [];
+    let rewardPP = 0;
+
+    for (const q of this.quests) {
+      if (q.completed) continue;
+      let delta = 0;
+      if (q.kind === "kills" && q.zone === zone && kills > 0) {
+        delta = kills;
+      } else if (q.kind === "elemental" && elementalKills > 0) {
+        delta = elementalKills;
+      } else if (q.kind === "boss" && bossKilled) {
+        const lower = bossKilled.toLowerCase();
+        if (q.id === "q8_boss_santa" && (lower.includes("santa") || lower.includes("weihnacht"))) {
+          delta = 1;
+        } else if (q.id === "q9_boss_knight" && (lower.includes("knight") || lower.includes("ritter"))) {
+          delta = 1;
+        }
+      }
+
+      if (delta > 0) {
+        q.progress = Math.min(q.targetCount, q.progress + delta);
+        if (q.progress >= q.targetCount) {
+          q.completed = true;
+          newlyCompleted.push(q);
+          rewardPP += q.rewardPP;
+        }
+      }
+    }
+
+    return { newlyCompleted, rewardPP };
+  }
+
+  public exportProgress(): Record<string, { progress: number; completed: boolean }> {
+    const out: Record<string, { progress: number; completed: boolean }> = {};
+    for (const q of this.quests) {
+      out[q.id] = { progress: q.progress, completed: q.completed };
+    }
+    return out;
+  }
+
+  public importProgress(saved: Record<string, { progress: number; completed: boolean }>): void {
+    for (const q of this.quests) {
+      const s = saved[q.id];
+      if (s) {
+        q.progress = Math.min(q.targetCount, Math.max(0, s.progress));
+        q.completed = Boolean(s.completed);
+      } else {
+        q.progress = 0;
+        q.completed = false;
+      }
+    }
+  }
+}

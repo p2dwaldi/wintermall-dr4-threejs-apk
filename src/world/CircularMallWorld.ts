@@ -1,0 +1,907 @@
+import * as THREE from "three";
+import { WingInfo, ZoneId, FloorId } from "../types";
+import { ensureUV2, getContactShadowTexture, getPBRTextures } from "./proceduralTextures";
+
+export const ATRIUM_RADIUS = 26;
+export const BALCONY_INNER_RADIUS = 16.5;
+export const OG1_HEIGHT = 5.5;
+export const WING_START_R = 24.5;
+export const WING_END_R = 54;
+export const WING_HALF_WIDTH = 8.2;
+
+export const WINGS: WingInfo[] = [
+  { id: "atrium", name: "Rotunda Atrium", shortName: "Atrium", angleRad: 0, centerX: 0, centerZ: 0, colorHex: "#f5c542" },
+  { id: "santa_plaza", name: "Santa's Winter Plaza", shortName: "Winter Plaza", angleRad: -Math.PI / 2, centerX: 0, centerZ: -39, colorHex: "#e84a5f" },
+  { id: "food_court", name: "Festive Food Court", shortName: "Food Court", angleRad: Math.PI, centerX: -39, centerZ: 0, colorHex: "#f39c12" },
+  { id: "medieval_wing", name: "Medieval Christmas Wing", shortName: "Mittelalter", angleRad: -Math.PI / 4, centerX: 27.6, centerZ: -27.6, colorHex: "#9b59b6" },
+  { id: "security_shelter", name: "Security & Shelter Hub", shortName: "Schutzraum", angleRad: (3 * Math.PI) / 4, centerX: -27.6, centerZ: 27.6, colorHex: "#2ecc71" },
+  { id: "shopping_gallery", name: "Shopping & Arcade Gallery", shortName: "Galerie", angleRad: 0, centerX: 39, centerZ: 0, colorHex: "#3498db" }
+];
+
+interface RampDef {
+  angle: number; // angle around atrium where staircase sits
+  rMin: number;
+  rMax: number;
+  arcHalf: number;
+  dirSign: 1 | -1; // direction along tangent from EG to OG1
+}
+
+const STAIR_RAMPS: RampDef[] = [
+  { angle: (3 * Math.PI) / 4 - Math.PI / 2, rMin: 18.2, rMax: 23.8, arcHalf: 0.34, dirSign: 1 }, // South-East (+45 deg)
+  { angle: -(3 * Math.PI) / 4, rMin: 18.2, rMax: 23.8, arcHalf: 0.34, dirSign: 1 } // North-West (-135 deg)
+];
+
+export class CircularMallWorld {
+  public readonly group = new THREE.Group();
+  public readonly dirLight: THREE.DirectionalLight;
+  public readonly pointLights: THREE.PointLight[] = [];
+  private lightShafts: THREE.Mesh[] = [];
+  private treeStar!: THREE.Mesh;
+  private fairyMesh!: THREE.InstancedMesh;
+  private contactShadowInstances: { x: number; y: number; z: number; sx: number; sz: number }[] = [];
+
+  constructor(scene: THREE.Scene, isMobile: boolean) {
+    this.group.name = "CircularMallWorld";
+    scene.add(this.group);
+
+    // Atmospheric depth: subtle cool-warm festive exponential fog
+    scene.fog = new THREE.FogExp2(0x141724, 0.0098);
+    scene.background = new THREE.Color(0x0d101a);
+
+    // Hemisphere ambient fill (cool skylight above, warm terrazzo bounce below)
+    const hemi = new THREE.HemisphereLight(0xb8d0ff, 0x3b2a1e, 0.65);
+    this.group.add(hemi);
+
+    // Main skylight DirectionalLight with tight PCFSoftShadowMap frustum
+    this.dirLight = new THREE.DirectionalLight(0xfff1dc, 1.85);
+    this.dirLight.position.set(16, 32, 12);
+    this.dirLight.castShadow = true;
+    const shadowRes = isMobile ? 512 : 1024;
+    this.dirLight.shadow.mapSize.set(shadowRes, shadowRes);
+    this.dirLight.shadow.camera.near = 4;
+    this.dirLight.shadow.camera.far = 68;
+    const d = 24;
+    this.dirLight.shadow.camera.left = -d;
+    this.dirLight.shadow.camera.right = d;
+    this.dirLight.shadow.camera.top = d;
+    this.dirLight.shadow.camera.bottom = -d;
+    this.dirLight.shadow.bias = -0.0005;
+    this.dirLight.shadow.normalBias = 0.025;
+    this.group.add(this.dirLight);
+    this.group.add(this.dirLight.target);
+
+    // 5 static festive PointLights (leaves 1 slot for dynamic combat/weapon light = 6 max)
+    const lightConfigs: { pos: [number, number, number]; color: number; intensity: number; dist: number }[] = [
+      { pos: [0, 8.5, 0], color: 0xffc66d, intensity: 42, dist: 34 },         // Central Christmas tree warmth
+      { pos: [0, 6.2, -38], color: 0xff8095, intensity: 28, dist: 28 },      // North Santa Plaza
+      { pos: [-38, 6.2, 0], color: 0xffb347, intensity: 28, dist: 28 },      // West Food Court
+      { pos: [27, 6.2, -27], color: 0xff914d, intensity: 26, dist: 28 },     // NE Medieval Torches
+      { pos: [38, 6.2, 0], color: 0x99ccff, intensity: 26, dist: 28 }        // East Shopping Gallery
+    ];
+    for (const cfg of lightConfigs) {
+      const pl = new THREE.PointLight(cfg.color, cfg.intensity, cfg.dist, 1.55);
+      pl.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+      pl.castShadow = false;
+      this.group.add(pl);
+      this.pointLights.push(pl);
+    }
+
+    this.buildAtriumAndBalcony();
+    this.buildChristmasTreeCenterpiece();
+    this.buildVolumetricLightShafts();
+    this.buildRadialWings();
+    this.buildStaticContactShadows();
+  }
+
+  private makePBRMat(
+    preset: Parameters<typeof getPBRTextures>[0],
+    rx: number,
+    ry: number,
+    opts: {
+      color?: number;
+      metalness?: number;
+      roughness?: number;
+      envMapIntensity?: number;
+      clearcoat?: number;
+      clearcoatRoughness?: number;
+      side?: THREE.Side;
+    } = {}
+  ): THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial {
+    const tex = getPBRTextures(preset, rx, ry);
+    const base = {
+      map: tex.map,
+      normalMap: tex.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: tex.roughnessMap,
+      aoMap: tex.aoMap,
+      aoMapIntensity: 0.9,
+      color: opts.color ?? 0xffffff,
+      metalness: opts.metalness ?? 0.08,
+      roughness: opts.roughness ?? 1.0,
+      envMapIntensity: opts.envMapIntensity ?? 1.15,
+      side: opts.side ?? THREE.FrontSide
+    };
+    if (opts.clearcoat !== undefined) {
+      return new THREE.MeshPhysicalMaterial({
+        ...base,
+        clearcoat: opts.clearcoat,
+        clearcoatRoughness: opts.clearcoatRoughness ?? 0.25
+      });
+    }
+    return new THREE.MeshStandardMaterial(base);
+  }
+
+  private makeAlphaGlassMat(tint = 0xcfe8ff, opacity = 0.28): THREE.MeshStandardMaterial {
+    // STRICTLY NO transmission — alpha-blended reflective glass for 60 FPS mobile!
+    const tex = getPBRTextures("snowPlaster", 2, 2);
+    return new THREE.MeshStandardMaterial({
+      color: tint,
+      transparent: true,
+      opacity,
+      roughness: 0.12,
+      metalness: 0.18,
+      normalMap: tex.normalMap,
+      normalScale: new THREE.Vector2(0.08, 0.08),
+      roughnessMap: tex.roughnessMap,
+      aoMap: tex.aoMap,
+      aoMapIntensity: 0.3,
+      envMapIntensity: 1.7,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+  }
+
+  private buildAtriumAndBalcony(): void {
+    const terrazzoMat = this.makePBRMat("terrazzo", 10, 10, {
+      metalness: 0.1,
+      roughness: 0.85,
+      clearcoat: 0.38,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 1.35
+    });
+    const plasterMat = this.makePBRMat("snowPlaster", 8, 2, {
+      color: 0xeae2d4,
+      roughness: 0.92,
+      envMapIntensity: 0.9
+    });
+    const woodMat = this.makePBRMat("darkWood", 4, 2, {
+      roughness: 0.85,
+      envMapIntensity: 1.0
+    });
+    const chromeMat = this.makePBRMat("gunmetal", 2, 2, {
+      color: 0xdce4ee,
+      metalness: 0.92,
+      roughness: 0.28,
+      envMapIntensity: 1.65
+    });
+    const darkMetalMat = this.makePBRMat("gunmetal", 3, 2, {
+      color: 0x3a404c,
+      metalness: 0.78,
+      roughness: 0.55,
+      envMapIntensity: 1.2
+    });
+    const glassMat = this.makeAlphaGlassMat(0xd6ecff, 0.26);
+
+    // EG Circular Rotunda Floor
+    const floorGeo = ensureUV2(new THREE.CylinderGeometry(ATRIUM_RADIUS + 1.5, ATRIUM_RADIUS + 1.5, 0.4, 48));
+    const floor = new THREE.Mesh(floorGeo, terrazzoMat);
+    floor.position.y = -0.2;
+    floor.receiveShadow = true;
+    this.group.add(floor);
+
+    // Decorative compass/holiday inlay ring on terrazzo floor
+    const inlayGeo = ensureUV2(new THREE.RingGeometry(6.8, 7.6, 48));
+    inlayGeo.rotateX(-Math.PI / 2);
+    const goldMat = this.makePBRMat("gunmetal", 2, 2, {
+      color: 0xe5b95c,
+      metalness: 0.88,
+      roughness: 0.3,
+      envMapIntensity: 1.5
+    });
+    const inlay = new THREE.Mesh(inlayGeo, goldMat);
+    inlay.position.y = 0.015;
+    inlay.receiveShadow = true;
+    this.group.add(inlay);
+
+    // OG1 Curved Gallery Balcony (Ring from r=16.5 to r=26.5 at y=5.5)
+    const balconyShape = new THREE.Shape();
+    balconyShape.absarc(0, 0, ATRIUM_RADIUS + 0.6, 0, Math.PI * 2, false);
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, BALCONY_INNER_RADIUS, 0, Math.PI * 2, true);
+    balconyShape.holes.push(hole);
+    const balconyGeo = ensureUV2(
+      new THREE.ExtrudeGeometry(balconyShape, { depth: 0.45, bevelEnabled: false, curveSegments: 40 })
+    );
+    balconyGeo.rotateX(Math.PI / 2);
+    const balcony = new THREE.Mesh(balconyGeo, terrazzoMat);
+    balcony.position.y = OG1_HEIGHT;
+    balcony.receiveShadow = true;
+    this.group.add(balcony);
+
+    // Balcony inner chrome rail & alpha-blended glass balustrade
+    const railGlassGeo = ensureUV2(
+      new THREE.CylinderGeometry(BALCONY_INNER_RADIUS + 0.15, BALCONY_INNER_RADIUS + 0.15, 1.1, 40, 1, true)
+    );
+    const railGlass = new THREE.Mesh(railGlassGeo, glassMat);
+    railGlass.position.y = OG1_HEIGHT + 0.55;
+    this.group.add(railGlass);
+
+    const railTopGeo = ensureUV2(new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.15, 0.075, 8, 48));
+    railTopGeo.rotateX(Math.PI / 2);
+    const railTop = new THREE.Mesh(railTopGeo, chromeMat);
+    railTop.position.y = OG1_HEIGHT + 1.12;
+    this.group.add(railTop);
+
+    // Outer circular wall segments (leaving wide open arches for the 5 radial wings)
+    const wingAngles = WINGS.filter(w => w.id !== "atrium").map(w => w.angleRad);
+    const wallSegments = 24;
+    const segArc = (Math.PI * 2) / wallSegments;
+    const colMatrices: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+
+    for (let i = 0; i < wallSegments; i++) {
+      const midAngle = i * segArc;
+      // Check if this segment overlaps a wing doorway
+      const nearWing = wingAngles.some(wa => {
+        let diff = Math.abs(Math.atan2(Math.sin(midAngle - wa), Math.cos(midAngle - wa)));
+        return diff < 0.32;
+      });
+
+      // Column at every segment edge (instanced!)
+      const colAngle = i * segArc - segArc * 0.5;
+      dummy.position.set(Math.cos(colAngle) * (ATRIUM_RADIUS - 0.5), 6.2, Math.sin(colAngle) * (ATRIUM_RADIUS - 0.5));
+      dummy.rotation.set(0, -colAngle, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      colMatrices.push(dummy.matrix.clone());
+
+      // Upper fascia wall (always present above wings, full height between wings)
+      const wallH = nearWing ? 4.2 : 12.2;
+      const wallY = nearWing ? 10.2 : 6.1;
+      const segW = 2 * ATRIUM_RADIUS * Math.sin(segArc * 0.5) + 0.3;
+      const wallGeo = ensureUV2(new THREE.BoxGeometry(segW, wallH, 0.9));
+      const wallMesh = new THREE.Mesh(wallGeo, plasterMat);
+      wallMesh.position.set(Math.cos(midAngle) * ATRIUM_RADIUS, wallY, Math.sin(midAngle) * ATRIUM_RADIUS);
+      wallMesh.rotation.y = -midAngle + Math.PI / 2;
+      wallMesh.receiveShadow = true;
+      this.group.add(wallMesh);
+    }
+
+    // Instanced rotunda pillars (1 DrawCall!)
+    const pillarGeo = ensureUV2(new THREE.CylinderGeometry(0.45, 0.52, 12.4, 12));
+    const pillarInst = new THREE.InstancedMesh(pillarGeo, plasterMat, colMatrices.length);
+    colMatrices.forEach((m, idx) => pillarInst.setMatrixAt(idx, m));
+    pillarInst.receiveShadow = true;
+    this.group.add(pillarInst);
+
+    // Skylight Circular Dome Roof (y = 12.2..16.5) with alpha-glass & steel ribs
+    const domeGlassGeo = ensureUV2(
+      new THREE.SphereGeometry(ATRIUM_RADIUS + 0.5, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.34)
+    );
+    const domeGlass = new THREE.Mesh(domeGlassGeo, this.makeAlphaGlassMat(0x88b4e6, 0.22));
+    domeGlass.position.y = 3.5;
+    this.group.add(domeGlass);
+
+    // Steel dome ribs (instanced 12 arches = 1 DrawCall)
+    const ribGeo = ensureUV2(new THREE.TorusGeometry(ATRIUM_RADIUS - 0.2, 0.22, 6, 24, Math.PI * 0.68));
+    const ribInst = new THREE.InstancedMesh(ribGeo, darkMetalMat, 6);
+    for (let i = 0; i < 6; i++) {
+      dummy.position.set(0, 3.6, 0);
+      dummy.rotation.set(0, (i * Math.PI) / 6, Math.PI * 0.16);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      ribInst.setMatrixAt(i, dummy.matrix);
+    }
+    this.group.add(ribInst);
+
+    // 2 Grand Staircases / Escalators connecting EG (y=0) to OG1 (y=5.5)
+    for (const ramp of STAIR_RAMPS) {
+      const steps = 18;
+      const midR = (ramp.rMin + ramp.rMax) * 0.5;
+      const width = ramp.rMax - ramp.rMin - 0.4;
+      const stepGeo = ensureUV2(new THREE.BoxGeometry(width, 0.36, 0.95));
+      const stepInst = new THREE.InstancedMesh(stepGeo, woodMat, steps);
+      for (let s = 0; s < steps; s++) {
+        const t = s / (steps - 1);
+        const a = ramp.angle - ramp.arcHalf + t * (ramp.arcHalf * 2);
+        const y = t * OG1_HEIGHT;
+        dummy.position.set(Math.cos(a) * midR, y - 0.12, Math.sin(a) * midR);
+        dummy.rotation.set(0, -a, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        stepInst.setMatrixAt(s, dummy.matrix);
+      }
+      stepInst.receiveShadow = true;
+      this.group.add(stepInst);
+    }
+
+    // Hanging Black Friday Sale Banners around the OG1 ring (instanced 8 = 1 DrawCall)
+    const bannerMat = this.makePBRMat("festiveBanner", 1, 1, {
+      roughness: 0.78,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.95
+    });
+    const bannerGeo = ensureUV2(new THREE.PlaneGeometry(3.2, 4.2));
+    const bannerInst = new THREE.InstancedMesh(bannerGeo, bannerMat, 8);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI * 2) / 8 + Math.PI / 8;
+      dummy.position.set(Math.cos(a) * (BALCONY_INNER_RADIUS - 0.35), OG1_HEIGHT + 2.6, Math.sin(a) * (BALCONY_INNER_RADIUS - 0.35));
+      dummy.rotation.set(0, -a - Math.PI / 2, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      bannerInst.setMatrixAt(i, dummy.matrix);
+    }
+    this.group.add(bannerInst);
+  }
+
+  private buildChristmasTreeCenterpiece(): void {
+    const pineMat = this.makePBRMat("pineFoliage", 3, 3, {
+      roughness: 0.85,
+      envMapIntensity: 0.95
+    });
+    const planterMat = this.makePBRMat("medievalStone", 4, 1, {
+      color: 0xd8d0c4,
+      roughness: 0.8,
+      envMapIntensity: 1.0
+    });
+    const trunkMat = this.makePBRMat("darkWood", 2, 2, { roughness: 0.9 });
+
+    // Circular snow-dusted planter base
+    const planterGeo = ensureUV2(new THREE.CylinderGeometry(4.4, 4.7, 0.9, 24));
+    const planter = new THREE.Mesh(planterGeo, planterMat);
+    planter.position.y = 0.45;
+    planter.receiveShadow = true;
+    this.group.add(planter);
+
+    // Snow rim cap
+    const snowMat = this.makePBRMat("snowPlaster", 3, 3, {
+      color: 0xf4f8ff,
+      roughness: 0.65,
+      envMapIntensity: 1.1
+    });
+    const snowRimGeo = ensureUV2(new THREE.CylinderGeometry(4.15, 4.2, 0.16, 24));
+    const snowRim = new THREE.Mesh(snowRimGeo, snowMat);
+    snowRim.position.y = 0.92;
+    this.group.add(snowRim);
+
+    // Tree trunk
+    const trunkGeo = ensureUV2(new THREE.CylinderGeometry(0.55, 0.8, 3.0, 10));
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    trunk.position.y = 1.8;
+    this.group.add(trunk);
+
+    // 5 lush layered pine tiers (total height ~11.5 m)
+    const tiers = [
+      { y: 3.1, r: 4.1, h: 3.2 },
+      { y: 5.1, r: 3.4, h: 3.0 },
+      { y: 7.0, r: 2.7, h: 2.7 },
+      { y: 8.7, r: 1.95, h: 2.4 },
+      { y: 10.2, r: 1.2, h: 2.0 }
+    ];
+    for (const t of tiers) {
+      const coneGeo = ensureUV2(new THREE.ConeGeometry(t.r, t.h, 16));
+      const cone = new THREE.Mesh(coneGeo, pineMat);
+      cone.position.y = t.y;
+      cone.receiveShadow = true;
+      this.group.add(cone);
+    }
+
+    // Glowing Golden Star Topper (triggers selective UnrealBloomPass!)
+    const starMat = new THREE.MeshStandardMaterial({
+      color: 0xffe484,
+      emissive: 0xffc83d,
+      emissiveIntensity: 3.2,
+      roughness: 0.2,
+      metalness: 0.85,
+      envMapIntensity: 1.5
+    });
+    const starGeo = ensureUV2(new THREE.OctahedronGeometry(0.72, 0));
+    this.treeStar = new THREE.Mesh(starGeo, starMat);
+    this.treeStar.position.y = 11.75;
+    this.group.add(this.treeStar);
+
+    // Instanced Red & Gold Ornaments (90 ornaments = 1 DrawCall)
+    const ornGeo = ensureUV2(new THREE.SphereGeometry(0.18, 10, 8));
+    const ornMat = this.makePBRMat("gunmetal", 1, 1, {
+      color: 0xffffff,
+      metalness: 0.88,
+      roughness: 0.16,
+      clearcoat: 0.65,
+      envMapIntensity: 1.7
+    });
+    const ornCount = 84;
+    const ornInst = new THREE.InstancedMesh(ornGeo, ornMat, ornCount);
+    const dummy = new THREE.Object3D();
+    const redCol = new THREE.Color(0xd61e31);
+    const goldCol = new THREE.Color(0xf5c445);
+    for (let i = 0; i < ornCount; i++) {
+      const t = i / ornCount;
+      const y = 2.0 + t * 8.4;
+      const r = (1.0 - t * 0.82) * 3.75;
+      const a = i * 2.39996;
+      dummy.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      const s = 0.85 + (i % 3) * 0.2;
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      ornInst.setMatrixAt(i, dummy.matrix);
+      ornInst.setColorAt(i, i % 2 === 0 ? redCol : goldCol);
+    }
+    this.group.add(ornInst);
+
+    // Instanced Warm Fairy Light Bulbs (tree spiral + balcony garland = 140 bulbs, 1 DrawCall!)
+    const bulbGeo = new THREE.SphereGeometry(0.085, 6, 6);
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3cc,
+      emissive: 0xffc65c,
+      emissiveIntensity: 2.8,
+      roughness: 0.2,
+      metalness: 0.1
+    });
+    const treeBulbs = 96;
+    const ringBulbs = 48;
+    this.fairyMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, treeBulbs + ringBulbs);
+    const warmGold = new THREE.Color(0xffd275);
+    const warmRed = new THREE.Color(0xff4f5e);
+    const iceBlue = new THREE.Color(0x9ee0ff);
+
+    for (let i = 0; i < treeBulbs; i++) {
+      const t = i / treeBulbs;
+      const y = 1.9 + t * 8.8;
+      const r = (1.0 - t * 0.84) * 3.92;
+      const a = t * Math.PI * 18;
+      dummy.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      this.fairyMesh.setMatrixAt(i, dummy.matrix);
+      this.fairyMesh.setColorAt(i, i % 5 === 0 ? warmRed : i % 7 === 0 ? iceBlue : warmGold);
+    }
+    for (let i = 0; i < ringBulbs; i++) {
+      const a = (i / ringBulbs) * Math.PI * 2;
+      dummy.position.set(Math.cos(a) * (BALCONY_INNER_RADIUS - 0.1), OG1_HEIGHT - 0.15, Math.sin(a) * (BALCONY_INNER_RADIUS - 0.1));
+      dummy.scale.set(1.2, 1.2, 1.2);
+      dummy.updateMatrix();
+      this.fairyMesh.setMatrixAt(treeBulbs + i, dummy.matrix);
+      this.fairyMesh.setColorAt(treeBulbs + i, i % 2 === 0 ? warmGold : warmRed);
+    }
+    this.group.add(this.fairyMesh);
+
+    // Scattered Holiday Gift Piles around the planter (InstancedMesh = 1 DrawCall)
+    const giftMat = this.makePBRMat("giftWrap", 1, 1, {
+      roughness: 0.45,
+      clearcoat: 0.25,
+      envMapIntensity: 1.1
+    });
+    const giftGeo = ensureUV2(new THREE.BoxGeometry(0.75, 0.58, 0.75));
+    const giftCount = 26;
+    const giftInst = new THREE.InstancedMesh(giftGeo, giftMat, giftCount);
+    for (let i = 0; i < giftCount; i++) {
+      const a = (i / giftCount) * Math.PI * 2 + (i % 3) * 0.15;
+      const r = 4.9 + (i % 4) * 0.55;
+      const sx = 0.7 + (i % 3) * 0.35;
+      const sy = 0.65 + ((i + 1) % 3) * 0.38;
+      const sz = 0.7 + ((i + 2) % 3) * 0.3;
+      const gx = Math.cos(a) * r;
+      const gz = Math.sin(a) * r;
+      dummy.position.set(gx, sy * 0.29, gz);
+      dummy.rotation.set(0, a * 1.7, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      giftInst.setMatrixAt(i, dummy.matrix);
+      this.contactShadowInstances.push({ x: gx, y: 0.02, z: gz, sx: sx * 1.1, sz: sz * 1.1 });
+    }
+    giftInst.receiveShadow = true;
+    this.group.add(giftInst);
+  }
+
+  private buildVolumetricLightShafts(): void {
+    // Subtle translucent volumetric light shafts streaming from central skylight dome
+    const shaftMat = new THREE.MeshBasicMaterial({
+      color: 0xcce2ff,
+      transparent: true,
+      opacity: 0.042,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const configs = [
+      { x: 0, z: 0, rotX: 0.12, rotZ: -0.08, rTop: 2.8, rBot: 8.5 },
+      { x: -5.5, z: -4.2, rotX: 0.18, rotZ: 0.14, rTop: 1.6, rBot: 5.2 },
+      { x: 5.8, z: 3.5, rotX: -0.14, rotZ: -0.16, rTop: 1.5, rBot: 5.0 }
+    ];
+    for (const c of configs) {
+      const geo = new THREE.CylinderGeometry(c.rTop, c.rBot, 14.5, 16, 1, true);
+      const mesh = new THREE.Mesh(geo, shaftMat);
+      mesh.position.set(c.x, 7.6, c.z);
+      mesh.rotation.set(c.rotX, 0, c.rotZ);
+      this.group.add(mesh);
+      this.lightShafts.push(mesh);
+    }
+  }
+
+  private buildRadialWings(): void {
+    const terrazzoMat = this.makePBRMat("terrazzo", 4, 8, {
+      clearcoat: 0.32,
+      clearcoatRoughness: 0.25,
+      envMapIntensity: 1.25
+    });
+    const stoneMat = this.makePBRMat("medievalStone", 6, 3, { roughness: 0.9, envMapIntensity: 0.85 });
+    const shelterMat = this.makePBRMat("concreteShelter", 5, 5, { roughness: 0.85, envMapIntensity: 0.9 });
+    const plasterMat = this.makePBRMat("snowPlaster", 6, 2, { color: 0xe3dac9, roughness: 0.9 });
+    const woodMat = this.makePBRMat("darkWood", 2, 2, { roughness: 0.78, envMapIntensity: 1.0 });
+    const velvetMat = this.makePBRMat("redVelvet", 2, 2, { roughness: 0.85, envMapIntensity: 0.95 });
+    const metalMat = this.makePBRMat("gunmetal", 2, 2, { metalness: 0.8, roughness: 0.42, envMapIntensity: 1.35 });
+    const glassMat = this.makeAlphaGlassMat(0xd4ebff, 0.28);
+
+    const wingLen = WING_END_R - WING_START_R;
+    const wingW = WING_HALF_WIDTH * 2;
+    const wingH = 8.4;
+
+    // Collect shared prop matrices across wings for single-DrawCall InstancedMeshes
+    const tableMatrices: THREE.Matrix4[] = [];
+    const crateMatrices: THREE.Matrix4[] = [];
+    const vitrineMatrices: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+
+    for (const wing of WINGS) {
+      if (wing.id === "atrium") continue;
+
+      const wg = new THREE.Group();
+      wg.name = `wing_${wing.id}`;
+      const midR = (WING_START_R + WING_END_R) * 0.5;
+      const cosA = Math.cos(wing.angleRad);
+      const sinA = Math.sin(wing.angleRad);
+      wg.position.set(cosA * midR, 0, sinA * midR);
+      // Local +Z points outward along wing direction, local +X is perpendicular width
+      wg.rotation.y = Math.atan2(cosA, sinA);
+      this.group.add(wg);
+
+      const floorMat =
+        wing.id === "medieval_wing"
+          ? stoneMat
+          : wing.id === "security_shelter"
+          ? shelterMat
+          : terrazzoMat;
+      const wallMat = wing.id === "medieval_wing" ? stoneMat : wing.id === "security_shelter" ? shelterMat : plasterMat;
+
+      // Floor
+      const fGeo = ensureUV2(new THREE.BoxGeometry(wingW, 0.4, wingLen + 2.0));
+      const fMesh = new THREE.Mesh(fGeo, floorMat);
+      fMesh.position.y = -0.2;
+      fMesh.receiveShadow = true;
+      wg.add(fMesh);
+
+      // Ceiling
+      const cGeo = ensureUV2(new THREE.BoxGeometry(wingW, 0.4, wingLen + 1.0));
+      const cMesh = new THREE.Mesh(cGeo, wallMat);
+      cMesh.position.y = wingH;
+      wg.add(cMesh);
+
+      // Left, Right & Back Walls
+      const sideGeo = ensureUV2(new THREE.BoxGeometry(0.7, wingH, wingLen + 1.0));
+      const lWall = new THREE.Mesh(sideGeo, wallMat);
+      lWall.position.set(-WING_HALF_WIDTH, wingH * 0.5, 0);
+      lWall.receiveShadow = true;
+      wg.add(lWall);
+
+      const rWall = new THREE.Mesh(sideGeo, wallMat);
+      rWall.position.set(WING_HALF_WIDTH, wingH * 0.5, 0);
+      rWall.receiveShadow = true;
+      wg.add(rWall);
+
+      const backGeo = ensureUV2(new THREE.BoxGeometry(wingW, wingH, 0.8));
+      const bWall = new THREE.Mesh(backGeo, wallMat);
+      bWall.position.set(0, wingH * 0.5, wingLen * 0.5);
+      bWall.receiveShadow = true;
+      wg.add(bWall);
+
+      // Glowing Wing Header Sign (selective bloom accent)
+      const signMat = new THREE.MeshStandardMaterial({
+        color: wing.colorHex,
+        emissive: wing.colorHex,
+        emissiveIntensity: 1.9,
+        roughness: 0.3,
+        metalness: 0.2
+      });
+      const signGeo = ensureUV2(new THREE.BoxGeometry(6.8, 0.9, 0.25));
+      const signMesh = new THREE.Mesh(signGeo, signMat);
+      signMesh.position.set(0, 6.9, -wingLen * 0.46);
+      wg.add(signMesh);
+
+      // Helper to convert wing-local coordinates to world matrix
+      const toWorld = (lx: number, ly: number, lz: number, ry = 0, sx = 1, sy = 1, sz = 1) => {
+        wg.updateMatrixWorld(true);
+        dummy.position.set(lx, ly, lz);
+        dummy.rotation.set(0, ry, 0);
+        dummy.scale.set(sx, sy, sz);
+        dummy.updateMatrix();
+        const m = new THREE.Matrix4().multiplyMatrices(wg.matrixWorld, dummy.matrix);
+        const wp = new THREE.Vector3().setFromMatrixPosition(m);
+        this.contactShadowInstances.push({ x: wp.x, y: 0.02, z: wp.z, sx: sx * 2.1, sz: sz * 2.1 });
+        return m;
+      };
+
+      // Themed Wing Dressing
+      if (wing.id === "santa_plaza") {
+        // North Pole Photo Booth & Red Sled Display
+        const sledGeo = ensureUV2(new THREE.BoxGeometry(3.2, 1.15, 2.0));
+        const sled = new THREE.Mesh(sledGeo, velvetMat);
+        sled.position.set(0, 0.58, 7.5);
+        sled.receiveShadow = true;
+        wg.add(sled);
+        toWorld(0, 0.58, 7.5, 0, 1.8, 1, 1.3);
+
+        // Holiday Gift Kiosks
+        crateMatrices.push(toWorld(-5.2, 0.65, -2, 0.1, 1.6, 1.3, 1.2));
+        crateMatrices.push(toWorld(5.2, 0.65, -2, -0.1, 1.6, 1.3, 1.2));
+        crateMatrices.push(toWorld(-4.8, 0.65, 6, 0.25, 1.4, 1.2, 1.2));
+        crateMatrices.push(toWorld(4.8, 0.65, 6, -0.25, 1.4, 1.2, 1.2));
+      } else if (wing.id === "food_court") {
+        // Burger/Pizza/Coffee Counters along sides + Seating Tables
+        const counterGeo = ensureUV2(new THREE.BoxGeometry(2.2, 1.15, 14.0));
+        const lCounter = new THREE.Mesh(counterGeo, woodMat);
+        lCounter.position.set(-6.5, 0.58, 2);
+        wg.add(lCounter);
+        const rCounter = new THREE.Mesh(counterGeo, woodMat);
+        rCounter.position.set(6.5, 0.58, 2);
+        wg.add(rCounter);
+
+        // 8 Food Court seating tables
+        for (let row = 0; row < 4; row++) {
+          const z = -8 + row * 5.2;
+          tableMatrices.push(toWorld(-2.4, 0.45, z, 0, 1.2, 1.0, 1.2));
+          tableMatrices.push(toWorld(2.4, 0.45, z, 0, 1.2, 1.0, 1.2));
+        }
+      } else if (wing.id === "medieval_wing") {
+        // Stone Gothic Arch Pillars + Banquet Tables + Armor Display Pedestals
+        for (let i = 0; i < 3; i++) {
+          const z = -7 + i * 7.2;
+          const archGeo = ensureUV2(new THREE.BoxGeometry(1.1, 7.6, 1.1));
+          const la = new THREE.Mesh(archGeo, stoneMat);
+          la.position.set(-6.8, 3.8, z);
+          wg.add(la);
+          const ra = new THREE.Mesh(archGeo, stoneMat);
+          ra.position.set(6.8, 3.8, z);
+          wg.add(ra);
+          // Warm torch sconce
+          const torchGeo = new THREE.SphereGeometry(0.24, 8, 6);
+          const torchMat = new THREE.MeshStandardMaterial({
+            color: 0xffaa44,
+            emissive: 0xff6a1a,
+            emissiveIntensity: 3.0
+          });
+          const lt = new THREE.Mesh(torchGeo, torchMat);
+          lt.position.set(-6.1, 3.2, z);
+          wg.add(lt);
+          const rt = new THREE.Mesh(torchGeo, torchMat);
+          rt.position.set(6.1, 3.2, z);
+          wg.add(rt);
+        }
+        tableMatrices.push(toWorld(0, 0.45, -1, 0, 2.2, 1.0, 4.0));
+        crateMatrices.push(toWorld(-4.2, 0.7, 8, 0, 1.3, 1.4, 1.3));
+        crateMatrices.push(toWorld(4.2, 0.7, 8, 0, 1.3, 1.4, 1.3));
+      } else if (wing.id === "security_shelter") {
+        // CCTV Desk, Steel Barricades, Supply Station
+        const deskGeo = ensureUV2(new THREE.BoxGeometry(4.8, 1.1, 1.8));
+        const desk = new THREE.Mesh(deskGeo, metalMat);
+        desk.position.set(0, 0.55, 8.5);
+        wg.add(desk);
+        toWorld(0, 0.55, 8.5, 0, 2.4, 1, 1.2);
+
+        // Glowing CCTV screens
+        const screenMat = new THREE.MeshStandardMaterial({
+          color: 0x35ff96,
+          emissive: 0x1fd675,
+          emissiveIntensity: 1.8
+        });
+        const screenGeo = new THREE.BoxGeometry(3.6, 0.75, 0.12);
+        const screen = new THREE.Mesh(screenGeo, screenMat);
+        screen.position.set(0, 1.6, 9.1);
+        wg.add(screen);
+
+        // Steel barricades & supply crates
+        crateMatrices.push(toWorld(-4.5, 0.55, -5, 0.2, 2.2, 1.1, 0.8));
+        crateMatrices.push(toWorld(4.5, 0.55, -5, -0.2, 2.2, 1.1, 0.8));
+        crateMatrices.push(toWorld(-5.2, 0.65, 3, 0, 1.4, 1.3, 1.4));
+        crateMatrices.push(toWorld(5.2, 0.65, 3, 0, 1.4, 1.3, 1.4));
+      } else if (wing.id === "shopping_gallery") {
+        // Boutique Shopfronts, Alpha-Glass Vitrines, Velvet Stanchions
+        for (let i = 0; i < 4; i++) {
+          const z = -8 + i * 5.8;
+          vitrineMatrices.push(toWorld(-5.2, 1.1, z, 0, 1.5, 2.2, 2.6));
+          vitrineMatrices.push(toWorld(5.2, 1.1, z, 0, 1.5, 2.2, 2.6));
+        }
+        // Center velvet display island
+        const islandGeo = ensureUV2(new THREE.BoxGeometry(2.6, 0.85, 7.5));
+        const island = new THREE.Mesh(islandGeo, velvetMat);
+        island.position.set(0, 0.425, 1.5);
+        wg.add(island);
+        toWorld(0, 0.425, 1.5, 0, 1.6, 1, 3.8);
+      }
+    }
+
+    // Build shared InstancedMeshes across all 5 wings (3 DrawCalls total!)
+    if (tableMatrices.length > 0) {
+      const tGeo = ensureUV2(new THREE.BoxGeometry(1.5, 0.9, 1.5));
+      const tInst = new THREE.InstancedMesh(tGeo, woodMat, tableMatrices.length);
+      tableMatrices.forEach((m, i) => tInst.setMatrixAt(i, m));
+      tInst.receiveShadow = true;
+      this.group.add(tInst);
+    }
+    if (crateMatrices.length > 0) {
+      const cGeo = ensureUV2(new THREE.BoxGeometry(1.0, 1.0, 1.0));
+      const cInst = new THREE.InstancedMesh(cGeo, metalMat, crateMatrices.length);
+      crateMatrices.forEach((m, i) => cInst.setMatrixAt(i, m));
+      cInst.receiveShadow = true;
+      this.group.add(cInst);
+    }
+    if (vitrineMatrices.length > 0) {
+      const vGeo = ensureUV2(new THREE.BoxGeometry(1.0, 1.0, 1.0));
+      const vInst = new THREE.InstancedMesh(vGeo, glassMat, vitrineMatrices.length);
+      vitrineMatrices.forEach((m, i) => vInst.setMatrixAt(i, m));
+      this.group.add(vInst);
+    }
+  }
+
+  private buildStaticContactShadows(): void {
+    if (this.contactShadowInstances.length === 0) return;
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      map: getContactShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.75
+    });
+    const inst = new THREE.InstancedMesh(geo, mat, this.contactShadowInstances.length);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < this.contactShadowInstances.length; i++) {
+      const s = this.contactShadowInstances[i];
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(s.sx, 1, s.sz);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    this.group.add(inst);
+  }
+
+  public update(elapsed: number, playerPos: THREE.Vector3): void {
+    // Keep tight DirectionalLight shadow frustum centered on player for crisp shadows
+    this.dirLight.target.position.set(playerPos.x, 0, playerPos.z);
+    this.dirLight.position.set(playerPos.x + 14, 30, playerPos.z + 10);
+    this.dirLight.target.updateMatrixWorld();
+
+    // Gentle star rotation & volumetric light breathing
+    if (this.treeStar) {
+      this.treeStar.rotation.y = elapsed * 0.7;
+    }
+    const shaftPulse = 0.038 + Math.sin(elapsed * 0.8) * 0.008;
+    for (const s of this.lightShafts) {
+      (s.material as THREE.MeshBasicMaterial).opacity = shaftPulse;
+    }
+  }
+
+  public getZoneAt(x: number, z: number): ZoneId {
+    const r = Math.hypot(x, z);
+    if (r <= ATRIUM_RADIUS - 0.5) return "atrium";
+
+    let best: ZoneId = "atrium";
+    let bestScore = Infinity;
+    for (const w of WINGS) {
+      if (w.id === "atrium") continue;
+      const cosA = Math.cos(w.angleRad);
+      const sinA = Math.sin(w.angleRad);
+      const along = x * cosA + z * sinA;
+      const perp = Math.abs(-x * sinA + z * cosA);
+      if (along >= WING_START_R - 2 && perp <= WING_HALF_WIDTH + 1.5) {
+        if (perp < bestScore) {
+          bestScore = perp;
+          best = w.id;
+        }
+      }
+    }
+    return best;
+  }
+
+  public getFloorAt(y: number): FloorId {
+    return y >= OG1_HEIGHT * 0.55 ? "OG1" : "EG";
+  }
+
+  /**
+   * Computes walkable floor elevation (handles EG y=0, curved OG1 balcony y=5.5, and 2 ramps).
+   */
+  public getFloorHeight(x: number, z: number, currentY: number): number {
+    const r = Math.hypot(x, z);
+    const angle = Math.atan2(z, x);
+
+    // Check grand staircases first
+    for (const ramp of STAIR_RAMPS) {
+      if (r >= ramp.rMin - 0.6 && r <= ramp.rMax + 0.6) {
+        let diff = Math.atan2(Math.sin(angle - ramp.angle), Math.cos(angle - ramp.angle));
+        if (Math.abs(diff) <= ramp.arcHalf + 0.06) {
+          const t = THREE.MathUtils.clamp((diff + ramp.arcHalf) / (ramp.arcHalf * 2), 0, 1);
+          const rampY = t * OG1_HEIGHT;
+          if (Math.abs(currentY - rampY) < 2.2) {
+            return rampY;
+          }
+        }
+      }
+    }
+
+    // OG1 Curved Gallery Balcony
+    if (currentY > OG1_HEIGHT - 1.6 && r >= BALCONY_INNER_RADIUS + 0.3 && r <= ATRIUM_RADIUS - 0.4) {
+      return OG1_HEIGHT;
+    }
+
+    return 0;
+  }
+
+  /**
+   * Resolves player/NPC horizontal movement against central Christmas Tree planter,
+   * circular atrium perimeter, wing corridors, and OG1 balcony railing.
+   */
+  public resolveCollision(pos: THREE.Vector3, radius: number): void {
+    const r = Math.hypot(pos.x, pos.z);
+
+    // Central Christmas Tree planter obstacle on EG
+    if (pos.y < 3.0 && r < 4.95 + radius) {
+      const safeR = 4.95 + radius;
+      if (r < 0.001) {
+        pos.x = safeR;
+      } else {
+        pos.x = (pos.x / r) * safeR;
+        pos.z = (pos.z / r) * safeR;
+      }
+      return;
+    }
+
+    // On OG1 balcony, clamp between inner railing and outer atrium wall
+    if (pos.y >= OG1_HEIGHT - 1.2) {
+      const minR = BALCONY_INNER_RADIUS + 0.45 + radius;
+      const maxR = ATRIUM_RADIUS - 0.8 - radius;
+      if (r < minR) {
+        pos.x = (pos.x / Math.max(r, 0.001)) * minR;
+        pos.z = (pos.z / Math.max(r, 0.001)) * minR;
+      } else if (r > maxR) {
+        pos.x = (pos.x / Math.max(r, 0.001)) * maxR;
+        pos.z = (pos.z / Math.max(r, 0.001)) * maxR;
+      }
+      return;
+    }
+
+    // EG Atrium & 5 Radial Wings
+    if (r <= ATRIUM_RADIUS - 0.8 - radius) return;
+
+    // Check if inside one of the 5 radial wings
+    for (const w of WINGS) {
+      if (w.id === "atrium") continue;
+      const cosA = Math.cos(w.angleRad);
+      const sinA = Math.sin(w.angleRad);
+      const along = pos.x * cosA + pos.z * sinA;
+      const perp = -pos.x * sinA + pos.z * cosA;
+      const maxPerp = WING_HALF_WIDTH - 0.7 - radius;
+      const maxAlong = WING_END_R - 0.9 - radius;
+
+      if (along >= WING_START_R - 3.5 && Math.abs(perp) <= maxPerp + 1.8) {
+        const clampedPerp = THREE.MathUtils.clamp(perp, -maxPerp, maxPerp);
+        const clampedAlong = Math.min(along, maxAlong);
+        pos.x = cosA * clampedAlong - sinA * clampedPerp;
+        pos.z = sinA * clampedAlong + cosA * clampedPerp;
+        return;
+      }
+    }
+
+    // Otherwise clamp to outer circular atrium wall
+    const maxAtrium = ATRIUM_RADIUS - 0.8 - radius;
+    pos.x = (pos.x / Math.max(r, 0.001)) * maxAtrium;
+    pos.z = (pos.z / Math.max(r, 0.001)) * maxAtrium;
+  }
+
+  public getWingSpawnPoint(zone: ZoneId): THREE.Vector3 {
+    const w = WINGS.find(x => x.id === zone) ?? WINGS[0];
+    if (zone === "atrium") return new THREE.Vector3(0, 0, 12.5);
+    const cosA = Math.cos(w.angleRad);
+    const sinA = Math.sin(w.angleRad);
+    return new THREE.Vector3(cosA * 34, 0, sinA * 34);
+  }
+}
