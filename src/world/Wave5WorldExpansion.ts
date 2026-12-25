@@ -505,7 +505,23 @@ function loadMilaMallProps(
                 const m = obj as THREE.Mesh;
                 ensureUV2(m.geometry);
                 const mat = Array.isArray(m.material) ? m.material[0] : m.material;
-                if (mat) prims.push({ geo: m.geometry, mat, localMat: m.matrixWorld.clone() });
+                if (mat) {
+                  // Wave 9 Lookdev: Cap white-clipping on stainless Food Court hoods to rich warm amber-gold & natural brushed steel
+                  if (sp.url.includes("prop_food_counter") && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                    const sm = mat as THREE.MeshStandardMaterial;
+                    if (sm.emissiveIntensity > 0.72) {
+                      sm.emissive.setHex(0xe8a84a);
+                      sm.emissiveIntensity = 0.72;
+                    }
+                    if (sm.metalness > 0.45) {
+                      sm.roughness = Math.max(sm.roughness, 0.36);
+                      sm.envMapIntensity = Math.min(sm.envMapIntensity ?? 1.0, 0.88);
+                      const lum = sm.color.r * 0.299 + sm.color.g * 0.587 + sm.color.b * 0.114;
+                      if (lum > 0.72) sm.color.multiplyScalar(0.78);
+                    }
+                  }
+                  prims.push({ geo: m.geometry, mat, localMat: m.matrixWorld.clone() });
+                }
               }
             });
             const byTarget = new Map<THREE.Group, typeof sp.placements>();

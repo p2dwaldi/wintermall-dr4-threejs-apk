@@ -884,7 +884,7 @@ export class MallUI {
           <div class="wm-title">Wintermall: Blackest Friday</div>
           <div class="wm-subtitle">Kreisrundes Megaplex · EG + OG1 · 20 Kombiwaffen · 100% Controller-Only · Zero-Touch</div>
           <div class="wm-menu-list">
-            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "A / Enter" : ""}</span></div>`).join("")}
+            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "[Bestätigen]" : ""}</span></div>`).join("")}
           </div>
           <div class="wm-hint">
             ${BRAND_FREE_CONTROLS.map(c => `<span><strong style="color:#ffd27d">${c.key}</strong> ${c.action}</span>`).join("")}

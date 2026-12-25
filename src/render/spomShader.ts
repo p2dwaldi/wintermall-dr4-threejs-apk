@@ -2,20 +2,23 @@ import * as THREE from "three";
 
 /**
  * Crimson-Desert-Style Steep Parallax Occlusion Mapping (SPOM) + Micro-Contact Shadows
- * Zero extra render targets, zero extra texture samplers (derives relief height from aoMap/roughnessMap),
- * grazing-angle & distance fade for rock-solid 60 FPS on Galaxy S23 Ultra.
+ * + Optional World-Space Wet/Dry Terrazzo Roughness Modulation (0.15 wet vs 0.62 dry).
+ * Zero extra render targets, zero extra texture samplers, grazing-angle & distance fade
+ * for rock-solid 60 FPS on Galaxy S23 Ultra.
  */
 export function applySPOMRelief(
   mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
   heightScale = 0.032,
   steps = 6,
-  isMobile = false
+  isMobile = false,
+  worldWetDryRoughness = false
 ): void {
   const effSteps = isMobile ? Math.min(3, steps) : steps;
   const fadeNear = isMobile ? 8.0 : 14.0;
   const fadeFar = isMobile ? 18.0 : 34.0;
   const prevCompile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => `spom_v3_${heightScale.toFixed(3)}_${effSteps}_${isMobile ? "m" : "d"}`;
+  mat.customProgramCacheKey = () =>
+    `spom_v4_${heightScale.toFixed(3)}_${effSteps}_${isMobile ? "m" : "d"}_${worldWetDryRoughness ? "wd" : "std"}`;
 
   mat.onBeforeCompile = (shader, renderer) => {
     if (prevCompile) prevCompile(shader, renderer);
@@ -30,13 +33,15 @@ export function applySPOMRelief(
         "#include <common>",
         `#include <common>
         varying vec3 vSpomViewDir;
-        varying float vSpomDist;`
+        varying float vSpomDist;
+        ${worldWetDryRoughness ? "varying vec3 vWetWorldPos;" : ""}`
       )
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
         vSpomViewDir = -mvPosition.xyz;
-        vSpomDist = length(mvPosition.xyz);`
+        vSpomDist = length(mvPosition.xyz);
+        ${worldWetDryRoughness ? "vWetWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;" : ""}`
       );
 
     shader.fragmentShader = shader.fragmentShader
@@ -49,6 +54,7 @@ export function applySPOMRelief(
         uniform float uSpomFadeFar;
         varying vec3 vSpomViewDir;
         varying float vSpomDist;
+        ${worldWetDryRoughness ? "varying vec3 vWetWorldPos;" : ""}
         float spomSelfShadow = 1.0;`
       )
       .replace(
@@ -101,6 +107,25 @@ export function applySPOMRelief(
           diffuseColor.rgb *= spomSelfShadow;
         #endif`
       );
+
+    if (worldWetDryRoughness) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        {
+          // Low-frequency world-space wet/dry roughness modulation (0.15 glossy melted snow/blood vs 0.62 dry tiles)
+          float w1 = sin(vWetWorldPos.x * 0.19 + cos(vWetWorldPos.z * 0.17) * 1.4);
+          float w2 = cos(vWetWorldPos.z * 0.23 - sin(vWetWorldPos.x * 0.21) * 1.2);
+          float w3 = sin((vWetWorldPos.x + vWetWorldPos.z) * 0.11);
+          float wetRaw = (w1 * 0.45 + w2 * 0.35 + w3 * 0.20) * 0.5 + 0.5;
+          float atriumWet = smoothstep(17.5, 4.0, length(vWetWorldPos.xz)) * 0.30;
+          float foodWet = smoothstep(14.5, 3.0, length(vWetWorldPos.xz - vec2(-38.0, 0.0))) * 0.25;
+          float wetMask = smoothstep(0.42, 0.72, wetRaw + atriumWet + foodWet);
+          float tileVar = clamp(roughnessFactor, 0.35, 1.0);
+          roughnessFactor = clamp(mix(0.62, 0.15, wetMask) * (0.85 + 0.30 * tileVar), 0.14, 0.72);
+        }`
+      );
+    }
   };
   mat.needsUpdate = true;
 }

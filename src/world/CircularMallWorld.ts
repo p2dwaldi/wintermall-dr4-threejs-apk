@@ -67,11 +67,12 @@ export class CircularMallWorld {
   private readonly _outdoorGround = new THREE.Color(0x222c3f);
   public readonly pointLights: THREE.PointLight[] = [];
   private lightShafts: THREE.Mesh[] = [];
+  private godRayMat?: THREE.ShaderMaterial;
   private treeStar!: THREE.Mesh;
   private fairyMesh!: THREE.InstancedMesh;
   private readonly isMobile: boolean;
-  private snowMesh?: THREE.InstancedMesh;
-  private snowPositions: { x: number; y: number; z: number; speed: number; phase: number }[] = [];
+  private snowMotes?: THREE.Points;
+  private snowMoteBase: { x: number; y: number; z: number; speed: number; phase: number }[] = [];
   private readonly _snowMat = new THREE.Matrix4();
   private readonly _snowPos = new THREE.Vector3();
   private readonly _snowQuat = new THREE.Quaternion();
@@ -133,6 +134,7 @@ export class CircularMallWorld {
     this.buildVolumetricLightShafts();
     this.buildRadialWings();
     this.buildBlackFridayChaosProps();
+    this.buildWarmFakeBouncePools();
     const w5 = buildWave5WorldExpansion(this.group, this.contactShadowInstances);
     this.exteriorChunks.push(...w5.chunks);
     this.flickerMats = w5.flickerMats;
@@ -176,7 +178,7 @@ export class CircularMallWorld {
         })
       : new THREE.MeshStandardMaterial(base);
     if (preset === "terrazzo" || preset === "medievalStone" || preset === "concreteShelter" || preset === "snowPlaster") {
-      applySPOMRelief(mat, preset === "terrazzo" ? 0.026 : 0.038, this.isMobile ? 3 : 6, this.isMobile);
+      applySPOMRelief(mat, preset === "terrazzo" ? 0.026 : 0.038, this.isMobile ? 3 : 6, this.isMobile, preset === "terrazzo");
     }
     return mat;
   }
@@ -254,19 +256,74 @@ export class CircularMallWorld {
     this.group.add(inlay);
 
     // OG1 Curved Gallery Balcony (Ring from r=16.5 to r=26.5 at y=5.5)
+    // Normalize ExtrudeGeometry world-meter UVs to match EG terrazzo texel density (1 UV = 55m with repeat 10x10)
     const balconyShape = new THREE.Shape();
     balconyShape.absarc(0, 0, ATRIUM_RADIUS + 0.6, 0, Math.PI * 2, false);
     const hole = new THREE.Path();
     hole.absarc(0, 0, BALCONY_INNER_RADIUS, 0, Math.PI * 2, true);
     balconyShape.holes.push(hole);
-    const balconyGeo = ensureUV2(
-      new THREE.ExtrudeGeometry(balconyShape, { depth: 0.45, bevelEnabled: false, curveSegments: 40 })
-    );
+    const balconyGeo = new THREE.ExtrudeGeometry(balconyShape, { depth: 0.45, bevelEnabled: false, curveSegments: 40 });
     balconyGeo.rotateX(Math.PI / 2);
+    balconyGeo.computeVertexNormals();
+    {
+      const posAttr = balconyGeo.getAttribute("position");
+      const normAttr = balconyGeo.getAttribute("normal");
+      const uvArr = new Float32Array(posAttr.count * 2);
+      const span = (ATRIUM_RADIUS + 1.5) * 2; // 55m — exact match to EG rotunda floorGeo
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i);
+        const vy = posAttr.getY(i);
+        const vz = posAttr.getZ(i);
+        const ny = Math.abs(normAttr.getY(i));
+        if (ny > 0.5) {
+          uvArr[i * 2] = vx / span + 0.5;
+          uvArr[i * 2 + 1] = vz / span + 0.5;
+        } else {
+          uvArr[i * 2] = (Math.atan2(vz, vx) / (Math.PI * 2) + 0.5) * 2.5;
+          uvArr[i * 2 + 1] = vy / 5.5;
+        }
+      }
+      balconyGeo.setAttribute("uv", new THREE.BufferAttribute(uvArr, 2));
+      ensureUV2(balconyGeo);
+    }
     const balcony = new THREE.Mesh(balconyGeo, terrazzoMat);
     balcony.position.y = OG1_HEIGHT;
     balcony.receiveShadow = true;
     this.group.add(balcony);
+
+    // Wave 9 Lookdev: Darkened under-balcony soffit (~30% darker toward #1A1E28 for architectural depth)
+    const soffitMat = this.makePBRMat("snowPlaster", 8, 2, {
+      color: 0x353b48,
+      roughness: 0.94,
+      envMapIntensity: 0.42
+    });
+    const soffitGeo = ensureUV2(new THREE.RingGeometry(BALCONY_INNER_RADIUS, ATRIUM_RADIUS + 0.55, 48));
+    soffitGeo.rotateX(Math.PI / 2); // faces -Y downward
+    const soffit = new THREE.Mesh(soffitGeo, soffitMat);
+    soffit.position.y = OG1_HEIGHT - 0.46;
+    this.group.add(soffit);
+
+    // Wave 9 Lookdev: Architectural dark contact-AO trim along OG1 balcony border & outer wall-floor seam
+    const contactAoTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x121620,
+      roughness: 0.85,
+      metalness: 0.08,
+      envMapIntensity: 0.35
+    });
+    const og1InnerBorderTop = new THREE.Mesh(
+      new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.08, 0.075, 6, 48),
+      contactAoTrimMat
+    );
+    og1InnerBorderTop.rotation.x = Math.PI / 2;
+    og1InnerBorderTop.position.y = OG1_HEIGHT + 0.03;
+    this.group.add(og1InnerBorderTop);
+
+    const og1OuterSkirt = new THREE.Mesh(
+      new THREE.CylinderGeometry(ATRIUM_RADIUS - 0.06, ATRIUM_RADIUS - 0.06, 0.22, 48, 1, true),
+      contactAoTrimMat
+    );
+    og1OuterSkirt.position.y = OG1_HEIGHT + 0.11;
+    this.group.add(og1OuterSkirt);
 
     // Balcony inner chrome rail & alpha-blended glass balustrade
     const railGlassGeo = ensureUV2(
@@ -346,11 +403,11 @@ export class CircularMallWorld {
 
     // 2 Grand Staircases / Escalators connecting EG (y=0) to OG1 (y=5.5) with glowing gold step edges & EG<->OG1 portals
     const goldEdgeMat = new THREE.MeshStandardMaterial({
-      color: 0xffd27d,
-      emissive: 0xffb84d,
-      emissiveIntensity: 1.5,
-      roughness: 0.25,
-      metalness: 0.7,
+      color: 0xe8b864,
+      emissive: 0xe8a84a,
+      emissiveIntensity: 0.72,
+      roughness: 0.28,
+      metalness: 0.72,
     });
     const stepEdgeGeo = new THREE.BoxGeometry(5.1, 0.06, 0.12);
     const stepEdgeInst = new THREE.InstancedMesh(stepEdgeGeo, goldEdgeMat, STAIR_RAMPS.length * 18);
@@ -580,22 +637,54 @@ export class CircularMallWorld {
   }
 
   private buildVolumetricLightShafts(): void {
-    // Subtle translucent volumetric light shafts streaming from central skylight dome
-    const shaftMat = new THREE.MeshBasicMaterial({
-      color: 0x9ecbff,
+    // Wave 9 Cinema Lookdev: Soft Fresnel-faded god-rays (pow(abs(dot(N, V)), 2.2) + vertical ground/top fade)
+    const shaftMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0x9ecbff) },
+        uOpacity: { value: 0.095 },
+        uTime: { value: 0 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform float uTime;
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          float fresnel = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 2.2);
+          float vFadeBottom = smoothstep(0.0, 0.34, vUv.y);
+          float vFadeTop = smoothstep(1.0, 0.78, vUv.y);
+          float shimmer = 0.88 + 0.12 * sin(vUv.x * 18.8495 + uTime * 0.55);
+          float alpha = fresnel * vFadeBottom * vFadeTop * shimmer * uOpacity;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.055,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide
     });
+    this.godRayMat = shaftMat;
     const configs = [
-      { x: 0, z: 0, rotX: 0.12, rotZ: -0.08, rTop: 2.8, rBot: 8.5 },
-      { x: -5.5, z: -4.2, rotX: 0.18, rotZ: 0.14, rTop: 1.6, rBot: 5.2 },
-      { x: 5.8, z: 3.5, rotX: -0.14, rotZ: -0.16, rTop: 1.5, rBot: 5.0 }
+      { x: 0, z: 0, rotX: 0.12, rotZ: -0.08, rTop: 2.8, rBot: 8.8 },
+      { x: -5.5, z: -4.2, rotX: 0.18, rotZ: 0.14, rTop: 1.6, rBot: 5.4 },
+      { x: 5.8, z: 3.5, rotX: -0.14, rotZ: -0.16, rTop: 1.5, rBot: 5.2 }
     ];
     for (const c of configs) {
-      const geo = new THREE.CylinderGeometry(c.rTop, c.rBot, 14.5, 16, 1, true);
+      const geo = new THREE.CylinderGeometry(c.rTop, c.rBot, 14.5, 28, 1, true);
       const mesh = new THREE.Mesh(geo, shaftMat);
       mesh.position.set(c.x, 7.6, c.z);
       mesh.rotation.set(c.rotX, 0, c.rotZ);
@@ -656,6 +745,9 @@ export class CircularMallWorld {
     const stoneMat = this.makePBRMat("medievalStone", 6, 3, { roughness: 0.9, envMapIntensity: 0.85 });
     const shelterMat = this.makePBRMat("concreteShelter", 5, 5, { roughness: 0.85, envMapIntensity: 0.9 });
     const plasterMat = this.makePBRMat("snowPlaster", 6, 2, { color: 0xe3dac9, roughness: 0.9 });
+    // Wave 9 Lookdev: Darkened Food Court & interior ceilings (~30% toward #1A1E28 for dramatic DR4 interior depth)
+    const darkFoodCeilingMat = this.makePBRMat("snowPlaster", 6, 2, { color: 0x353b48, roughness: 0.94, envMapIntensity: 0.42 });
+    const darkWingCeilingMat = this.makePBRMat("snowPlaster", 6, 2, { color: 0x5c616c, roughness: 0.92, envMapIntensity: 0.55 });
     const woodMat = this.makePBRMat("darkWood", 2, 2, { roughness: 0.78, envMapIntensity: 1.0 });
     const velvetMat = this.makePBRMat("redVelvet", 2, 2, { roughness: 0.85, envMapIntensity: 0.95 });
     const metalMat = this.makePBRMat("gunmetal", 2, 2, { metalness: 0.8, roughness: 0.42, envMapIntensity: 1.35 });
@@ -670,6 +762,7 @@ export class CircularMallWorld {
     const crateMatrices: THREE.Matrix4[] = [];
     const vitrineMatrices: THREE.Matrix4[] = [];
     const wainscotMatrices: THREE.Matrix4[] = [];
+    const skirtingMatrices: THREE.Matrix4[] = [];
     const moldingMatrices: THREE.Matrix4[] = [];
     const pendantRodMatrices: THREE.Matrix4[] = [];
     const pendantGlobeMatrices: THREE.Matrix4[] = [];
@@ -707,9 +800,15 @@ export class CircularMallWorld {
       fMesh.receiveShadow = true;
       wg.add(fMesh);
 
-      // Ceiling
+      // Ceiling (Wave 9: Food Court ceiling darkened ~30% toward #1A1E28)
       const cGeo = ensureUV2(new THREE.BoxGeometry(wingW, 0.4, wingLen + 1.0));
-      const cMesh = new THREE.Mesh(cGeo, wallMat);
+      const ceilingMat =
+        wing.id === "food_court"
+          ? darkFoodCeilingMat
+          : wing.id === "medieval_wing" || wing.id === "security_shelter"
+          ? wallMat
+          : darkWingCeilingMat;
+      const cMesh = new THREE.Mesh(cGeo, ceilingMat);
       cMesh.position.y = wingH;
       wg.add(cMesh);
 
@@ -731,12 +830,12 @@ export class CircularMallWorld {
       bWall.receiveShadow = true;
       wg.add(bWall);
 
-      // Glowing Wing Header Sign (selective bloom accent)
+      // Glowing Wing Header Sign (capped emissive to prevent white-clipping)
       const signMat = new THREE.MeshStandardMaterial({
         color: wing.colorHex,
         emissive: wing.colorHex,
-        emissiveIntensity: 1.9,
-        roughness: 0.3,
+        emissiveIntensity: 0.75,
+        roughness: 0.32,
         metalness: 0.2
       });
       const signGeo = ensureUV2(new THREE.BoxGeometry(6.8, 0.9, 0.25));
@@ -762,6 +861,10 @@ export class CircularMallWorld {
       wainscotMatrices.push(toWorld(-WING_HALF_WIDTH + 0.42, 1.1, 0, 0, 0.16, 2.2, wingLen + 0.2));
       wainscotMatrices.push(toWorld(WING_HALF_WIDTH - 0.42, 1.1, 0, 0, 0.16, 2.2, wingLen + 0.2));
       wainscotMatrices.push(toWorld(0, 1.1, wingLen * 0.5 - 0.46, 0, wingW - 0.8, 2.2, 0.16));
+      // Wave 9 Lookdev: Dark contact-AO wall-floor skirting strips (#121620, 1 shared InstancedMesh across all wings)
+      skirtingMatrices.push(toWorld(-WING_HALF_WIDTH + 0.50, 0.10, 0, 0, 0.12, 0.20, wingLen + 0.2));
+      skirtingMatrices.push(toWorld(WING_HALF_WIDTH - 0.50, 0.10, 0, 0, 0.12, 0.20, wingLen + 0.2));
+      skirtingMatrices.push(toWorld(0, 0.10, wingLen * 0.5 - 0.52, 0, wingW - 0.8, 0.20, 0.12));
 
       for (const trimY of [2.24, 6.35]) {
         moldingMatrices.push(toWorld(-WING_HALF_WIDTH + 0.48, trimY, 0, 0, 0.18, 0.14, wingLen + 0.2));
@@ -995,7 +1098,7 @@ export class CircularMallWorld {
     }
     // Wave 7 Shared Interior Wall Dressing InstancedMeshes (7 DrawCalls across ALL 5 wings!)
     const brassTrimMat = new THREE.MeshStandardMaterial({ color: 0xc9a66b, metalness: 0.78, roughness: 0.28, envMapIntensity: 1.4 });
-    const pendantGlowMat = new THREE.MeshStandardMaterial({ color: 0xffe4a8, emissive: 0xffc864, emissiveIntensity: 2.2, roughness: 0.2 });
+    const pendantGlowMat = new THREE.MeshStandardMaterial({ color: 0xffdc9a, emissive: 0xe8a84a, emissiveIntensity: 0.75, roughness: 0.24 });
     const wreathPineMat = this.makePBRMat("pineFoliage", 1, 1, { color: 0x1e5630, roughness: 0.78 });
 
     if (wainscotMatrices.length > 0) {
@@ -1003,6 +1106,33 @@ export class CircularMallWorld {
       wainscotMatrices.forEach((m, i) => wInst.setMatrixAt(i, m));
       wInst.receiveShadow = true;
       this.group.add(wInst);
+    }
+    // Wave 9 Lookdev: Wall-floor & Food Court counter-base dark contact-AO skirting (1 DrawCall!)
+    {
+      const counterBaseCoords: [number, number, number, number][] = [
+        [-34.0, -5.8, 4.4, 1.55],
+        [-42.5, -5.8, 4.4, 1.55],
+        [-38.0, 5.8, 4.4, 1.55],
+      ];
+      for (const [cx, cz, sx, sz] of counterBaseCoords) {
+        dummy.position.set(cx, 0.08, cz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(sx, 0.16, sz);
+        dummy.updateMatrix();
+        skirtingMatrices.push(dummy.matrix.clone());
+      }
+      if (skirtingMatrices.length > 0) {
+        const skirtMat = new THREE.MeshStandardMaterial({
+          color: 0x121620,
+          roughness: 0.85,
+          metalness: 0.08,
+          envMapIntensity: 0.35
+        });
+        const sInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), skirtMat, skirtingMatrices.length);
+        skirtingMatrices.forEach((m, i) => sInst.setMatrixAt(i, m));
+        sInst.receiveShadow = true;
+        this.group.add(sInst);
+      }
     }
     if (moldingMatrices.length > 0) {
       const mInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(1, 1, 1)), brassTrimMat, moldingMatrices.length);
@@ -1062,29 +1192,50 @@ export class CircularMallWorld {
     nightDome.position.y = 14.5;
     this.group.add(nightDome);
 
-    // Instanced falling snowflakes strictly inside central atrium skylight shaft (r <= 14.5)
-    const snowCount = 96;
-    const snowGeo = new THREE.OctahedronGeometry(0.048, 0);
-    const snowMat = new THREE.MeshBasicMaterial({ color: 0xdceeff, transparent: true, opacity: 0.72 });
-    this.snowMesh = new THREE.InstancedMesh(snowGeo, snowMat, snowCount);
-    for (let i = 0; i < snowCount; i++) {
+    // Wave 9 Lookdev: 1 lightweight THREE.Points batch (~110 drifting snow/dust motes in central skylight shaft)
+    const moteCount = 110;
+    const motePosArr = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
       const ang = (i * 2.39996) % (Math.PI * 2);
-      const rad = 1.8 + ((i * 5.7) % 12.6);
+      const rad = 1.2 + ((i * 5.3) % 12.6);
       const sp = {
         x: Math.cos(ang) * rad,
-        y: 0.6 + ((i * 1.73) % 14.2),
+        y: 0.8 + ((i * 1.67) % 14.0),
         z: Math.sin(ang) * rad,
-        speed: 1.35 + (i % 4) * 0.42,
+        speed: 0.68 + (i % 5) * 0.22,
         phase: i * 0.73,
       };
-      this.snowPositions.push(sp);
-      _p.set(sp.x, sp.y, sp.z);
-      _q.identity();
-      _s.set(1, 1, 1);
-      _m.compose(_p, _q, _s);
-      this.snowMesh.setMatrixAt(i, _m);
+      this.snowMoteBase.push(sp);
+      motePosArr[i * 3] = sp.x;
+      motePosArr[i * 3 + 1] = sp.y;
+      motePosArr[i * 3 + 2] = sp.z;
     }
-    this.group.add(this.snowMesh);
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute("position", new THREE.BufferAttribute(motePosArr, 3));
+    const moteCanvas = document.createElement("canvas");
+    moteCanvas.width = 32;
+    moteCanvas.height = 32;
+    const mCtx = moteCanvas.getContext("2d")!;
+    const mGrad = mCtx.createRadialGradient(16, 16, 1, 16, 16, 15);
+    mGrad.addColorStop(0, "rgba(255,255,255,1)");
+    mGrad.addColorStop(0.45, "rgba(220,238,255,0.75)");
+    mGrad.addColorStop(1, "rgba(220,238,255,0)");
+    mCtx.fillStyle = mGrad;
+    mCtx.fillRect(0, 0, 32, 32);
+    const moteTex = new THREE.CanvasTexture(moteCanvas);
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xe6f2ff,
+      map: moteTex,
+      size: 0.22,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    this.snowMotes = new THREE.Points(moteGeo, moteMat);
+    this.snowMotes.frustumCulled = false;
+    this.group.add(this.snowMotes);
 
     // B. Warm draped golden fairy-light garlands along 2F (OG1) balcony railing
     const garlandCount = 144;
@@ -1258,10 +1409,10 @@ export class CircularMallWorld {
     const wingList = WINGS.filter(w => w.id !== "atrium");
     const winGeo = new THREE.PlaneGeometry(4.8, 3.2);
     const winMat = new THREE.MeshStandardMaterial({
-      color: 0xffdfab,
-      emissive: 0xffa64d,
-      emissiveIntensity: 1.55,
-      roughness: 0.22,
+      color: 0xf2c98a,
+      emissive: 0xe8a84a,
+      emissiveIntensity: 0.72,
+      roughness: 0.26,
       metalness: 0.15,
     });
     const neonGeo = new THREE.BoxGeometry(5.0, 0.22, 0.16);
@@ -1336,36 +1487,42 @@ export class CircularMallWorld {
     }
     this.group.add(tornPapers);
 
-    // J. Lush Evergreen Garlands + Warm Fairy Lights draped along 2F Curved Balcony Railing (2 DrawCalls!)
+    // J. Wave 9 Cinema Lookdev: Festive Evergreen Swags + Gleaming Metallic Crimson (#A81C24) & Gold (#C9A66B) OG1 Baubles (2 DrawCalls!)
     const garlandSegs = 64;
-    const evergreenGarlandGeo = ensureUV2(new THREE.SphereGeometry(0.24, 7, 6));
-    const evergreenGarlandMesh = new THREE.InstancedMesh(evergreenGarlandGeo, pineMat, garlandSegs);
-    const bulbGeo = new THREE.SphereGeometry(0.068, 6, 5);
-    const bulbMat = new THREE.MeshStandardMaterial({
-      color: 0xffd27a,
-      emissive: 0xffb347,
-      emissiveIntensity: 1.9,
-      roughness: 0.2
+    const swagPineMat = this.makePBRMat("pineFoliage", 1, 1, { color: 0x1e603b, roughness: 0.68, envMapIntensity: 1.1 });
+    const evergreenGarlandGeo = ensureUV2(new THREE.SphereGeometry(0.18, 7, 6));
+    const evergreenGarlandMesh = new THREE.InstancedMesh(evergreenGarlandGeo, swagPineMat, garlandSegs);
+    const baubleGeo = new THREE.SphereGeometry(0.135, 10, 8);
+    const baubleMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      metalness: 0.82,
+      roughness: 0.22,
+      envMapIntensity: 1.75
     });
-    const garlandBulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, garlandSegs);
+    const garlandBaubles = new THREE.InstancedMesh(baubleGeo, baubleMat, garlandSegs);
+    const colCrimson = new THREE.Color(0xa81c24);
+    const colGold = new THREE.Color(0xc9a66b);
     const garlandR = BALCONY_INNER_RADIUS + 0.04;
     for (let i = 0; i < garlandSegs; i++) {
       const a = (i / garlandSegs) * Math.PI * 2;
       // Scalloped Christmas garland swags every 8 segments
       const swag = Math.abs(Math.sin((i / garlandSegs) * Math.PI * 8));
-      const gy = OG1_HEIGHT + 0.96 - swag * 0.44;
+      const gy = OG1_HEIGHT + 0.96 - swag * 0.42;
       _q.identity();
-      _s.set(1.35, 0.92, 1.35);
+      _s.set(1.25, 0.72, 1.05);
       _p.set(Math.cos(a) * garlandR, gy, Math.sin(a) * garlandR);
       _m.compose(_p, _q, _s);
       evergreenGarlandMesh.setMatrixAt(i, _m);
 
-      _s.set(1, 1, 1);
-      _p.set(Math.cos(a) * (garlandR - 0.14), gy - 0.05, Math.sin(a) * (garlandR - 0.14));
+      const bScale = 0.88 + (i % 3) * 0.14;
+      _s.setScalar(bScale);
+      _p.set(Math.cos(a) * (garlandR - 0.16), gy - 0.08, Math.sin(a) * (garlandR - 0.16));
       _m.compose(_p, _q, _s);
-      garlandBulbs.setMatrixAt(i, _m);
+      garlandBaubles.setMatrixAt(i, _m);
+      garlandBaubles.setColorAt(i, i % 2 === 0 ? colCrimson : colGold);
     }
-    this.group.add(evergreenGarlandMesh, garlandBulbs);
+    if (garlandBaubles.instanceColor) garlandBaubles.instanceColor.needsUpdate = true;
+    this.group.add(evergreenGarlandMesh, garlandBaubles);
 
     // K. Vivid Illuminated Shop Fascia Signs for all 8 Named Shops (1 Shared Atlas = 1 DrawCall!)
     this.buildIlluminatedShopFasciaSigns();
@@ -1555,6 +1712,68 @@ export class CircularMallWorld {
     this.group.add(new THREE.Mesh(geo, mat));
   }
 
+  private buildWarmFakeBouncePools(): void {
+    // Wave 9 Lookdev: Soft radial AdditiveBlending warm amber fake-bounce light pools (#FFAE42, 0 PointLights, 1 DrawCall!)
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext("2d")!;
+    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grad.addColorStop(0.0, "rgba(255, 174, 66, 1.0)");
+    grad.addColorStop(0.42, "rgba(255, 174, 66, 0.45)");
+    grad.addColorStop(1.0, "rgba(255, 174, 66, 0.0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      color: 0xffae42,
+      transparent: true,
+      opacity: 0.20,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+
+    const pools: { x: number; y: number; z: number; s: number }[] = [
+      // Central Christmas tree warm floor glow
+      { x: 0, y: 0.028, z: 0, s: 15.0 },
+      // 4 Atrium lantern / radial walkway pools
+      { x: 12.5, y: 0.028, z: 0, s: 5.8 },
+      { x: -12.5, y: 0.028, z: 0, s: 5.8 },
+      { x: 0, y: 0.028, z: 12.5, s: 5.8 },
+      { x: 0, y: 0.028, z: -12.5, s: 5.8 },
+      // Food Court under-hood counter & aisle warm amber pools
+      { x: -34.0, y: 0.028, z: -4.4, s: 6.4 },
+      { x: -42.5, y: 0.028, z: -4.4, s: 6.4 },
+      { x: -38.0, y: 0.028, z: 4.4, s: 6.4 },
+      { x: -34.0, y: 1.06, z: -5.4, s: 3.4 },
+      { x: -42.5, y: 1.06, z: -5.4, s: 3.4 },
+      { x: -38.0, y: 1.06, z: 5.4, s: 3.4 },
+      { x: -32.0, y: 0.028, z: 0, s: 5.6 },
+      { x: -38.5, y: 0.028, z: 0, s: 5.8 },
+      { x: -45.0, y: 0.028, z: 0, s: 5.6 },
+    ];
+
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const inst = new THREE.InstancedMesh(geo, mat, pools.length);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < pools.length; i++) {
+      const p = pools[i];
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(p.s, 1, p.s);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    this.group.add(inst);
+  }
+
   public update(elapsed: number, playerPos: THREE.Vector3): void {
     // Keep tight DirectionalLight shadow frustum centered on player for crisp shadows
     this.dirLight.target.position.set(playerPos.x, 0, playerPos.z);
@@ -1568,28 +1787,26 @@ export class CircularMallWorld {
     this.hemiLight.color.lerpColors(this._indoorSky, this._outdoorSky, outBlend);
     this.hemiLight.groundColor.lerpColors(this._indoorGround, this._outdoorGround, outBlend);
 
-    if (this.snowMesh && this.snowPositions.length > 0) {
-      for (let i = 0; i < this.snowPositions.length; i++) {
-        const p = this.snowPositions[i];
-        const y = 0.5 + (((p.y - elapsed * p.speed) % 14.3) + 14.3) % 14.3;
-        this._snowPos.set(
-          p.x + Math.sin(elapsed * 0.75 + p.phase) * 0.38,
-          y,
-          p.z + Math.cos(elapsed * 0.62 + p.phase) * 0.32
-        );
-        this._snowMat.compose(this._snowPos, this._snowQuat, this._snowScale);
-        this.snowMesh.setMatrixAt(i, this._snowMat);
+    if (this.snowMotes && this.snowMoteBase.length > 0) {
+      const posAttr = this.snowMotes.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < this.snowMoteBase.length; i++) {
+        const p = this.snowMoteBase[i];
+        const y = 0.7 + (((p.y - elapsed * p.speed) % 14.1) + 14.1) % 14.1;
+        arr[i * 3] = p.x + Math.sin(elapsed * 0.55 + p.phase) * 0.42;
+        arr[i * 3 + 1] = y;
+        arr[i * 3 + 2] = p.z + Math.cos(elapsed * 0.48 + p.phase) * 0.36;
       }
-      this.snowMesh.instanceMatrix.needsUpdate = true;
+      posAttr.needsUpdate = true;
     }
 
-    // Gentle star rotation & volumetric light breathing
+    // Gentle star rotation & Fresnel volumetric light breathing
     if (this.treeStar) {
       this.treeStar.rotation.y = elapsed * 0.7;
     }
-    const shaftPulse = 0.038 + Math.sin(elapsed * 0.8) * 0.008;
-    for (const s of this.lightShafts) {
-      (s.material as THREE.MeshBasicMaterial).opacity = shaftPulse;
+    if (this.godRayMat) {
+      this.godRayMat.uniforms.uTime.value = elapsed;
+      this.godRayMat.uniforms.uOpacity.value = 0.088 + Math.sin(elapsed * 0.8) * 0.014;
     }
 
     // Strict Mobile 60-FPS Distance-Culling for Exterior Chunks (< 62m or active zone)

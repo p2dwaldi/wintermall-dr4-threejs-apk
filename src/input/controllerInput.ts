@@ -1,15 +1,15 @@
 import type { InputState } from "../types";
 
 export const BRAND_FREE_CONTROLS = [
-  { key: "L-Stick", action: "Bewegen" },
-  { key: "R-Stick", action: "Kamera / Rad-Wahl" },
-  { key: "X / Y", action: "Leicht / Schwer (Halten: Feuerwelle)" },
-  { key: "B / A", action: "Ausweichen / Sprung" },
-  { key: "LB / RB", action: "Waffenrad (Zeitlupe) / Nächste" },
-  { key: "LB + RB", action: "360°-Kombo-Finisher (ab 10×)" },
-  { key: "LT / RT", action: "Zielen / Schnellwurf" },
-  { key: "D-Pad ↑/↓", action: "2F-Karte / Raids" },
-  { key: "Start", action: "Pause & Optionen" },
+  { key: "[L-Stick]", action: "Bewegen" },
+  { key: "[R-Stick]", action: "Kamera / Rad-Wahl" },
+  { key: "[Leicht]/[Schwer]", action: "Angriff (Halten: Feuerwelle)" },
+  { key: "[Rolle]/[Bestätigen]", action: "Ausweichen / Sprung" },
+  { key: "[Bumper L/R]", action: "Waffenrad (Zeitlupe) / Nächste" },
+  { key: "[Bumper L+R]", action: "360°-Kombo-Finisher (ab 10×)" },
+  { key: "[Trigger L/R]", action: "Zielen / Schnellwurf" },
+  { key: "[Steuerkreuz]", action: "2F-Karte / Raids" },
+  { key: "[Menü]", action: "Pause & Optionen" },
 ] as const;
 
 const DEADZONE = 0.18;
