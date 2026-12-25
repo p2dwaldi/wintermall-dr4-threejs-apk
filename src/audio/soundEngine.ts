@@ -344,6 +344,28 @@ export class SoundEngine {
     });
   }
 
+  
+  public playForgeChime(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    // Metallic anvil strike + warm harmonic chime (DR4 Combo-Weapon Forge!)
+    const freqs = [523.25, 783.99, 1046.5, 1567.98];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = idx === 0 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(f, now + idx * 0.045);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.015, now + idx * 0.045 + 0.32);
+      g.gain.setValueAtTime(0.0001, now + idx * 0.045);
+      g.gain.linearRampToValueAtTime(0.14 / (idx + 1), now + idx * 0.045 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.045 + 0.42);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + idx * 0.045);
+      osc.stop(now + idx * 0.045 + 0.45);
+    });
+  }
+
   public playDodge(): void {
     if (!this.ctx || !this.sfxBus || this.muted) return;
     this.spawnNoise(0.16, 620, "bandpass", 0.11, this.ctx.currentTime, 260, 1.3);

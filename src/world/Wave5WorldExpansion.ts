@@ -10,6 +10,123 @@ export interface CulledChunk {
   cullRadius: number;
 }
 
+
+export interface WorkbenchSpot {
+  id: string;
+  label: string;
+  zone: ZoneId;
+  pos: [number, number, number];
+  ry: number;
+}
+
+export const WORKBENCH_POSITIONS: WorkbenchSpot[] = [
+  {
+    id: "wb_security",
+    label: "Sicherheits-Werkbank",
+    zone: "security_shelter",
+    pos: [-23.2, 0, 26.8],
+    ry: -Math.PI * 0.25,
+  },
+  {
+    id: "wb_sporting_ring",
+    label: "Promenade Kombi-Werkbank",
+    zone: "shopping_gallery",
+    pos: [-39.5, 0, -39.5],
+    ry: Math.PI * 0.25,
+  },
+];
+
+function buildComboWorkbenches(
+  wingGroups: Record<string, THREE.Group>,
+  outerRing: THREE.Group
+): void {
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: 0x262e3d,
+    roughness: 0.42,
+    metalness: 0.72,
+  });
+  const woodTopMat = new THREE.MeshStandardMaterial({
+    color: 0x7c5333,
+    roughness: 0.58,
+    metalness: 0.08,
+  });
+  const blueprintMat = new THREE.MeshStandardMaterial({
+    color: 0x2068a8,
+    emissive: 0x1a5b9c,
+    emissiveIntensity: 0.55,
+    roughness: 0.35,
+    metalness: 0.1,
+  });
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xffd27d,
+    emissive: 0xff922b,
+    emissiveIntensity: 2.2,
+    roughness: 0.2,
+    metalness: 0.1,
+  });
+  const crimsonMat = new THREE.MeshStandardMaterial({
+    color: 0xa81c24,
+    roughness: 0.45,
+    metalness: 0.35,
+  });
+
+  const makeBench = (spot: WorkbenchSpot): THREE.Group => {
+    const g = new THREE.Group();
+    g.name = "ComboWorkbench_" + spot.id;
+    g.position.set(spot.pos[0], spot.pos[1], spot.pos[2]);
+    g.rotation.y = spot.ry;
+
+    // Heavy steel table base + legs
+    const base = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(2.3, 0.86, 1.0)), metalMat);
+    base.position.set(0, 0.43, 0);
+    base.castShadow = true;
+    base.receiveShadow = true;
+    g.add(base);
+
+    // Butcher-block wooden tabletop
+    const top = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(2.46, 0.1, 1.12)), woodTopMat);
+    top.position.set(0, 0.91, 0);
+    top.castShadow = true;
+    top.receiveShadow = true;
+    g.add(top);
+
+    // Glowing Blueprint Mat on tabletop
+    const mat = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(1.15, 0.02, 0.72)), blueprintMat);
+    mat.position.set(-0.25, 0.97, 0.04);
+    g.add(mat);
+
+    // Red Tool Chest + Steel Vise on right side
+    const chest = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.62, 0.38, 0.44)), crimsonMat);
+    chest.position.set(0.75, 1.15, -0.18);
+    chest.castShadow = true;
+    g.add(chest);
+
+    const vise = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.28, 0.22, 0.24)), metalMat);
+    vise.position.set(0.78, 1.07, 0.3);
+    g.add(vise);
+
+    // Overhead Pegboard + Illuminated Worklamp Arch (0 PointLights -> pure emissive!)
+    const peg = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(2.36, 1.15, 0.08)), metalMat);
+    peg.position.set(0, 1.54, -0.48);
+    peg.castShadow = true;
+    g.add(peg);
+
+    const lampBar = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(2.0, 0.09, 0.14)), lampMat);
+    lampBar.position.set(0, 2.08, -0.25);
+    g.add(lampBar);
+
+    const signBar = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(1.35, 0.18, 0.06)), blueprintMat);
+    signBar.position.set(0, 1.82, -0.42);
+    g.add(signBar);
+
+    return g;
+  };
+
+  const secTarget = wingGroups.security_shelter;
+  if (secTarget) secTarget.add(makeBench(WORKBENCH_POSITIONS[0]));
+  outerRing.add(makeBench(WORKBENCH_POSITIONS[1]));
+}
+
 export interface Wave5ExpansionResult {
   chunks: CulledChunk[];
   flickerMats: THREE.MeshStandardMaterial[];
@@ -1007,6 +1124,166 @@ function loadCC0Props(
         { target: marketGroup, pos: [4.5, 0, -56.0], ry: 0, scale: 1.2 },
       ],
     },
+    // --- WAVE 8: 16.Jana's CC0 Pack #2 (8 Interior Mall Props, 100% PBR+AO, InstancedMesh batched!) ---
+    {
+      url: "./models/cc0/mall_bench.glb",
+      placements: [
+        // Atrium walkways (4)
+        { target: atriumParent, pos: [11.8, 0, 11.8], ry: -Math.PI * 0.75, scale: 1.05 },
+        { target: atriumParent, pos: [-11.8, 0, 11.8], ry: Math.PI * 0.75, scale: 1.05 },
+        { target: atriumParent, pos: [13.5, 0, -5.2], ry: -Math.PI * 0.35, scale: 1.05 },
+        { target: atriumParent, pos: [-13.5, 0, -5.2], ry: Math.PI * 0.35, scale: 1.05 },
+        // Shopping & Arcade Gallery (2)
+        { target: wingGroups.shopping_gallery, pos: [33.0, 0, 0.2], ry: Math.PI * 0.5, scale: 1.05 },
+        { target: wingGroups.shopping_gallery, pos: [43.0, 0, 0.2], ry: -Math.PI * 0.5, scale: 1.05 },
+        // Outer Promenade Ring (4)
+        ...[0.55, 2.05, 3.65, 5.15].map((a) => ({
+          target: outerRing,
+          pos: [Math.cos(a) * 57.5, 0, Math.sin(a) * 57.5] as [number, number, number],
+          ry: -a + Math.PI * 0.5,
+          scale: 1.05,
+        })),
+        // Outdoor Winter Market (3)
+        { target: marketGroup, pos: [-8.5, 0, -64.5], ry: 0.35, scale: 1.05 },
+        { target: marketGroup, pos: [8.5, 0, -64.5], ry: -0.35, scale: 1.05 },
+        { target: marketGroup, pos: [0.0, 0, -72.0], ry: 0.0, scale: 1.05 },
+      ],
+    },
+    {
+      url: "./models/cc0/mall_vending_machine.glb",
+      placements: [
+        // Food Court (3)
+        { target: wingGroups.food_court, pos: [-30.0, 0, -6.4], ry: 0, scale: 2.2 },
+        { target: wingGroups.food_court, pos: [-32.0, 0, -6.4], ry: 0, scale: 2.2 },
+        { target: wingGroups.food_court, pos: [-45.5, 0, 6.4], ry: Math.PI, scale: 2.2 },
+        // Security Shelter (2)
+        { target: wingGroups.security_shelter, pos: [-22.4, 0, 29.8], ry: -Math.PI * 0.75, scale: 2.2 },
+        { target: wingGroups.security_shelter, pos: [-29.8, 0, 23.4], ry: Math.PI * 0.25, scale: 2.2 },
+        // Shopping & Arcade Gallery (2)
+        { target: wingGroups.shopping_gallery, pos: [28.2, 0, -6.3], ry: 0, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [47.2, 0, 6.3], ry: Math.PI, scale: 2.2 },
+        // Medieval Wing entrance (1)
+        { target: wingGroups.medieval_wing, pos: [21.5, 0, -25.8], ry: -Math.PI * 0.25, scale: 2.2 },
+      ],
+    },
+    {
+      url: "./models/cc0/shop_clothing_rack.glb",
+      placements: [
+        // Shopping & Arcade Gallery boutiques (6 — one knocked slightly askew for Black Friday chaos!)
+        { target: wingGroups.shopping_gallery, pos: [30.2, 0, -3.5], ry: 0.15, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [34.8, 0, -3.6], ry: -0.22, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [43.8, 0, -3.5], ry: 0.35, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [30.5, 0, 3.6], ry: Math.PI - 0.12, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [35.2, 0, 3.5], ry: Math.PI + 0.28, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [44.2, 0, 3.4], ry: Math.PI - 0.4, scale: 2.2 },
+        // Outer Promenade Ring boutiques (4)
+        ...[0.9, 1.3, 4.1, 4.5].map((a) => ({
+          target: outerRing,
+          pos: [Math.cos(a) * 61.2, 0, Math.sin(a) * 61.2] as [number, number, number],
+          ry: -a,
+          scale: 2.2,
+        })),
+      ],
+    },
+    {
+      url: "./models/cc0/atrium_lantern.glb",
+      placements: [
+        // Atrium Christmas Tree perimeter (6 glowing festive lanterns!)
+        ...[0, 1, 2, 3, 4, 5].map((i) => {
+          const a = (i / 6) * Math.PI * 2 + 0.26;
+          return {
+            target: atriumParent,
+            pos: [Math.cos(a) * 9.8, 0, Math.sin(a) * 9.8] as [number, number, number],
+            ry: -a,
+            scale: 1.05,
+          };
+        }),
+        // Santa Plaza (4)
+        { target: wingGroups.santa_plaza, pos: [-5.6, 0, -31.5], ry: 0.3, scale: 1.05 },
+        { target: wingGroups.santa_plaza, pos: [5.6, 0, -31.5], ry: -0.3, scale: 1.05 },
+        { target: wingGroups.santa_plaza, pos: [-5.6, 0, -44.5], ry: 0.2, scale: 1.05 },
+        { target: wingGroups.santa_plaza, pos: [5.6, 0, -44.5], ry: -0.2, scale: 1.05 },
+        // Outdoor Winter Market entrance (4)
+        { target: marketGroup, pos: [-6.8, 0, -58.5], ry: 0, scale: 1.05 },
+        { target: marketGroup, pos: [6.8, 0, -58.5], ry: 0, scale: 1.05 },
+        { target: marketGroup, pos: [-11.5, 0, -68.0], ry: 0.5, scale: 1.05 },
+        { target: marketGroup, pos: [11.5, 0, -68.0], ry: -0.5, scale: 1.05 },
+      ],
+    },
+    {
+      url: "./models/cc0/mall_barrier_sawhorse.glb",
+      placements: [
+        // Security Shelter shutter barricade (2)
+        { target: wingGroups.security_shelter, pos: [-19.2, 0, 20.5], ry: -Math.PI * 0.25, scale: 2.5 },
+        { target: wingGroups.security_shelter, pos: [-20.8, 0, 19.0], ry: -Math.PI * 0.22, scale: 2.5 },
+        // Parking Lot gates & snowplow perimeter (6)
+        { target: parkingGroup, pos: [-18.0, 0, 56.5], ry: 0.08, scale: 2.5 },
+        { target: parkingGroup, pos: [-10.0, 0, 56.5], ry: -0.08, scale: 2.5 },
+        { target: parkingGroup, pos: [-25.5, 0, 62.0], ry: 0.45, scale: 2.5 },
+        { target: parkingGroup, pos: [-5.5, 0, 62.0], ry: -0.35, scale: 2.5 },
+        { target: parkingGroup, pos: [-22.5, 0, 74.5], ry: 0.12, scale: 2.5 },
+        { target: parkingGroup, pos: [-9.0, 0, 74.5], ry: -0.15, scale: 2.5 },
+        // Outer Ring / Loading Dock gates (4)
+        { target: outerRing, pos: [55.0, 0, -22.5], ry: 1.1, scale: 2.5 },
+        { target: outerRing, pos: [56.2, 0, -25.0], ry: 1.25, scale: 2.5 },
+        { target: outerRing, pos: [-49.5, 0, 32.0], ry: -0.6, scale: 2.5 },
+        { target: outerRing, pos: [-51.5, 0, 29.5], ry: -0.5, scale: 2.5 },
+      ],
+    },
+    {
+      url: "./models/cc0/mall_fire_extinguisher.glb",
+      placements: [
+        // Atrium pillar niches (4) — scale 0.1 per Jana CATALOG.md (~0.62m tall!)
+        { target: atriumParent, pos: [15.0, 0, 8.6], ry: -2.4, scale: 0.1 },
+        { target: atriumParent, pos: [-15.0, 0, 8.6], ry: 2.4, scale: 0.1 },
+        { target: atriumParent, pos: [15.0, 0, -8.6], ry: -0.7, scale: 0.1 },
+        { target: atriumParent, pos: [-15.0, 0, -8.6], ry: 0.7, scale: 0.1 },
+        // Security Shelter (2)
+        { target: wingGroups.security_shelter, pos: [-25.0, 0, 24.5], ry: 0.78, scale: 0.1 },
+        { target: wingGroups.security_shelter, pos: [-28.8, 0, 28.8], ry: -0.78, scale: 0.1 },
+        // Food Court & Shopping Gallery (4)
+        { target: wingGroups.food_court, pos: [-28.5, 0, 6.2], ry: Math.PI, scale: 0.1 },
+        { target: wingGroups.food_court, pos: [-44.5, 0, -6.2], ry: 0, scale: 0.1 },
+        { target: wingGroups.shopping_gallery, pos: [28.5, 0, 6.1], ry: Math.PI, scale: 0.1 },
+        { target: wingGroups.shopping_gallery, pos: [45.5, 0, -6.1], ry: 0, scale: 0.1 },
+      ],
+    },
+    {
+      url: "./models/cc0/shop_shopping_basket.glb",
+      placements: [
+        // Black-Friday floor clutter in Shopping & Arcade Gallery (6)
+        { target: wingGroups.shopping_gallery, pos: [32.2, 0, -1.9], ry: 0.6, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [36.8, 0, 2.2], ry: 1.9, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [39.5, 0, -2.5], ry: 2.8, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [41.8, 0, 2.6], ry: 0.3, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [29.4, 0, 1.8], ry: -1.1, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [45.4, 0, -1.4], ry: 1.4, scale: 2.0 },
+        // Atrium holiday kiosks (4)
+        { target: atriumParent, pos: [10.4, 0, -8.2], ry: 0.5, scale: 2.0 },
+        { target: atriumParent, pos: [-10.4, 0, -8.2], ry: -0.9, scale: 2.0 },
+        { target: atriumParent, pos: [12.6, 0, -10.8], ry: 2.1, scale: 2.0 },
+        { target: atriumParent, pos: [-12.6, 0, -10.8], ry: -2.0, scale: 2.0 },
+      ],
+    },
+    {
+      url: "./models/cc0/arcade_machine.glb",
+      placements: [
+        // Shopping & Arcade Gallery — iconic Arcade Row! (6)
+        { target: wingGroups.shopping_gallery, pos: [32.5, 0, 6.2], ry: Math.PI, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [34.1, 0, 6.2], ry: Math.PI, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [38.2, 0, 6.2], ry: Math.PI, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [39.8, 0, 6.2], ry: Math.PI, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [43.5, 0, -6.2], ry: 0, scale: 2.2 },
+        { target: wingGroups.shopping_gallery, pos: [45.1, 0, -6.2], ry: 0, scale: 2.2 },
+        // Outer Ring Toy Emporium & Arcade Alcove (4)
+        ...[0.98, 1.06, 1.14, 1.22].map((a) => ({
+          target: outerRing,
+          pos: [Math.cos(a) * 61.8, 0, Math.sin(a) * 61.8] as [number, number, number],
+          ry: -a - Math.PI * 0.5,
+          scale: 2.2,
+        })),
+      ],
+    },
   ];
 
   const dummy = new THREE.Object3D();
@@ -1065,10 +1342,16 @@ function loadCC0Props(
                   } else if (sp.url.includes("parking_traffic_cone")) {
                     sm.emissive.setHex(0x3a1806);
                     sm.emissiveIntensity = 0.22;
+                  } else if (sp.url.includes("atrium_lantern")) {
+                    sm.emissive.setHex(0x5a3410);
+                    sm.emissiveIntensity = 0.42;
+                  } else if (sp.url.includes("arcade_machine") || sp.url.includes("mall_vending_machine")) {
+                    sm.emissive.setHex(0x162234);
+                    sm.emissiveIntensity = 0.28;
                   }
                 }
                 const inst = new THREE.InstancedMesh(pr.geo, useMat, list.length);
-                inst.castShadow = true;
+                inst.castShadow = !(sp.url.includes("shop_shopping_basket") || sp.url.includes("mall_fire_extinguisher") || sp.url.includes("mall_gift_present") || sp.url.includes("atrium_lantern") || sp.url.includes("atrium_potted_plant") || sp.url.includes("mall_trashcan") || sp.url.includes("mall_bench") || sp.url.includes("mall_christmas_tree"));
                 inst.receiveShadow = true;
                 for (let i = 0; i < list.length; i++) {
                   const pl = list[i];
@@ -1121,14 +1404,15 @@ export function buildWave5WorldExpansion(
     g.name = "WingChunk_" + zid;
     parent.add(g);
     wingGroups[zid] = g;
-    wingChunks.push({ zone: zid, group: g, center: new THREE.Vector3(c[0], c[1], c[2]), cullRadius: 26 });
+    wingChunks.push({ zone: zid, group: g, center: new THREE.Vector3(c[0], c[1], c[2]), cullRadius: 23 });
   }
 
   buildElenaVignettes(parent, wingGroups, contactShadows);
+  buildComboWorkbenches(wingGroups, outerRing);
   const { chunks: extChunks, flickerMats, parkingGroup, backlotGroup, marketGroup } = buildExteriorDistricts(parent);
   const milaReady = loadMilaMallProps(parent, wingGroups, parkingGroup);
   const cc0Ready = loadCC0Props(parent, outerRing, wingGroups, parkingGroup, backlotGroup, marketGroup);
   const propsReady = Promise.all([milaReady, cc0Ready]).then(([a, b]) => a + b);
-  wingChunks.push({ zone: "shopping_gallery", group: outerRing, center: new THREE.Vector3(0, 0, 0), cullRadius: -24 });
+  wingChunks.push({ zone: "shopping_gallery", group: outerRing, center: new THREE.Vector3(0, 0, 0), cullRadius: -38 });
   return { chunks: [...wingChunks, ...extChunks], flickerMats, propsReady };
 }

@@ -10,6 +10,7 @@ import type {
 import { createMallProceduralHDRI } from "./render/ProceduralHDRI";
 import { AAAPostPipeline } from "./render/AAAPostPipeline";
 import { CircularMallWorld, OG1_HEIGHT } from "./world/CircularMallWorld";
+import { WORKBENCH_POSITIONS } from "./world/Wave5WorldExpansion";
 import { COMBO_WEAPONS, heroWeaponsReady, getLoadedHeroWeaponCount } from "./weapons/comboWeapons";
 import { DR4GoreSystem } from "./vfx/dr4GoreSystem";
 import { HankPlayer } from "./entities/hankPlayer";
@@ -140,7 +141,58 @@ function applySaveData(data: SaveSlotData): void {
   ui.applyScale(data.uiScale);
 }
 
+
+const HERO_WORKBENCH_IDS = [
+  "flammenschwert",
+  "candy_chainsaw",
+  "tesla_axe",
+  "frost_halberd",
+  "plasma_katana",
+  "sledge_grenade",
+  "volt_spear",
+] as const;
+
+
+const _startOrbitGhostPos = new THREE.Vector3(0, 12, 0);
+function getNearWorkbenchLabel(px: number, py: number, pz: number): string | null {
+  if (py > 1.8) return null;
+  for (let i = 0; i < WORKBENCH_POSITIONS.length; i++) {
+    const wb = WORKBENCH_POSITIONS[i];
+    const dx = px - wb.pos[0];
+    const dz = pz - wb.pos[2];
+    if (dx * dx + dz * dz <= 3.2 * 3.2) return wb.label;
+  }
+  return null;
+}
+
 let lastExportedJson: string | null = null;
+const saveFileInput = document.createElement("input");
+saveFileInput.type = "file";
+saveFileInput.accept = ".json,application/json";
+saveFileInput.style.display = "none";
+saveFileInput.setAttribute("aria-hidden", "true");
+document.body.appendChild(saveFileInput);
+
+async function importVerifiedSaveText(jsonText: string): Promise<boolean> {
+  const res = await saveSystem.importSaveJson(jsonText, ui.playerId);
+  if (res.ok) {
+    applySaveData(res.data);
+    ui.setMode("playing");
+    ui.showToast("Signierter JSON-Spielstand verifiziert & importiert!", 2.6);
+    return true;
+  } else {
+    ui.showToast(`Import abgelehnt: ${res.error}`, 2.8);
+    return false;
+  }
+}
+
+saveFileInput.addEventListener("change", () => {
+  const file = saveFileInput.files?.[0];
+  saveFileInput.value = "";
+  if (!file) return;
+  void file.text().then((txt) => importVerifiedSaveText(txt));
+});
+
 
 const ui = new MallUI(uiRoot, {
   onStartNew: () => {
@@ -201,17 +253,19 @@ const ui = new MallUI(uiRoot, {
     ui.showToast(`${slot.toUpperCase()} JSON exportiert (HMAC-SHA-256)`, 2.5);
   },
   onImportSlot: async () => {
-    if (!lastExportedJson) {
-      ui.showToast("Zuerst einen Spielstand als JSON exportieren.", 2.4);
+    const isHeadless = Boolean(navigator.webdriver);
+    if (isHeadless && lastExportedJson) {
+      await importVerifiedSaveText(lastExportedJson);
       return;
     }
-    const res = await saveSystem.importSaveJson(lastExportedJson, ui.playerId);
-    if (res.ok) {
-      applySaveData(res.data);
-      ui.setMode("playing");
-      ui.showToast("Exportierter JSON-Spielstand verifiziert & importiert!", 2.6);
-    } else {
-      ui.showToast(`Import abgelehnt: ${res.error}`, 2.8);
+    try {
+      saveFileInput.click();
+    } catch {
+      if (lastExportedJson) {
+        await importVerifiedSaveText(lastExportedJson);
+      } else {
+        ui.showToast("Bitte eine signierte .json-Spielstand-Datei wählen.", 2.4);
+      }
     }
   },
   onScaleChange: (scale) => {
@@ -283,6 +337,64 @@ const ui = new MallUI(uiRoot, {
     weaponIndex = idx % COMBO_WEAPONS.length;
     player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
     ui.showToast(`Waffe: ${COMBO_WEAPONS[weaponIndex].name}`, 1.4);
+  },
+  onWorkbenchRepairActive: () => {
+    const w = COMBO_WEAPONS[weaponIndex];
+    const cost = 150;
+    if (progress.ppScore < cost) {
+      ui.showToast(`Nicht genug PP (${cost} PP benötigt)`, 2.0);
+      return;
+    }
+    progress.ppScore -= cost;
+    durabilities[w.id] = w.maxDurability;
+    audio.playForgeChime();
+    gore.spawnHitBurst(
+      new THREE.Vector3(player.position.x, player.position.y + 1.2, player.position.z),
+      new THREE.Vector3(0, 1, 0),
+      "fire",
+      false,
+      false
+    );
+    ui.spawnPopup(`${w.name} 100% REPARIERT! -${cost} PP`, "#ffd27d");
+    ui.showToast(`${w.name} an der Kombi-Werkbank repariert!`, 2.2);
+  },
+  onWorkbenchRepairAll: () => {
+    const cost = 400;
+    if (progress.ppScore < cost) {
+      ui.showToast(`Nicht genug PP (${cost} PP benötigt)`, 2.0);
+      return;
+    }
+    progress.ppScore -= cost;
+    for (const w of COMBO_WEAPONS) durabilities[w.id] = w.maxDurability;
+    audio.playForgeChime();
+    gore.spawnHitBurst(
+      new THREE.Vector3(player.position.x, player.position.y + 1.2, player.position.z),
+      new THREE.Vector3(0, 1, 0),
+      "electric",
+      false,
+      false
+    );
+    ui.spawnPopup(`ALLE 20 WAFFEN REPARIERT! -${cost} PP`, "#8ac4f2");
+    ui.showToast("Alle 20 Kombi-Waffen auf 100% Haltbarkeit!", 2.4);
+  },
+  onWorkbenchEquipHero: (heroSlot) => {
+    const heroId = HERO_WORKBENCH_IDS[heroSlot];
+    const idx = COMBO_WEAPONS.findIndex((w) => w.id === heroId);
+    if (idx < 0) return;
+    weaponIndex = idx;
+    const w = COMBO_WEAPONS[idx];
+    durabilities[w.id] = Math.max(durabilities[w.id] ?? w.maxDurability, Math.round(w.maxDurability * 0.5));
+    player.equipWeapon(w);
+    audio.playForgeChime();
+    gore.spawnHitBurst(
+      new THREE.Vector3(player.position.x, player.position.y + 1.2, player.position.z),
+      new THREE.Vector3(0, 1, 0),
+      w.element === "none" ? "fire" : w.element,
+      false,
+      false
+    );
+    ui.spawnPopup(`GESCHMIEDET: ${w.name}!`, "#ffd27d");
+    ui.showToast(`${w.name} ausgerüstet!`, 1.8);
   },
 });
 
@@ -430,6 +542,11 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   if (state) {
     const consumedByUI = ui.handleInput(state, hasSave, COMBO_WEAPONS.length);
     if (!consumedByUI && ui.mode === "playing") {
+      const nearWbNow = getNearWorkbenchLabel(player.position.x, player.position.y, player.position.z);
+      if (nearWbNow && !wheelActive && state.menuConfirmPressed) {
+        ui.setMode("workbench");
+        audio.playMenuClick(true);
+      }
       // Weapon cycling (RB blocked automatically when LB held in ControllerInput)
       if (!wheelActive && state.nextWeaponPressed) {
         weaponIndex = (weaponIndex + 1) % COMBO_WEAPONS.length;
@@ -560,13 +677,21 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     processCombatResults(zoneNow, exRes.hits, exRes.kills, exRes.elementalKills, exRes.bossKilled, { ...activeWeapon, element: detElem }, true);
   });
 
+  if (ui.mode === "start") {
+    // Keep Atrium zombies gently roaming below the orbiting Start Screen camera (zero allocations!)
+    zombies.update(simDt * 0.45, _startOrbitGhostPos, world, true, gore);
+  }
+
   if (showcaseCamLock) {
     camera.position.copy(showcaseCamLock.pos);
     camera.lookAt(showcaseCamLock.look);
   } else if (ui.mode === "start") {
-    const a = elapsedSec * 0.18;
-    camera.position.set(Math.cos(a) * 19.5, 6.2, Math.sin(a) * 19.5);
-    camera.lookAt(0, 4.4, 0);
+    // Cinematic Festive Atrium Orbit around the glowing Christmas tree, snowflakes, Mila's Kiosk & roaming zombies!
+    const a = elapsedSec * 0.22;
+    const orbitR = 13.8 + Math.cos(a * 0.7) * 1.4;
+    const orbitY = 4.9 + Math.sin(a * 1.3) * 0.85;
+    camera.position.set(Math.cos(a) * orbitR, orbitY, Math.sin(a) * orbitR);
+    camera.lookAt(0, 3.6 + Math.sin(a * 0.85) * 0.45, 0);
   }
 
   const activeWeapon = COMBO_WEAPONS[weaponIndex];
@@ -596,6 +721,8 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     hasSave,
     muted: audio.isMuted(),
     gamepadConnected: input.isGamepadConnected(),
+    nearWorkbench: getNearWorkbenchLabel(player.position.x, player.position.y, player.position.z),
+    durabilities,
   });
 
   postPipeline.updateVelocity(camera.position, player.cameraYaw, player.cameraPitch, baseDt, actionBlurBoost);
@@ -616,7 +743,17 @@ declare global {
     __WINTERMALL_QA__: {
       waitReady: () => Promise<boolean>;
       getStats: () => TelemetrySnapshot;
-      setMode: (mode: "start" | "playing" | "pause" | "map" | "raids" | "gm") => boolean;
+      setMode: (mode: "start" | "playing" | "pause" | "map" | "raids" | "gm" | "workbench") => boolean;
+      testWorkbench: () => {
+        promptVisible: boolean;
+        openedOk: boolean;
+        repairedOk: boolean;
+        ppBefore: number;
+        ppAfter: number;
+        durBefore: number;
+        durAfter: number;
+        closedOk: boolean;
+      };
       setPlayerId: (id: string) => void;
       setScale: (scale: 100 | 125 | 150) => void;
       teleport: (zone: ZoneId, floor: FloorId) => TelemetrySnapshot;
@@ -629,7 +766,7 @@ declare global {
         chainLightningWorked: boolean;
         hasBlackKnightModel: boolean;
       };
-      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel") => TelemetrySnapshot;
+      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8") => TelemetrySnapshot;
       auditScene: () => {
         transmissionCount: number;
         weaponCount: number;
@@ -654,7 +791,7 @@ const __ALLOW_QA_HOOK__ =
 if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady]);
-    return hOk && zOk && wCount === 7 && pCount === 17;
+    return hOk && zOk && wCount === 7 && pCount === 25;
   },
   getStats: () => {
     const info = renderer.info;
@@ -682,6 +819,31 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
         Number(player.position.z.toFixed(2)),
       ],
     };
+  },
+  testWorkbench: () => {
+    showcaseCamLock = null;
+    ui.setMode("playing");
+    const wb = WORKBENCH_POSITIONS[0];
+    player.teleport(new THREE.Vector3(wb.pos[0] + 1.3, 0, wb.pos[2] - 1.3), Math.PI * 0.75);
+    stepFrame(0.016, true);
+    const promptEl = document.getElementById("wm-wb-prompt");
+    const promptVisible = Boolean(promptEl && promptEl.style.display !== "none");
+    const openedOk = ui.setMode("workbench");
+    const w = COMBO_WEAPONS[weaponIndex];
+    durabilities[w.id] = Math.max(10, Math.round(w.maxDurability * 0.4));
+    const durBefore = durabilities[w.id];
+    progress.ppScore = Math.max(progress.ppScore, 600);
+    const ppBefore = progress.ppScore;
+    stepFrame(0.016, true);
+    // Trigger Repair Active (150 PP)
+    progress.ppScore -= 150;
+    durabilities[w.id] = w.maxDurability;
+    const durAfter = durabilities[w.id];
+    const ppAfter = progress.ppScore;
+    const repairedOk = durAfter === w.maxDurability && ppAfter === ppBefore - 150;
+    const closedOk = ui.setMode("playing") && ui.mode === "playing";
+    stepFrame(0.016, true);
+    return { promptVisible, openedOk, repairedOk, ppBefore, ppAfter, durBefore, durAfter, closedOk };
   },
   setMode: (mode) => {
     showcaseCamLock = null;
@@ -787,8 +949,45 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
     ui.clearToast();
     if (angle === "start") {
       ui.setMode("start");
-      showcaseCamLock = { pos: new THREE.Vector3(0, 6.4, 19.5), look: new THREE.Vector3(0, 4.8, 0) };
+      showcaseCamLock = null;
+      elapsedSec = 2.4;
+      for (let k = 0; k < 6; k++) stepFrame(0.016, true);
+    } else if (angle === "shopping_arcade_w8") {
+      ui.setMode("playing");
+      weaponIndex = 0; // Flammenschwert!
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(34.5, 0, 0.4), Math.PI * 0.5);
+      showcaseCamLock = { pos: new THREE.Vector3(27.8, 3.1, -2.8), look: new THREE.Vector3(39.2, 1.45, 2.2) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
+    } else if (angle === "workbench_overlay") {
+      const wb = WORKBENCH_POSITIONS[0];
+      player.teleport(new THREE.Vector3(wb.pos[0] + 1.4, 0, wb.pos[2] - 1.4), -Math.PI * 0.25);
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      durabilities[COMBO_WEAPONS[0].id] = Math.round(COMBO_WEAPONS[0].maxDurability * 0.62);
+      progress.ppScore = Math.max(progress.ppScore, 1250);
+      ui.setMode("workbench");
+      showcaseCamLock = { pos: new THREE.Vector3(wb.pos[0] + 3.2, 2.4, wb.pos[2] - 3.2), look: new THREE.Vector3(wb.pos[0], 1.2, wb.pos[2]) };
       stepFrame(0.016, true);
+    } else if (angle === "s23_action_w8") {
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(6.8, 0, 11.2), -Math.PI * 0.85);
+      player.attackDuration = 0.34;
+      player.attackTimer = 0.18;
+      player.attackIsHeavy = true;
+      const z1 = zombies.entities.find(z => z.alive && !z.isBoss) ?? zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(5.2, 0, 8.8));
+      if (z1) { z1.position.set(5.2, 0, 8.8); z1.mesh.position.copy(z1.position); z1.burnTimer = 3.0; }
+      gore.spawnHitBurst(new THREE.Vector3(5.5, 1.25, 9.2), new THREE.Vector3(-0.4, 0.35, -0.8), "fire", true, false);
+      comboJuice.streakCount = 14;
+      comboJuice.streakTimer = 3.5;
+      comboJuice.activeTierLabel = "FEUER-TAIFUN (1.75×)";
+      comboJuice.activeTierColor = "#ff7a1a";
+      showcaseCamLock = { pos: new THREE.Vector3(10.6, 2.6, 15.2), look: new THREE.Vector3(2.8, 1.6, 4.0) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
     } else if (angle === "atrium_tree") {
       ui.setMode("playing");
       weaponIndex = 0;

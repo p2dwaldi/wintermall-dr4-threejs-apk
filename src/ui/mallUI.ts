@@ -11,8 +11,9 @@ import type {
 import type { ZombieEntity } from "../entities/zombieSystem";
 import { BRAND_FREE_CONTROLS } from "../input/controllerInput";
 import { ATRIUM_RADIUS, MALL_SHOPS, STAIR_RAMPS, WINGS } from "../world/CircularMallWorld";
+import { WORKBENCH_POSITIONS } from "../world/Wave5WorldExpansion";
 
-export type UIMode = "start" | "playing" | "pause" | "map" | "raids" | "gm";
+export type UIMode = "start" | "playing" | "pause" | "map" | "raids" | "gm" | "workbench";
 
 export interface MallUICallbacks {
   onStartNew: () => void;
@@ -32,9 +33,21 @@ export interface MallUICallbacks {
   onGMToggleCheat: (key: keyof GMCheatsState) => void;
   onGMCycleLighting: () => void;
   onSelectWeapon: (index: number) => void;
+  onWorkbenchRepairActive: () => void;
+  onWorkbenchRepairAll: () => void;
+  onWorkbenchEquipHero: (weaponIndex: number) => void;
 }
 
 const GM_AUTHORIZED_PLAYER = "sandro_walder";
+const HERO_WORKBENCH_IDS = [
+  "flammenschwert",
+  "candy_chainsaw",
+  "tesla_axe",
+  "frost_halberd",
+  "plasma_katana",
+  "sledge_grenade",
+  "volt_spear",
+] as const;
 
 /**
  * 100% Zero-Touch, Zero-Vibration, Brand-Free, Zero-GC Controller UI for S23 Ultra (915x412) & Desktop.
@@ -91,6 +104,8 @@ export class MallUI {
   private hudComboTier!: HTMLSpanElement;
   private hudComboTimerFill!: HTMLDivElement;
   private minimapCanvas!: HTMLCanvasElement;
+  private hudWorkbenchPrompt!: HTMLDivElement;
+  private prevWbPrompt = "";
 
   // Dirty-check cache so textContent is NEVER touched unless value changed
   private prevHpStr = "";
@@ -164,11 +179,31 @@ export class MallUI {
         background: rgba(255, 210, 125, 0.16); color: #ffd27d;
         border: 1px solid rgba(255, 210, 125, 0.38);
       }
+      .wm-wb-prompt {
+        position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%);
+        background: rgba(18, 22, 32, 0.94); border: 2px solid #ffd27d; border-radius: 10px;
+        padding: 7px 14px; font-size: 13px; font-weight: 800; color: #ffd27d;
+        letter-spacing: 0.03em; box-shadow: 0 6px 22px rgba(0,0,0,0.6);
+        white-space: nowrap; display: none;
+      }
+      @media (max-height: 460px) {
+        .wm-wb-prompt { bottom: 44px; padding: 4px 10px; font-size: 11px; }
+      }
       .wm-overlay {
         position: absolute; inset: 0; display: none;
         align-items: center; justify-content: center;
         background: radial-gradient(circle at center, rgba(16, 18, 28, 0.72), rgba(7, 9, 14, 0.92));
         backdrop-filter: blur(7px); padding: 12px;
+      }
+      .wm-overlay.wm-start-live {
+        background: linear-gradient(180deg, rgba(8, 12, 20, 0.08) 0%, rgba(8, 12, 20, 0.42) 100%) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        align-items: flex-end;
+        padding-bottom: 22px;
+      }
+      .wm-overlay.wm-start-live .wm-panel {
+        background: rgba(12, 16, 26, 0.78);
       }
       .wm-panel {
         width: min(700px, 94vw); max-height: 90dvh; overflow-y: auto;
@@ -358,6 +393,8 @@ export class MallUI {
           <div class="wm-bar" style="height:5px;"><div id="wm-combo-fill" class="wm-bar-fill" style="background:#ffd27d;"></div></div>
         </div>
 
+        <div id="wm-wb-prompt" class="wm-wb-prompt" style="display:none;">[Bestätigen] Kombi-Werkbank: Waffe reparieren &amp; schmieden</div>
+
         <div class="wm-card wm-br" style="font-size:12px;color:#d6deee;">
           [Leicht]/[Schwer] Angriff · [Rolle] Ausweichen · [Bumper L/R] Rad/Waffe · [Trigger R] Wurf · [Menü] Pause
         </div>
@@ -389,6 +426,7 @@ export class MallUI {
     this.hudComboTier = this.hudEl.querySelector("#wm-combo-tier")!;
     this.hudComboTimerFill = this.hudEl.querySelector("#wm-combo-fill")!;
     this.minimapCanvas = this.hudEl.querySelector("#wm-minimap")!;
+    this.hudWorkbenchPrompt = this.hudEl.querySelector("#wm-wb-prompt")!;
   }
 
   public spawnPopup(text: string, color: string): void {
@@ -529,6 +567,7 @@ export class MallUI {
     if (this.mode === "start") return 4;
     if (this.mode === "pause") return this.isGMAuthorized() ? 10 : 9;
     if (this.mode === "gm") return 11;
+    if (this.mode === "workbench") return 2 + HERO_WORKBENCH_IDS.length;
     return 1;
   }
 
@@ -596,6 +635,25 @@ export class MallUI {
         } else if (this.menuIndex === 3) {
           this.cb.onToggleAudio();
         }
+      }
+      return true;
+    }
+
+    if (this.mode === "workbench") {
+      if (input.menuBackPressed || input.pauseTogglePressed) {
+        this.setMode("playing");
+        return true;
+      }
+      if (input.menuConfirmPressed) {
+        if (this.menuIndex === 0) this.cb.onWorkbenchRepairActive();
+        else if (this.menuIndex === 1) this.cb.onWorkbenchRepairAll();
+        else {
+          const heroIdx = this.menuIndex - 2;
+          if (heroIdx >= 0 && heroIdx < HERO_WORKBENCH_IDS.length) {
+            this.cb.onWorkbenchEquipHero(heroIdx);
+          }
+        }
+        this.lastOverlaySignature = "";
       }
       return true;
     }
@@ -679,6 +737,8 @@ export class MallUI {
     hasSave: boolean;
     muted: boolean;
     gamepadConnected: boolean;
+    nearWorkbench: string | null;
+    durabilities: Record<string, number>;
   }): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= params.dt;
@@ -726,6 +786,17 @@ export class MallUI {
       this.hudDurFill.style.transform = `scaleX(${durRatio.toFixed(3)})`;
       const durStr = `Haltbarkeit ${Math.round(durRatio * 100)}%`;
       if (durStr !== this.prevDurStr) { this.hudDurText.textContent = durStr; this.prevDurStr = durStr; }
+
+      const wbText = params.nearWorkbench ? `[Bestätigen] ${params.nearWorkbench}: Waffe reparieren & schmieden` : "";
+      if (wbText !== this.prevWbPrompt) {
+        this.prevWbPrompt = wbText;
+        if (wbText) {
+          this.hudWorkbenchPrompt.textContent = wbText;
+          this.hudWorkbenchPrompt.style.display = "block";
+        } else {
+          this.hudWorkbenchPrompt.style.display = "none";
+        }
+      }
 
       if (params.heavyHoldRatio > 0.05) {
         this.hudChargeWrap.style.display = "block";
@@ -795,6 +866,7 @@ export class MallUI {
     this.hudEl.style.display = "none";
     this.gamepadBadgeEl.style.display = "none";
     this.overlayEl.style.display = "flex";
+    this.overlayEl.classList.toggle("wm-start-live", this.mode === "start");
 
     const sig = `${this.mode}|${this.menuIndex}|${this.uiScale}|${this.mapFloor}|${this.gmTeleportIndex}|${params.muted}|${params.hasSave}|${this.playerId}|${JSON.stringify(params.cheats)}|${this.lightingLabel}`;
     if (sig === this.lastOverlaySignature && this.mode !== "map") return;
@@ -826,7 +898,7 @@ export class MallUI {
         "Manuellen Spielstand laden",
         "Autosave als JSON exportieren",
         "Manuellen Spielstand als JSON exportieren",
-        "Signierten Spielstand (JSON) importieren",
+        "Spielstand-Datei importieren (JSON)",
         `UI-Skalierung: ${this.uiScale}%`,
         `Audio: ${params.muted ? "Stumm" : "Aktiv"}`,
         "Zurück zum Startmenü",
@@ -842,6 +914,40 @@ export class MallUI {
           <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bestätigen]</span><span>[Zurück / Menü]</span></div>
         </div>
       `;
+    } else if (this.mode === "workbench") {
+      const actDurPct = Math.round((params.weaponDurability / Math.max(1, params.weapon.maxDurability)) * 100);
+      const heroEntries = HERO_WORKBENCH_IDS.map((id) => {
+        const w = params.weapons.find((x) => x.id === id) ?? params.weapons[0];
+        const d = params.durabilities[w.id] ?? w.maxDurability;
+        const pct = Math.round((d / Math.max(1, w.maxDurability)) * 100);
+        const dps = Math.round(w.damage / Math.max(0.15, w.cooldown));
+        const equipped = w.id === params.weapon.id;
+        return { w, pct, dps, equipped };
+      });
+      const rows = [
+        {
+          left: `Aktive Waffe reparieren (${params.weapon.name} · ${actDurPct}% → 100%)`,
+          right: `150 PP`,
+        },
+        {
+          left: `Alle 20 Kombi-Waffen vollständig reparieren`,
+          right: `400 PP`,
+        },
+        ...heroEntries.map((h) => ({
+          left: `${h.equipped ? "★ " : ""}${h.w.name} <span class="wm-badge">${h.w.element.toUpperCase()}</span>`,
+          right: `${h.dps} DPS · ${h.pct}% Haltbarkeit`,
+        })),
+      ];
+      this.overlayEl.innerHTML = `
+        <div class="wm-panel">
+          <div class="wm-title">DR4 Kombi-Werkbank</div>
+          <div class="wm-subtitle">PP-Guthaben: <strong style="color:#ffd27d">${params.progress.ppScore.toLocaleString("de-CH")} PP</strong> · Aktiv: ${params.weapon.name} (${actDurPct}%) · 100% Controller</div>
+          <div class="wm-menu-list">
+            ${rows.map((r, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${r.left}</span><span style="font-size:12px;color:#ffd27d;">${r.right}${i === this.menuIndex ? " ▶" : ""}</span></div>`).join("")}
+          </div>
+          <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bestätigen] Schmieden / Reparieren</span><span>[Zurück] Schliessen</span></div>
+        </div>
+      `;
     } else if (this.mode === "map") {
       this.overlayEl.innerHTML = `
         <div class="wm-panel" style="text-align:center;">
@@ -849,7 +955,7 @@ export class MallUI {
           <div class="wm-subtitle">[Steuerkreuz ←/→] Etage wechseln (EG / OG1) · [Zurück / Karte] Schliessen</div>
           <canvas id="wm-fullmap" width="360" height="360" style="width:min(360px,52dvh);height:min(360px,52dvh);margin:10px auto;display:block;border-radius:50%;border:2px solid rgba(255,210,125,0.5);"></canvas>
           <div class="wm-hint" style="justify-content:center;">
-            <span>● Gold: Hank</span><span>◆ Gelb: Event</span><span>☠ Rot: Boss</span><span>▬ Gold: Rolltreppe</span>
+            <span>● Gold: Hank</span><span>⚒ Cyan: Werkbank</span><span>◆ Gelb: Event</span><span>☠ Rot: Boss</span><span>▬ Gold: Rolltreppe</span>
           </div>
         </div>
       `;
@@ -1028,6 +1134,27 @@ export class MallUI {
         ctx.fillStyle = "rgba(235, 95, 95, 0.72)";
         ctx.fillRect(zx - 1.2, zy - 1.2, 2.4, 2.4);
       }
+    }
+
+    // Pulsing Combo-Weapon Workbench anvil/wrench icons
+    for (const wb of WORKBENCH_POSITIONS) {
+      const wx = cx + wb.pos[0] * scale;
+      const wy = cy + wb.pos[2] * scale;
+      const r = isFullMap ? 7.5 : 4.2;
+      ctx.save();
+      ctx.fillStyle = `rgba(96, 210, 255, ${(0.55 + 0.45 * pulse).toFixed(2)})`;
+      ctx.strokeStyle = "#ffd27d";
+      ctx.lineWidth = isFullMap ? 1.8 : 1.1;
+      ctx.beginPath();
+      ctx.arc(wx, wy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#0b0f1a";
+      ctx.font = `bold ${isFullMap ? 10 : 7}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("⚒", wx, wy + 0.5);
+      ctx.restore();
     }
 
     // Pulsing Dynamic Event diamond ping + edge arrow if other floor

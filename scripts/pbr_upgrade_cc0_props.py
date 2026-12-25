@@ -26,7 +26,10 @@ def write_png_rgb(path, rgb_float):
 import bpy
 from mathutils import Vector
 
-SRC_DIR = "/workspace/wintermall-dr4/team-staging/jana-cc0-assets"
+SRC_DIRS = [
+    "/workspace/wintermall-dr4/team-staging/jana-cc0-assets",
+    "/workspace/wintermall-dr4/team-staging/jana-cc0-wave2",
+]
 DST_DIR = "/workspace/wintermall-dr4/public/models/cc0"
 TMP_TEX = "/tmp/cc0_pbr_tex_w7"
 os.makedirs(DST_DIR, exist_ok=True)
@@ -49,6 +52,15 @@ PROP_TUNING = {
     "mall_gift_present.glb":    {"metallic": 0.08, "r_min": 0.38, "r_max": 0.60, "grime": 0.07},
     "parking_traffic_cone.glb": {"metallic": 0.04, "r_min": 0.42, "r_max": 0.62, "grime": 0.12},
     "storage_crate.glb":        {"metallic": 0.05, "r_min": 0.50, "r_max": 0.70, "grime": 0.12, "wood_grain": True},
+    # Wave 8 — CC0 Pack #2 (8 Interior Mall Props)
+    "mall_bench.glb":             {"metallic": 0.06, "r_min": 0.44, "r_max": 0.66, "grime": 0.10, "wood_grain": True},
+    "mall_vending_machine.glb":   {"metallic": 0.28, "r_min": 0.34, "r_max": 0.54, "grime": 0.09},
+    "shop_clothing_rack.glb":     {"metallic": 0.16, "r_min": 0.45, "r_max": 0.68, "grime": 0.08},
+    "atrium_lantern.glb":         {"metallic": 0.36, "r_min": 0.36, "r_max": 0.58, "grime": 0.10},
+    "mall_barrier_sawhorse.glb":  {"metallic": 0.18, "r_min": 0.44, "r_max": 0.66, "grime": 0.14},
+    "mall_fire_extinguisher.glb": {"metallic": 0.32, "r_min": 0.30, "r_max": 0.50, "grime": 0.11},
+    "shop_shopping_basket.glb":   {"metallic": 0.10, "r_min": 0.38, "r_max": 0.58, "grime": 0.10},
+    "arcade_machine.glb":         {"metallic": 0.18, "r_min": 0.34, "r_max": 0.54, "grime": 0.08},
 }
 
 # Rich grounded sRGB overrides for solid-color Furniture Kit slots
@@ -167,8 +179,8 @@ def build_weathered_maps(seed, r_min, r_max, grime_strength, wood_grain=False):
     grime = 1.0 - grime_strength * (1.0 - n1)
     return rough_rgb, ao_rgb, norm_rgb, grime
 
-def upgrade_prop(filename, idx):
-    src_path = os.path.join(SRC_DIR, filename)
+def upgrade_prop(src_dir, filename, idx):
+    src_path = os.path.join(src_dir, filename)
     dst_path = os.path.join(DST_DIR, filename)
     tune = PROP_TUNING.get(filename, {"metallic": 0.05, "r_min": 0.45, "r_max": 0.68, "grime": 0.10})
 
@@ -358,17 +370,24 @@ def inspect_glb(path):
     }
 
 def main():
-    files = sorted(f for f in os.listdir(SRC_DIR) if f.endswith(".glb"))
-    print(f"Wave 7 Upgrading {len(files)} CC0 GLBs -> {DST_DIR}")
-    for i, fn in enumerate(files):
-        upgrade_prop(fn, i)
+    import sys
+    pack2_only = "--pack2-only" in sys.argv
+    dirs = [SRC_DIRS[1]] if pack2_only else SRC_DIRS
+    entries = []
+    for d in dirs:
+        if os.path.isdir(d):
+            for fn in sorted(f for f in os.listdir(d) if f.endswith(".glb")):
+                entries.append((d, fn))
+    print(f"Wave 8 Upgrading {len(entries)} CC0 GLBs -> {DST_DIR}")
+    for i, (src_dir, fn) in enumerate(entries):
+        upgrade_prop(src_dir, fn, i + (12 if pack2_only else 0))
         stats = inspect_glb(os.path.join(DST_DIR, fn))
         print(f"  [OK] {fn}: {stats['kb']} KB | mats={stats['mats']} | AO={stats['ao']}/{stats['mats']} | minImgBytes={stats['min_img_bytes']}")
         assert stats["unlit"] == 0, f"Unlit remained in {fn}"
         assert stats["ao"] == stats["mats"] and stats["mats"] > 0, f"Missing AO in {fn}"
         assert stats["cams"] == 0 and stats["lights"] == 0, f"Camera/light in {fn}"
         assert stats["min_img_bytes"] > 1200, f"Blank/black texture suspected in {fn}: minImgBytes={stats['min_img_bytes']}"
-    print("ALL 12 CC0 PROPS RESTORED WITH VIVID PBR+AO!")
+    print(f"ALL {len(entries)} CC0 PROPS UPGRADED WITH VIVID PBR+AO!")
 
 if __name__ == "__main__":
     main()
