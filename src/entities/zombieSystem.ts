@@ -920,6 +920,34 @@ export class ZombieSystem {
       z.mesh.rotation.y = z.yaw;
       z.mesh.rotation.z = z.staggerTimer > 0 ? 0.22 : Math.sin(z.walkPhase) * 0.06;
 
+      // Live sinusoidal walk stride, shambling torso sway & attack/cleaver arm lunge on GLB limbs (Zero-GC!)
+      if (z.glbNodes && z.mesh.visible) {
+        const n = z.glbNodes;
+        const stride = Math.sin(z.walkPhase);
+        const sway = Math.cos(z.walkPhase * 0.5);
+        const lunge = z.attackCooldown > 0.75 ? Math.sin(((z.attackCooldown - 0.75) / 0.7) * Math.PI) : 0;
+        const isStalker = z.archetype === "evo";
+        const isChef = z.archetype === "food_chef";
+        if (n.LegL) n.LegL.rotation.x = stride * (isStalker ? 0.55 : 0.42);
+        if (n.LegR) n.LegR.rotation.x = -stride * (isStalker ? 0.55 : 0.42);
+        if (n.Torso) {
+          n.Torso.rotation.x = (isStalker ? 0.24 : 0.08) + lunge * 0.24;
+          n.Torso.rotation.z = sway * 0.08;
+        }
+        if (n.Head) {
+          n.Head.rotation.z = -sway * 0.12;
+          n.Head.rotation.x = Math.sin(z.walkPhase * 0.5) * 0.06;
+        }
+        if (n.ArmL) {
+          const baseL = isStalker ? 1.08 : isChef ? 0.62 : 0.88;
+          n.ArmL.rotation.x = baseL - stride * 0.22 + lunge * 0.55;
+        }
+        if (n.ArmR) {
+          const baseR = isStalker ? 1.08 : isChef ? 1.18 : 0.88;
+          n.ArmR.rotation.x = baseR + stride * 0.22 + lunge * (isChef ? 0.95 : 0.68);
+        }
+      }
+
       // Hit-flash / elemental emissive feedback on torso
       const torso = z.mesh.children[0] as THREE.Mesh;
       const mat = torso.material as THREE.MeshStandardMaterial;

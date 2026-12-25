@@ -365,6 +365,12 @@ function loadMilaMallProps(
         { target: wingGroups.food_court, pos: [-38.0, 0, 5.8], ry: Math.PI },
       ],
     },
+    {
+      url: "./models/props/prop_snowplow_truck.glb",
+      placements: [
+        { target: parkingGroup, pos: [-16, 0, 68.5], ry: 0.55 },
+      ],
+    },
   ];
 
   const mDummy = new THREE.Object3D();
@@ -423,6 +429,75 @@ function loadMilaMallProps(
 /**
  * 4. Compact, Atmospheric, Distance-Culled Exterior Districts (parking_lot, film_backlot, holiday_market)
  */
+
+function makeSoftSnowdriftTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Multi-lobe organic feathered snowdrift alpha shape
+  const lobes: [number, number, number][] = [
+    [128, 128, 96], [84, 118, 68], [174, 134, 66], [122, 86, 60], [136, 168, 58],
+  ];
+  for (const [cx, cy, r] of lobes) {
+    const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
+    g.addColorStop(0.0, "rgba(232, 242, 255, 0.92)");
+    g.addColorStop(0.55, "rgba(212, 228, 248, 0.62)");
+    g.addColorStop(0.82, "rgba(180, 206, 236, 0.22)");
+    g.addColorStop(1.0, "rgba(160, 192, 228, 0.0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeArterialSplatterTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, 256, 256);
+
+  const blobs: [number, number, number, number][] = [
+    [128, 128, 62, 0.94], [96, 108, 38, 0.88], [164, 146, 42, 0.86],
+    [118, 168, 32, 0.80], [156, 94, 28, 0.78], [72, 148, 18, 0.72],
+    [186, 114, 16, 0.70], [134, 62, 14, 0.68], [88, 192, 12, 0.65],
+    [194, 174, 11, 0.64], [54, 116, 10, 0.62], [172, 68, 9, 0.60],
+  ];
+  for (const [cx, cy, r, a] of blobs) {
+    const g = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r);
+    g.addColorStop(0.0, `rgba(122, 12, 18, ${a})`);
+    g.addColorStop(0.65, `rgba(168, 22, 30, ${a * 0.85})`);
+    g.addColorStop(1.0, "rgba(120, 12, 18, 0.0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Organic arterial drag streaks
+  ctx.strokeStyle = "rgba(148, 16, 24, 0.72)";
+  ctx.lineCap = "round";
+  const streaks: [number, number, number, number, number][] = [
+    [128, 128, 52, 74, 8], [128, 128, 206, 184, 7], [120, 134, 166, 46, 5], [132, 122, 78, 212, 6],
+  ];
+  for (const [x1, y1, x2, y2, lw] of streaks) {
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; flickerMats: THREE.MeshStandardMaterial[]; parkingGroup: THREE.Group; backlotGroup: THREE.Group; marketGroup: THREE.Group } {
   const chunks: CulledChunk[] = [];
   const flickerMats: THREE.MeshStandardMaterial[] = [];
@@ -451,13 +526,24 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   snowAsphalt.receiveShadow = true;
   parking.add(snowAsphalt);
 
-  const patchGeo = ensureUV2(new THREE.PlaneGeometry(7.5, 4.2));
+  const driftTex = makeSoftSnowdriftTexture();
+  const patchGeo = ensureUV2(new THREE.PlaneGeometry(9.5, 7.2));
   patchGeo.rotateX(-Math.PI / 2);
-  const patchInst = new THREE.InstancedMesh(patchGeo, new THREE.MeshStandardMaterial({ color: 0xcfe2f5, roughness: 0.82, metalness: 0.04 }), 14);
+  const patchMat = new THREE.MeshStandardMaterial({
+    map: driftTex,
+    color: 0xd8e8fa,
+    roughness: 0.88,
+    metalness: 0.02,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  const patchInst = new THREE.InstancedMesh(patchGeo, patchMat, 14);
   for (let i = 0; i < 14; i++) {
-    dummy.position.set(-44 + (i % 5) * 14 + Math.sin(i * 2) * 3, 0.015, 57 + Math.floor(i / 5) * 13);
-    dummy.rotation.set(0, i * 0.6, 0);
-    dummy.scale.set(0.9 + (i % 3) * 0.4, 1, 0.8 + (i % 2) * 0.4);
+    dummy.position.set(-44 + (i % 5) * 14 + Math.sin(i * 2) * 3, 0.018, 57 + Math.floor(i / 5) * 13);
+    dummy.rotation.set(0, i * 0.72, 0);
+    dummy.scale.set(0.95 + (i % 3) * 0.35, 1, 0.85 + (i % 2) * 0.35);
     dummy.updateMatrix();
     patchInst.setMatrixAt(i, dummy.matrix);
   }
@@ -491,16 +577,7 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   beamInst.instanceMatrix.needsUpdate = true;
   parking.add(beamInst);
 
-  const plowG = new THREE.Group();
-  plowG.position.set(-16, 0, 68.5);
-  plowG.rotation.y = 0.55;
-  const truckBody = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(5.2, 2.2, 2.4)), new THREE.MeshStandardMaterial({ color: 0xa81c24, metalness: 0.45, roughness: 0.45 }));
-  truckBody.position.y = 1.3;
-  const plowBlade = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.45, 1.15, 3.2)), new THREE.MeshStandardMaterial({ color: 0xe6b422, metalness: 0.55, roughness: 0.38 }));
-  plowBlade.position.set(3.0, 0.62, 0);
-  plowBlade.rotation.y = 0.28;
-  plowG.add(truckBody, plowBlade);
-  parking.add(plowG);
+  // Sculpted Winter Snowplow Utility Truck (public/models/props/prop_snowplow_truck.glb) is mounted asynchronously via loadMilaProps()
 
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x252c38, metalness: 0.78, roughness: 0.4 });
   const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xffd27d, emissive: 0xffb347, emissiveIntensity: 2.2, roughness: 0.2 });
@@ -524,13 +601,37 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   headInst.instanceMatrix.needsUpdate = true;
   parking.add(poleInst, headInst);
 
-  const snowBlood = new THREE.Mesh(
-    ensureUV2(new THREE.PlaneGeometry(3.2, 11.5)),
-    new THREE.MeshStandardMaterial({ color: 0xa81c24, roughness: 0.18, polygonOffset: true, polygonOffsetFactor: -2, transparent: true, opacity: 0.85 })
-  );
-  snowBlood.rotation.x = -Math.PI / 2;
-  snowBlood.position.set(-14, 0.025, 58.5);
-  parking.add(snowBlood);
+  const splatterTex = makeArterialSplatterTexture();
+  const splatterGeo = ensureUV2(new THREE.PlaneGeometry(4.2, 4.2));
+  splatterGeo.rotateX(-Math.PI / 2);
+  const splatterMat = new THREE.MeshStandardMaterial({
+    map: splatterTex,
+    color: 0xb81c24,
+    roughness: 0.16,
+    metalness: 0.08,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const splatterInst = new THREE.InstancedMesh(splatterGeo, splatterMat, 6);
+  const splatterCoords: [number, number, number, number][] = [
+    [-14.2, 54.5, 0.4, 1.15],
+    [-13.5, 58.2, 1.7, 1.35],
+    [-15.1, 61.8, 2.8, 1.05],
+    [-12.6, 64.5, 0.9, 0.95],
+    [-17.8, 66.2, 2.1, 0.85],
+    [-11.2, 60.4, 3.6, 0.80],
+  ];
+  splatterCoords.forEach(([sx, sz, ry, sc], i) => {
+    dummy.position.set(sx, 0.025, sz);
+    dummy.rotation.set(0, ry, 0);
+    dummy.scale.set(sc, 1, sc * 1.15);
+    dummy.updateMatrix();
+    splatterInst.setMatrixAt(i, dummy.matrix);
+  });
+  splatterInst.instanceMatrix.needsUpdate = true;
+  parking.add(splatterInst);
 
   parent.add(parking);
   chunks.push({ zone: "parking_lot", group: parking, center: new THREE.Vector3(-16, 0, 74), cullRadius: 56 });
@@ -714,13 +815,46 @@ function loadCC0Props(
     }
   }
 
-  // Build 10 Real CC0 Parking Lot Sedans in 4 weathered colors (5 DC total!)
-  const carColors = [0xf08c96, 0x9ec8f2, 0x8cd0b0, 0xf2f6fc];
+  // Build 10 Real CC0 Parking Lot Sedans in 5 realistic bright/weathered vehicle paints + headlights & taillights!
+  const carColors = [0x9e2a2b, 0x9aa8b8, 0xd49a2a, 0x355c7d, 0xcfd6de];
   const sedanLayout: [number, number, number, boolean][] = [
     [-26, 62, 0.35, false], [-8, 66, -0.55, false], [-34, 73, 1.2, false], [-18, 76, 0.15, true],
     [4, 65, -0.9, false], [-2, 79, 0.85, false], [-38, 84, -0.3, false], [-22, 87, 1.5, false],
     [-6, 89, -1.1, false], [10, 77, 0.42, true],
   ];
+  // Emissive Headlights & Crimson Taillights on all 10 sedans (2 DrawCalls total!)
+  {
+    const hlMat = new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xffe4a0, emissiveIntensity: 3.0, roughness: 0.15 });
+    const tlMat = new THREE.MeshStandardMaterial({ color: 0xff3030, emissive: 0xff1e24, emissiveIntensity: 2.8, roughness: 0.2 });
+    const lightGeo = ensureUV2(new THREE.BoxGeometry(0.42, 0.20, 0.14));
+    const hlInst = new THREE.InstancedMesh(lightGeo, hlMat, sedanLayout.length * 2);
+    const tlInst = new THREE.InstancedMesh(lightGeo, tlMat, sedanLayout.length * 2);
+    const dLight = new THREE.Object3D();
+    sedanLayout.forEach(([cx, cz, ry], idx) => {
+      const sinY = Math.sin(ry);
+      const cosY = Math.cos(ry);
+      for (let side = 0; side < 2; side++) {
+        const sx = side === 0 ? -0.78 : 0.78;
+        // Front headlights (+Z in sedan local)
+        const fx = cx + sx * cosY + 2.15 * sinY;
+        const fz = cz - sx * sinY + 2.15 * cosY;
+        dLight.position.set(fx, 0.86, fz);
+        dLight.rotation.set(0, ry, 0);
+        dLight.updateMatrix();
+        hlInst.setMatrixAt(idx * 2 + side, dLight.matrix);
+        // Rear crimson taillights (-Z in sedan local)
+        const rx = cx + sx * cosY - 2.15 * sinY;
+        const rz = cz - sx * sinY - 2.15 * cosY;
+        dLight.position.set(rx, 0.88, rz);
+        dLight.rotation.set(0, ry, 0);
+        dLight.updateMatrix();
+        tlInst.setMatrixAt(idx * 2 + side, dLight.matrix);
+      }
+    });
+    hlInst.instanceMatrix.needsUpdate = true;
+    tlInst.instanceMatrix.needsUpdate = true;
+    parkingGroup.add(hlInst, tlInst);
+  }
   const sedanPlacements: CC0Placement[] = sedanLayout.map(([cx, cz, ry, angled], i) => ({
     target: parkingGroup,
     pos: [cx, 0, cz],
@@ -915,24 +1049,22 @@ function loadCC0Props(
                 const useMat = pr.mat.clone();
                 const sm = useMat as THREE.MeshStandardMaterial;
                 if (sm.isMeshStandardMaterial) {
-                  sm.envMapIntensity = 1.65;
+                  sm.envMapIntensity = 1.45;
                   if (sp.url.includes("parking_sedan")) {
                     sm.color.setHex(0xffffff);
-                    sm.emissive.setHex(0x24344d);
-                    sm.emissiveIntensity = 0.42;
-                    sm.roughness = 0.44;
-                    sm.metalness = 0.25;
-                  } else if (sp.url.includes("foodcourt_table")) {
-                    sm.color.setHex(0xf0dec6);
-                    sm.emissive.setHex(0x2b2016);
-                    sm.emissiveIntensity = 0.28;
-                  } else if (sp.url.includes("foodcourt_chair")) {
-                    sm.color.setHex(0xd8b48a);
-                    sm.emissive.setHex(0x261b12);
-                    sm.emissiveIntensity = 0.26;
+                    sm.emissive.setHex(0x162030);
+                    sm.emissiveIntensity = 0.22;
+                    sm.roughness = 0.40;
+                    sm.metalness = 0.24;
+                  } else if (sp.url.includes("foodcourt_table") || sp.url.includes("foodcourt_chair")) {
+                    sm.color.setHex(0xffffff);
+                    sm.emissive.setHex(0x1c140e);
+                    sm.emissiveIntensity = 0.10;
+                    sm.roughness = 0.48;
+                    sm.metalness = 0.06;
                   } else if (sp.url.includes("parking_traffic_cone")) {
-                    sm.emissive.setHex(0x4a2208);
-                    sm.emissiveIntensity = 0.32;
+                    sm.emissive.setHex(0x3a1806);
+                    sm.emissiveIntensity = 0.22;
                   }
                 }
                 const inst = new THREE.InstancedMesh(pr.geo, useMat, list.length);

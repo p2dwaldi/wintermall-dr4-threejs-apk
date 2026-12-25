@@ -477,39 +477,131 @@ export function buildWeaponMesh(weapon: WeaponDef): THREE.Group {
     envMapIntensity: 1.4
   });
 
-  const handleLen = Math.min(0.45, weapon.length * 0.34);
-  const bladeLen = weapon.length - handleLen;
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xc9a66b,
+    roughness: 0.30,
+    metalness: 0.84,
+    envMapIntensity: 1.5,
+  });
+  const crimsonMat = new THREE.MeshStandardMaterial({
+    color: 0xa81c24,
+    roughness: 0.42,
+    metalness: 0.22,
+    envMapIntensity: 1.1,
+  });
 
-  const handle = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.032, 0.036, handleLen, 8)), handleMat);
-  handle.position.y = handleLen * 0.35;
+  const handleLen = Math.min(0.46, weapon.length * 0.34);
+  const bladeLen = weapon.length - handleLen;
+  const baseY = handleLen * 0.85;
+
+  const handle = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.032, 0.038, handleLen, 8)), handleMat);
+  handle.position.y = handleLen * 0.38;
   g.add(handle);
 
-  const guard = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.22, 0.045, 0.07)), bladeMat);
-  guard.position.y = handleLen * 0.85;
-  g.add(guard);
+  const pommel = new THREE.Mesh(ensureUV2(new THREE.SphereGeometry(0.046, 8, 6)), brassMat);
+  pommel.position.y = -0.02;
+  g.add(pommel);
 
-  if (weapon.category === "heavy" || weapon.category === "explosive") {
-    const shaft = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.028, 0.03, bladeLen * 0.78, 8)), bladeMat);
-    shaft.position.y = handleLen * 0.85 + bladeLen * 0.39;
-    g.add(shaft);
-
-    const head = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.26, 0.22, 0.36)), bladeMat);
-    head.position.y = handleLen * 0.85 + bladeLen * 0.82;
-    g.add(head);
-
-    const coreGeo = ensureUV2(new THREE.CylinderGeometry(0.09, 0.09, 0.39, 10));
+  if (weapon.id === "holiday_wreath_saw" || weapon.id === "thermite_scythe") {
+    // Circular serrated buzz-saw / wreath saw on dual fork arms
+    const forkL = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.035, bladeLen * 0.65, 0.045)), bladeMat);
+    forkL.position.set(-0.075, baseY + bladeLen * 0.32, 0);
+    const forkR = forkL.clone();
+    forkR.position.x = 0.075;
+    const discGeo = ensureUV2(new THREE.CylinderGeometry(0.24, 0.24, 0.032, 16));
+    discGeo.rotateZ(Math.PI / 2);
+    const disc = new THREE.Mesh(discGeo, weapon.id === "holiday_wreath_saw" ? brassMat : bladeMat);
+    disc.position.set(0, baseY + bladeLen * 0.72, 0);
+    const rim = new THREE.Mesh(ensureUV2(new THREE.TorusGeometry(0.24, 0.032, 8, 16)), accentMat);
+    rim.rotation.y = Math.PI / 2;
+    rim.position.copy(disc.position);
+    const hub = new THREE.Mesh(ensureUV2(new THREE.SphereGeometry(0.075, 10, 8)), crimsonMat);
+    hub.position.copy(disc.position);
+    g.add(forkL, forkR, disc, rim, hub);
+  } else if (weapon.id === "ornament_flail" || weapon.id === "napalm_mace") {
+    // Spiked festive morningstar flail / 6-point frost chakram
+    const shaft = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.026, 0.030, bladeLen * 0.6, 8)), brassMat);
+    shaft.position.y = baseY + bladeLen * 0.3;
+    const orb = new THREE.Mesh(ensureUV2(new THREE.OctahedronGeometry(0.18, 1)), weapon.id === "ornament_flail" ? crimsonMat : bladeMat);
+    orb.position.y = baseY + bladeLen * 0.78;
+    const ring1 = new THREE.Mesh(ensureUV2(new THREE.TorusGeometry(0.22, 0.026, 8, 16)), accentMat);
+    ring1.position.copy(orb.position);
+    const ring2 = ring1.clone();
+    ring2.rotation.y = Math.PI / 2;
+    const collar = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.06, 0.045, 0.08, 8)), brassMat);
+    collar.position.y = baseY;
+    g.add(shaft, orb, ring1, ring2, collar);
+  } else if (weapon.id === "blizzard_staff" || weapon.id === "riot_baton_shock") {
+    // Tapered crystal jousting lance / antler-tined crescent glaive
+    const guardCone = new THREE.Mesh(ensureUV2(new THREE.ConeGeometry(0.13, 0.22, 10)), brassMat);
+    guardCone.position.y = baseY + 0.06;
+    const pole = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.024, 0.032, bladeLen * 0.58, 8)), bladeMat);
+    pole.position.y = baseY + bladeLen * 0.30;
+    const spearHead = new THREE.Mesh(ensureUV2(new THREE.ConeGeometry(0.085, bladeLen * 0.55, 6)), accentMat);
+    spearHead.position.y = baseY + bladeLen * 0.76;
+    const tineL = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.28, 0.045, 0.03)), weapon.id === "riot_baton_shock" ? brassMat : accentMat);
+    tineL.position.set(0, baseY + bladeLen * 0.55, 0);
+    tineL.rotation.z = 0.42;
+    const tineR = tineL.clone();
+    tineR.rotation.z = -0.42;
+    g.add(guardCone, pole, spearHead, tineL, tineR);
+  } else if (weapon.id === "butcher_cleaver") {
+    // Wide heavy butcher cleaver with riveted brass spine & glowing ember edge
+    const guard = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.18, 0.05, 0.06)), brassMat);
+    guard.position.y = baseY;
+    const cleaverBody = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.26, bladeLen * 0.92, 0.032)), bladeMat);
+    cleaverBody.position.set(0.05, baseY + bladeLen * 0.48, 0);
+    const spine = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.05, bladeLen * 0.94, 0.048)), brassMat);
+    spine.position.set(-0.07, baseY + bladeLen * 0.48, 0);
+    const edge = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.038, bladeLen * 0.90, 0.040)), accentMat);
+    edge.position.set(0.18, baseY + bladeLen * 0.48, 0);
+    g.add(guard, cleaverBody, spine, edge);
+  } else if (weapon.id === "firework_club" || weapon.id === "shock_bat") {
+    // Heavy studded slugger bat wrapped in crimson firecracker bundles + glowing fuse tip
+    const bat = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.075, 0.034, bladeLen * 0.96, 10)), handleMat);
+    bat.position.y = baseY + bladeLen * 0.48;
+    const band1 = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.092, 0.092, 0.16, 10)), crimsonMat);
+    band1.position.y = baseY + bladeLen * 0.62;
+    const band2 = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.096, 0.096, 0.16, 10)), crimsonMat);
+    band2.position.y = baseY + bladeLen * 0.82;
+    const fuseCore = new THREE.Mesh(ensureUV2(new THREE.SphereGeometry(0.085, 8, 8)), accentMat);
+    fuseCore.position.y = baseY + bladeLen * 0.96;
+    g.add(bat, band1, band2, fuseCore);
+  } else if (weapon.category === "heavy" || weapon.category === "explosive") {
+    // Distinct crowned warhammer / Santa sledge with twin strike plates & glowing core
+    const collar = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.06, 0.05, 0.08, 8)), brassMat);
+    collar.position.y = baseY;
+    const shaft = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.030, 0.032, bladeLen * 0.80, 8)), bladeMat);
+    shaft.position.y = baseY + bladeLen * 0.40;
+    const head = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.28, 0.24, 0.42)), weapon.id === "cryo_hammer" || weapon.id === "rebar_maul" ? bladeMat : crimsonMat);
+    head.position.y = baseY + bladeLen * 0.82;
+    const capF = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.31, 0.26, 0.06)), brassMat);
+    capF.position.set(0, baseY + bladeLen * 0.82, 0.21);
+    const capB = capF.clone();
+    capB.position.z = -0.21;
+    const coreGeo = ensureUV2(new THREE.CylinderGeometry(0.095, 0.095, 0.46, 10));
     coreGeo.rotateX(Math.PI / 2);
     const core = new THREE.Mesh(coreGeo, accentMat);
-    core.position.y = handleLen * 0.85 + bladeLen * 0.82;
-    g.add(core);
+    core.position.y = baseY + bladeLen * 0.82;
+    g.add(collar, shaft, head, capF, capB, core);
   } else {
-    const blade = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.095, bladeLen, 0.026)), bladeMat);
-    blade.position.y = handleLen * 0.85 + bladeLen * 0.5;
-    g.add(blade);
-
-    const edge = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.028, bladeLen * 0.94, 0.038)), accentMat);
-    edge.position.set(0.048, handleLen * 0.85 + bladeLen * 0.5, 0);
-    g.add(edge);
+    // Distinct Katana / Whip-Sword / Electrified Tinsel Sabre with tsuba guard & elemental spine
+    const tsuba = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.11, 0.11, 0.028, 12)), brassMat);
+    tsuba.position.y = baseY;
+    const blade = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.085, bladeLen * 0.94, 0.024)), bladeMat);
+    blade.position.y = baseY + bladeLen * 0.47;
+    const tip = new THREE.Mesh(ensureUV2(new THREE.ConeGeometry(0.056, 0.18, 4)), bladeMat);
+    tip.position.y = baseY + bladeLen * 0.98;
+    const edge = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.028, bladeLen * 0.92, 0.036)), accentMat);
+    edge.position.set(0.044, baseY + bladeLen * 0.47, 0);
+    g.add(tsuba, blade, tip, edge);
+    // Coiled elemental inductor rings along blade spine (garland / tinsel / ember)
+    for (let r = 0; r < 3; r++) {
+      const coil = new THREE.Mesh(ensureUV2(new THREE.TorusGeometry(0.055, 0.014, 6, 10)), r % 2 === 0 ? accentMat : crimsonMat);
+      coil.rotation.x = Math.PI / 2;
+      coil.position.y = baseY + bladeLen * (0.22 + r * 0.24);
+      g.add(coil);
+    }
   }
 
   if (weapon.element === "fire" || weapon.element === "explosive") {

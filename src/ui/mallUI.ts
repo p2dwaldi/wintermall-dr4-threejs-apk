@@ -131,10 +131,17 @@ export class MallUI {
     const style = document.createElement("style");
     style.textContent = `
       .wm-hud {
-        position: absolute; inset: 0; pointer-events: none;
+        position: absolute; inset: 0; pointer-events: none; box-sizing: border-box;
         display: flex; flex-direction: column; justify-content: space-between;
-        padding: 10px 14px; font-size: 13px;
+        padding: max(10px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom)) 14px;
+        font-size: 13px;
       }
+      .wm-tl { transform-origin: top left; transform: scale(var(--wm-hud-scale, 1)); }
+      .wm-tc { transform-origin: top center; transform: scale(var(--wm-hud-scale, 1)); }
+      .wm-tr { transform-origin: top right; transform: scale(var(--wm-hud-scale, 1)); }
+      .wm-bl { transform-origin: bottom left; transform: scale(var(--wm-hud-scale, 1)); }
+      .wm-bc { transform-origin: bottom center; transform: scale(var(--wm-hud-scale, 1)); }
+      .wm-br { transform-origin: bottom right; transform: scale(var(--wm-hud-scale, 1)); }
       .wm-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
       .wm-card {
         background: rgba(12, 14, 22, 0.80);
@@ -292,7 +299,7 @@ export class MallUI {
     this.hudEl.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:6px;">
         <div class="wm-row">
-          <div class="wm-card" style="min-width:196px;">
+          <div class="wm-card wm-tl" style="min-width:196px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <strong style="color:#ffd27d;font-size:13px;">HANK</strong>
               <span id="wm-lvl" class="wm-badge">LVL 1</span>
@@ -305,12 +312,12 @@ export class MallUI {
             </div>
           </div>
 
-          <div class="wm-card" style="max-width:260px;">
+          <div class="wm-card wm-tc" style="max-width:260px;">
             <div id="wm-q-title" style="color:#ffd27d;font-weight:800;font-size:12px;">AKTIVER RAID</div>
             <div id="wm-q-prog" style="color:#dbe3f2;font-size:12px;margin-top:2px;">0 / 6</div>
           </div>
 
-          <div class="wm-card" style="padding:5px;position:relative;">
+          <div class="wm-card wm-tr" style="padding:5px;position:relative;">
             <canvas id="wm-minimap" width="104" height="104" style="display:block;width:96px;height:96px;border-radius:50%;"></canvas>
             <span id="wm-floor-pill" class="wm-badge" style="position:absolute;bottom:4px;left:50%;transform:translateX(-50%);padding:1px 6px;font-size:11px;">EG</span>
           </div>
@@ -330,7 +337,7 @@ export class MallUI {
       </div>
 
       <div class="wm-row" style="align-items:flex-end;">
-        <div class="wm-card" style="min-width:210px;">
+        <div class="wm-card wm-bl" style="min-width:210px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div id="wm-wpn-name" style="font-weight:800;color:#ffd27d;font-size:13px;">Flammenschwert</div>
             <span id="wm-wpn-elem" class="wm-badge">FIRE</span>
@@ -345,13 +352,13 @@ export class MallUI {
           </div>
         </div>
 
-        <div id="wm-combo-wrap" class="wm-card" style="display:none;min-width:170px;text-align:right;border-color:#ffd27d;">
+        <div id="wm-combo-wrap" class="wm-card wm-bc" style="display:none;min-width:170px;text-align:right;border-color:#ffd27d;">
           <div style="font-weight:900;font-size:20px;color:#ffd27d;line-height:1.05;"><span id="wm-combo-cnt">0</span>× KOMBO</div>
           <div id="wm-combo-tier" style="font-size:12px;font-weight:800;color:#f5d07a;">STILLE NACHT</div>
           <div class="wm-bar" style="height:5px;"><div id="wm-combo-fill" class="wm-bar-fill" style="background:#ffd27d;"></div></div>
         </div>
 
-        <div class="wm-card" style="font-size:12px;color:#d6deee;">
+        <div class="wm-card wm-br" style="font-size:12px;color:#d6deee;">
           [Leicht]/[Schwer] Angriff · [Rolle] Ausweichen · [Bumper L/R] Rad/Waffe · [Trigger R] Wurf · [Menü] Pause
         </div>
       </div>
@@ -419,7 +426,12 @@ export class MallUI {
 
   public applyScale(scale: 100 | 125 | 150): void {
     this.uiScale = scale;
-    this.root.style.zoom = `${scale}%`;
+    this.root.style.zoom = "";
+    // On compact landscape phones (e.g. S23 Ultra 915x412), cap visual HUD card scale so 150% never clips or overlaps!
+    const compact = window.innerHeight <= 460 || window.innerWidth <= 960;
+    const rawFactor = scale / 100;
+    const hudFactor = compact ? 1.0 : rawFactor;
+    this.root.style.setProperty("--wm-hud-scale", hudFactor.toFixed(3));
     this.lastOverlaySignature = "";
   }
 

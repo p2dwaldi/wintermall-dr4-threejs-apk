@@ -646,10 +646,15 @@ declare global {
   }
 }
 
-window.__WINTERMALL_QA__ = {
+const __ALLOW_QA_HOOK__ =
+  Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) ||
+  window.location.hostname === "127.0.0.1" ||
+  window.location.hostname === "localhost";
+
+if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady]);
-    return hOk && zOk && wCount === 7 && pCount === 16;
+    return hOk && zOk && wCount === 7 && pCount === 17;
   },
   getStats: () => {
     const info = renderer.info;

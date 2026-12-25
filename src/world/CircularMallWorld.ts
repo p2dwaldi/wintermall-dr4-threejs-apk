@@ -604,6 +604,49 @@ export class CircularMallWorld {
     }
   }
 
+
+  private makeWingBoardTexture(title: string, subtitle: string, items: string[], bgHex: string, accentHex: string): THREE.CanvasTexture {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 256;
+    const ctx = c.getContext("2d")!;
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, bgHex);
+    grad.addColorStop(1, "#0e121c");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, 492, 236);
+    ctx.strokeStyle = "rgba(255,210,125,0.45)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(20, 20, 472, 216);
+
+    ctx.fillStyle = accentHex;
+    ctx.font = "900 32px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(title, 256, 62);
+
+    ctx.fillStyle = "#ffd27d";
+    ctx.font = "700 18px sans-serif";
+    ctx.fillText(subtitle, 256, 92);
+
+    ctx.fillStyle = "rgba(255,210,125,0.35)";
+    ctx.fillRect(48, 106, 416, 2);
+
+    ctx.fillStyle = "#f2efe8";
+    ctx.font = "700 22px sans-serif";
+    items.forEach((line, idx) => {
+      ctx.fillText(line, 256, 144 + idx * 34);
+    });
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
   private buildRadialWings(): void {
     const terrazzoMat = this.makePBRMat("terrazzo", 4, 8, {
       clearcoat: 0.32,
@@ -626,6 +669,13 @@ export class CircularMallWorld {
     const tableMatrices: THREE.Matrix4[] = [];
     const crateMatrices: THREE.Matrix4[] = [];
     const vitrineMatrices: THREE.Matrix4[] = [];
+    const wainscotMatrices: THREE.Matrix4[] = [];
+    const moldingMatrices: THREE.Matrix4[] = [];
+    const pendantRodMatrices: THREE.Matrix4[] = [];
+    const pendantGlobeMatrices: THREE.Matrix4[] = [];
+    const wreathMatrices: THREE.Matrix4[] = [];
+    const wreathBowMatrices: THREE.Matrix4[] = [];
+    const drapeMatrices: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
 
     for (const wing of WINGS) {
@@ -640,7 +690,7 @@ export class CircularMallWorld {
       // Local +Z points outward along wing direction, local +X is perpendicular width
       wg.rotation.y = Math.atan2(cosA, sinA);
       this.group.add(wg);
-      this.exteriorChunks.push({ zone: wing.id, group: wg, center: new THREE.Vector3(cosA * midR, 0, sinA * midR), cullRadius: 54 });
+      this.exteriorChunks.push({ zone: wing.id, group: wg, center: new THREE.Vector3(cosA * midR, 0, sinA * midR), cullRadius: 42 });
 
       const floorMat =
         wing.id === "medieval_wing"
@@ -707,6 +757,38 @@ export class CircularMallWorld {
         return m;
       };
 
+      // Wave 7 AAA Architectural Wall Dressing (Wainscoting, Brass Molding, Pendant Lamps, Wreaths & Holiday Drapes)
+      // Left, Right & Back wainscoting (2.2m tall) + brass trim strips (y=2.22m & y=6.35m)
+      wainscotMatrices.push(toWorld(-WING_HALF_WIDTH + 0.42, 1.1, 0, 0, 0.16, 2.2, wingLen + 0.2));
+      wainscotMatrices.push(toWorld(WING_HALF_WIDTH - 0.42, 1.1, 0, 0, 0.16, 2.2, wingLen + 0.2));
+      wainscotMatrices.push(toWorld(0, 1.1, wingLen * 0.5 - 0.46, 0, wingW - 0.8, 2.2, 0.16));
+
+      for (const trimY of [2.24, 6.35]) {
+        moldingMatrices.push(toWorld(-WING_HALF_WIDTH + 0.48, trimY, 0, 0, 0.18, 0.14, wingLen + 0.2));
+        moldingMatrices.push(toWorld(WING_HALF_WIDTH - 0.48, trimY, 0, 0, 0.18, 0.14, wingLen + 0.2));
+        moldingMatrices.push(toWorld(0, trimY, wingLen * 0.5 - 0.50, 0, wingW - 0.8, 0.14, 0.18));
+      }
+
+      // Warm hanging pendant ceiling lamps (2 rows of 3 per wing = 6 lamps, 0 PointLights!)
+      for (const pz of [-9.0, 0.0, 9.0]) {
+        for (const px of [-3.6, 3.6]) {
+          pendantRodMatrices.push(toWorld(px, 7.2, pz, 0, 0.06, 2.2, 0.06));
+          pendantGlobeMatrices.push(toWorld(px, 6.02, pz, 0, 0.42, 0.34, 0.42));
+        }
+      }
+
+      // Festive evergreen wreaths + red velvet holiday drapes on side & back walls
+      for (const wz of [-6.5, 6.5]) {
+        wreathMatrices.push(toWorld(-WING_HALF_WIDTH + 0.54, 4.45, wz, Math.PI / 2, 1.0, 1.0, 1.0));
+        wreathBowMatrices.push(toWorld(-WING_HALF_WIDTH + 0.58, 3.72, wz, Math.PI / 2, 0.38, 0.45, 0.12));
+        wreathMatrices.push(toWorld(WING_HALF_WIDTH - 0.54, 4.45, wz, -Math.PI / 2, 1.0, 1.0, 1.0));
+        wreathBowMatrices.push(toWorld(WING_HALF_WIDTH - 0.58, 3.72, wz, -Math.PI / 2, 0.38, 0.45, 0.12));
+      }
+      drapeMatrices.push(toWorld(-WING_HALF_WIDTH + 1.5, 4.35, wingLen * 0.5 - 0.52, 0, 1.45, 4.0, 0.14));
+      drapeMatrices.push(toWorld(WING_HALF_WIDTH - 1.5, 4.35, wingLen * 0.5 - 0.52, 0, 1.45, 4.0, 0.14));
+      wreathMatrices.push(toWorld(0, 6.95, wingLen * 0.5 - 0.54, 0, 1.15, 1.15, 1.15));
+      wreathBowMatrices.push(toWorld(0, 6.1, wingLen * 0.5 - 0.58, 0, 0.44, 0.52, 0.14));
+
       // Themed Wing Dressing
       if (wing.id === "santa_plaza") {
         // North Pole Photo Booth & Red Sled Display
@@ -731,6 +813,55 @@ export class CircularMallWorld {
         const rCounter = new THREE.Mesh(counterGeo, woodMat);
         rCounter.position.set(6.5, 0.58, 2);
         wg.add(rCounter);
+
+        // Wave 7 Illuminated Food Court Menu Boards (Back Wall + Side Counters, 0 extra PointLights!)
+        const fcBoards: { pos: [number, number, number]; ry: number; w: number; h: number; title: string; sub: string; items: string[]; bg: string; accent: string }[] = [
+          {
+            pos: [-4.1, 4.45, wingLen * 0.5 - 0.58], ry: Math.PI, w: 4.1, h: 2.1,
+            title: "WINTER BURGERS", sub: "BLACK FRIDAY SPECIALS",
+            items: ["DOUBLE ALPINE MELT   $8.50", "CRISPY CHILI FRIES   $4.20", "HOT GLÜHWEIN MUG     $5.00"],
+            bg: "#2d1414", accent: "#ff7a1a"
+          },
+          {
+            pos: [0.0, 4.45, wingLen * 0.5 - 0.58], ry: Math.PI, w: 4.1, h: 2.1,
+            title: "ALPINE PIZZA", sub: "WOOD-FIRED HOLIDAY OVEN",
+            items: ["SMOKED HAM & BRIE    $9.90", "ROASTED GARLIC SLICE $4.50", "SPICED CIDER PITCHER $6.80"],
+            bg: "#1d2230", accent: "#ffd27d"
+          },
+          {
+            pos: [4.1, 4.45, wingLen * 0.5 - 0.58], ry: Math.PI, w: 4.1, h: 2.1,
+            title: "ESPRESSO BAR", sub: "24H WINTER CAFE & BAKERY",
+            items: ["GINGERBREAD LATTE    $4.80", "DARK MOCHA ESPRESSO  $3.90", "CINNAMON PRETZEL     $3.50"],
+            bg: "#261910", accent: "#f0b44c"
+          },
+          {
+            pos: [-WING_HALF_WIDTH + 0.58, 4.45, 2.0], ry: Math.PI / 2, w: 5.8, h: 2.1,
+            title: "FESTIVE GRILL & DELI", sub: "HOT ROASTS · SOUPS · CHESTNUTS",
+            items: ["WINTER BRATWURST · HOT GLÜHWEIN", "ROASTED CHESTNUTS · PRETZELS", "OPEN ALL BLACK FRIDAY NIGHT"],
+            bg: "#2a1612", accent: "#ff9b42"
+          },
+          {
+            pos: [WING_HALF_WIDTH - 0.58, 4.45, 2.0], ry: -Math.PI / 2, w: 5.8, h: 2.1,
+            title: "SWEET HOLIDAY BAKERY", sub: "PASTRIES · HOT COCOA · WAFFLES",
+            items: ["BELGIAN SNOW WAFFLE  $5.50", "MARSHMALLOW COCOA    $4.20", "ALPINE APPLE STRUDEL $5.00"],
+            bg: "#1a2030", accent: "#ffd27d"
+          },
+        ];
+        for (const b of fcBoards) {
+          const bTex = this.makeWingBoardTexture(b.title, b.sub, b.items, b.bg, b.accent);
+          const bMat = new THREE.MeshStandardMaterial({
+            map: bTex,
+            emissiveMap: bTex,
+            emissive: 0xffffff,
+            emissiveIntensity: 0.72,
+            roughness: 0.38,
+            metalness: 0.12,
+          });
+          const board = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(b.w, b.h, 0.14)), bMat);
+          board.position.set(b.pos[0], b.pos[1], b.pos[2]);
+          board.rotation.y = b.ry;
+          wg.add(board);
+        }
 
         // Food Court seating clusters furnished by upgraded CC0 PBR+AO foodcourt_table.glb & foodcourt_chair.glb
       } else if (wing.id === "medieval_wing") {
@@ -799,6 +930,46 @@ export class CircularMallWorld {
         wg.add(island);
         toWorld(0, 0.425, 1.5, 0, 1.6, 1, 3.8);
       }
+      if (wing.id !== "food_court") {
+        const posterSpecs: Record<string, { title: string; sub: string; items: string[]; bg: string; accent: string }> = {
+          santa_plaza: {
+            title: "NORTH POLE PHOTO STUDIO", sub: "WINTERMALL HOLIDAY PLAZA",
+            items: ["MEET SANTA AT THE SLEIGH", "FREE GIFT WRAPPING · EG", "DOORBUSTER TOYS -70%"],
+            bg: "#341016", accent: "#ffd27d"
+          },
+          medieval_wing: {
+            title: "ROYAL ARMORY EXHIBIT", sub: "WINTER TOURNAMENT GALLERY",
+            items: ["AUTHENTIC BROADSWORDS & PLATE", "BLACK KNIGHT SHOWCASE", "DO NOT CROSS VELVET ROPES"],
+            bg: "#1e1a2a", accent: "#c9a66b"
+          },
+          security_shelter: {
+            title: "EMERGENCY SHELTER HUB", sub: "MALL SECURITY · SECTOR 04",
+            items: ["BARRICADE ALL ROLL SHUTTERS", "CCTV SURVEILLANCE ACTIVE", "MEDICAL & SUPPLY RATIONS"],
+            bg: "#102420", accent: "#4be89a"
+          },
+          shopping_gallery: {
+            title: "BLACK FRIDAY GALLERY", sub: "LUXURY WATCHES · WINTER GEAR",
+            items: ["MIDNIGHT BLOWOUT -70% OFF", "JEWELRY & TECH VITRINES", "LIMITED HOLIDAY EDITION"],
+            bg: "#181d2c", accent: "#8ac4f2"
+          },
+        };
+        const ps = posterSpecs[wing.id];
+        if (ps) {
+          const pTex = this.makeWingBoardTexture(ps.title, ps.sub, ps.items, ps.bg, ps.accent);
+          const pMat = new THREE.MeshStandardMaterial({
+            map: pTex,
+            emissiveMap: pTex,
+            emissive: 0xffffff,
+            emissiveIntensity: 0.62,
+            roughness: 0.4,
+            metalness: 0.12,
+          });
+          const backPoster = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(7.6, 2.5, 0.14)), pMat);
+          backPoster.position.set(0, 4.45, wingLen * 0.5 - 0.58);
+          backPoster.rotation.y = Math.PI;
+          wg.add(backPoster);
+        }
+      }
     }
 
     // Build shared InstancedMeshes across all 5 wings (3 DrawCalls total!)
@@ -822,6 +993,47 @@ export class CircularMallWorld {
       vitrineMatrices.forEach((m, i) => vInst.setMatrixAt(i, m));
       this.group.add(vInst);
     }
+    // Wave 7 Shared Interior Wall Dressing InstancedMeshes (7 DrawCalls across ALL 5 wings!)
+    const brassTrimMat = new THREE.MeshStandardMaterial({ color: 0xc9a66b, metalness: 0.78, roughness: 0.28, envMapIntensity: 1.4 });
+    const pendantGlowMat = new THREE.MeshStandardMaterial({ color: 0xffe4a8, emissive: 0xffc864, emissiveIntensity: 2.2, roughness: 0.2 });
+    const wreathPineMat = this.makePBRMat("pineFoliage", 1, 1, { color: 0x1e5630, roughness: 0.78 });
+
+    if (wainscotMatrices.length > 0) {
+      const wInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(1, 1, 1)), woodMat, wainscotMatrices.length);
+      wainscotMatrices.forEach((m, i) => wInst.setMatrixAt(i, m));
+      wInst.receiveShadow = true;
+      this.group.add(wInst);
+    }
+    if (moldingMatrices.length > 0) {
+      const mInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(1, 1, 1)), brassTrimMat, moldingMatrices.length);
+      moldingMatrices.forEach((m, i) => mInst.setMatrixAt(i, m));
+      this.group.add(mInst);
+    }
+    if (pendantRodMatrices.length > 0) {
+      const prInst = new THREE.InstancedMesh(ensureUV2(new THREE.CylinderGeometry(0.5, 0.5, 1, 5)), metalMat, pendantRodMatrices.length);
+      pendantRodMatrices.forEach((m, i) => prInst.setMatrixAt(i, m));
+      this.group.add(prInst);
+    }
+    if (pendantGlobeMatrices.length > 0) {
+      const pgInst = new THREE.InstancedMesh(ensureUV2(new THREE.SphereGeometry(0.5, 6, 5)), pendantGlowMat, pendantGlobeMatrices.length);
+      pendantGlobeMatrices.forEach((m, i) => pgInst.setMatrixAt(i, m));
+      this.group.add(pgInst);
+    }
+    if (wreathMatrices.length > 0) {
+      const wrInst = new THREE.InstancedMesh(ensureUV2(new THREE.TorusGeometry(0.52, 0.16, 5, 10)), wreathPineMat, wreathMatrices.length);
+      wreathMatrices.forEach((m, i) => wrInst.setMatrixAt(i, m));
+      this.group.add(wrInst);
+    }
+    if (wreathBowMatrices.length > 0) {
+      const wbInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(1, 1, 1)), velvetMat, wreathBowMatrices.length);
+      wreathBowMatrices.forEach((m, i) => wbInst.setMatrixAt(i, m));
+      this.group.add(wbInst);
+    }
+    if (drapeMatrices.length > 0) {
+      const drInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(1, 1, 1)), velvetMat, drapeMatrices.length);
+      drapeMatrices.forEach((m, i) => drInst.setMatrixAt(i, m));
+      this.group.add(drInst);
+    }
   }
 
   private buildBlackFridayChaosProps(): void {
@@ -840,7 +1052,7 @@ export class CircularMallWorld {
     const bagGreenMat = this.makePBRMat("fabricDark", 1, 1, { roughness: 0.78, color: 0x1e6b43 });
 
     // A. Deep winter night-blue skylight dome backdrop & falling snow streaks above skylight
-    const nightDomeGeo = new THREE.SphereGeometry(28.5, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.48);
+    const nightDomeGeo = new THREE.SphereGeometry(28.5, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.48);
     const nightDomeMat = new THREE.MeshBasicMaterial({
       color: 0x071024,
       side: THREE.BackSide,
