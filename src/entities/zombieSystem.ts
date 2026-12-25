@@ -468,6 +468,22 @@ export class ZombieSystem {
 
     // 6. East: Shopping & Arcade Gallery (Retail Clerks & Holiday Shoppers)
     spawnInWing("shopping_gallery", ["retail_clerk", "retail_clerk", "holiday_shopper", "fresh", "evo"]);
+
+    // 7. South/West Exterior: Snowy Black-Friday Parking Lot Zombies
+    this.spawnZombie("holiday_shopper", "parking_lot", new THREE.Vector3(-20, 0, 64));
+    this.spawnZombie("security_guard", "parking_lot", new THREE.Vector3(-12, 0, 69));
+    this.spawnZombie("fresh", "parking_lot", new THREE.Vector3(-24, 0, 72));
+    this.spawnZombie("holiday_shopper", "parking_lot", new THREE.Vector3(-14, 0, 76));
+
+    // 8. East Exterior: Winter Film-Set Backlot Crew & Stunt Zombies
+    this.spawnZombie("fresh", "film_backlot", new THREE.Vector3(68, 0, -4));
+    this.spawnZombie("evo", "film_backlot", new THREE.Vector3(74, 0, 4));
+    this.spawnZombie("security_guard", "film_backlot", new THREE.Vector3(78, 0, -3));
+    this.spawnZombie("holiday_shopper", "film_backlot", new THREE.Vector3(71, 0, 6));
+
+    // 9. North Exterior: Outdoor Holiday Market Zombies
+    this.spawnZombie("santa_elf", "holiday_market", new THREE.Vector3(-5, 0, -68));
+    this.spawnZombie("holiday_shopper", "holiday_market", new THREE.Vector3(6, 0, -72));
   }
 
   public spawnBossNear(zone: ZoneId, pos: THREE.Vector3): ZombieEntity | null {
@@ -778,6 +794,10 @@ export class ZombieSystem {
       const dx = playerPos.x - z.position.x;
       const dz = playerPos.z - z.position.z;
       const dist = Math.hypot(dx, dz);
+      // Mobile 60-FPS distance culling for far-zone / exterior zombies
+      const inRenderRange = dist < 32 || (z.isBoss && dist < 44);
+      z.mesh.visible = inRenderRange;
+      if (!inRenderRange) continue;
       const visibleNow = z.isBoss ? dist < 32 : (dist < 16.5 && visibleRegularCount < 6);
       if (visibleNow && !z.isBoss) visibleRegularCount++;
       z.mesh.visible = visibleNow;

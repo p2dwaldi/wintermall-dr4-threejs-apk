@@ -334,27 +334,53 @@ export const COMBO_WEAPONS: WeaponDef[] = [
  * Builds a grounded PBR 3D weapon mesh for Hank's right-hand socket.
  */
 
-let flammenschwertTemplate: THREE.Group | null = null;
+const HERO_WEAPON_URLS: Record<string, string> = {
+  flammenschwert: "./models/flammenschwert.glb",
+  candy_chainsaw: "./models/weapons/candy_chainsaw.glb",
+  tesla_axe: "./models/weapons/tesla_axe.glb",
+  frost_halberd: "./models/weapons/frost_halberd.glb",
+  plasma_katana: "./models/weapons/plasma_katana.glb",
+  sledge_grenade: "./models/weapons/sledge_grenade.glb",
+  volt_spear: "./models/weapons/volt_spear.glb",
+};
+
+const heroWeaponTemplates = new Map<string, THREE.Group>();
 const weaponLoader = new GLTFLoader();
-const flammenschwertReady = new Promise<THREE.Group | null>((resolve) => {
-  weaponLoader.load(
-    "./models/flammenschwert.glb",
-    (gltf) => {
-      gltf.scene.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const m = obj as THREE.Mesh;
-          m.castShadow = true;
-          m.receiveShadow = true;
-          ensureUV2(m.geometry);
-        }
-      });
-      flammenschwertTemplate = gltf.scene;
-      resolve(gltf.scene);
-    },
-    undefined,
-    () => resolve(null)
-  );
-});
+
+function loadHeroWeapon(id: string, url: string): Promise<THREE.Group | null> {
+  return new Promise((resolve) => {
+    weaponLoader.load(
+      url,
+      (gltf) => {
+        gltf.scene.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = obj as THREE.Mesh;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            ensureUV2(m.geometry);
+          }
+        });
+        heroWeaponTemplates.set(id, gltf.scene);
+        resolve(gltf.scene);
+      },
+      undefined,
+      () => resolve(null)
+    );
+  });
+}
+
+const heroWeaponPromises: Record<string, Promise<THREE.Group | null>> = {};
+for (const [id, url] of Object.entries(HERO_WEAPON_URLS)) {
+  heroWeaponPromises[id] = loadHeroWeapon(id, url);
+}
+
+export const heroWeaponsReady: Promise<number> = Promise.all(Object.values(heroWeaponPromises)).then(
+  (list) => list.filter(Boolean).length
+);
+
+export function getLoadedHeroWeaponCount(): number {
+  return heroWeaponTemplates.size;
+}
 
 export function updateWeaponVFX(weaponGroup: THREE.Group | null, elapsed: number, swingSpeed = 0): void {
   if (!weaponGroup) return;
@@ -387,29 +413,33 @@ export function buildWeaponMesh(weapon: WeaponDef): THREE.Group {
     g.userData.volumetricFire = fire;
   };
 
-  if (weapon.id === "flammenschwert") {
+  if (weapon.id in HERO_WEAPON_URLS) {
     const holder = new THREE.Group();
     g.add(holder);
     const mountSculpted = (tpl: THREE.Group) => {
       while (holder.children.length > 0) holder.remove(holder.children[0]);
       holder.add(tpl.clone(true));
     };
-    if (flammenschwertTemplate) {
-      mountSculpted(flammenschwertTemplate);
+    const cached = heroWeaponTemplates.get(weapon.id);
+    if (cached) {
+      mountSculpted(cached);
     } else {
-      // Immediate lightweight fallback until GLB finishes (~15ms)
       const fallback = new THREE.Mesh(
-        ensureUV2(new THREE.BoxGeometry(0.085, 1.2, 0.025)),
-        new THREE.MeshStandardMaterial({ color: 0xb4bcc8, metalness: 0.88, roughness: 0.3 })
+        ensureUV2(new THREE.BoxGeometry(0.085, Math.min(1.3, weapon.length * 0.85), 0.025)),
+        new THREE.MeshStandardMaterial({ color: weapon.color, metalness: 0.86, roughness: 0.3 })
       );
       fallback.userData.owned = true;
-      fallback.position.y = 0.7;
+      fallback.position.y = 0.65;
       holder.add(fallback);
-      void flammenschwertReady.then((tpl) => {
+      void heroWeaponPromises[weapon.id].then((tpl) => {
         if (tpl) mountSculpted(tpl);
       });
     }
-    attachFireEmitter(0.22, 1.18, true);
+    if (weapon.id === "flammenschwert") {
+      attachFireEmitter(0.22, 1.18, true);
+    } else if (weapon.element === "fire" || weapon.element === "explosive") {
+      attachFireEmitter(0.32, Math.max(0.75, weapon.length * 0.68), false);
+    }
     return g;
   }
 

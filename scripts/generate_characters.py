@@ -352,8 +352,8 @@ def add_detailed_face_features(
     eye_z = height * 0.931 + z_offset
     eye_x = 0.033 * s * scale_x
     surf_y = _sample_face_y(body_obj, eye_x, eye_z, 0.098 * s + y_offset)
-    eye_y = surf_y - 0.003 * s
-    rad = 0.0132 * s
+    eye_y = surf_y - 0.0056 * s
+    rad = 0.0118 * s
     neck_z = height * 0.84
 
     def xform_pt(x, y, z):
@@ -385,16 +385,27 @@ def add_detailed_face_features(
 
     def build_brows_lids(bm):
         for sign in (-1.0, 1.0):
-            # Upper eyelid rim
+            # Upper eyelid rim (lowered & heavier for rugged heroic / gaunt zombie gaze, zero bug-eyes)
             for k in range(-2, 3):
                 t = k / 2.0
-                lx = sign * eye_x + t * rad * 1.12
-                lz = eye_z + rad * (0.85 - 0.32 * t * t)
-                ly = eye_y + rad * (0.68 - 0.16 * t * t)
+                lx = sign * eye_x + t * rad * 1.18
+                lz = eye_z + rad * (0.48 - 0.24 * t * t)
+                ly = eye_y + rad * (0.94 - 0.18 * t * t)
                 px, py, pz = xform_pt(lx, ly, lz)
                 bmesh.ops.create_cube(
                     bm, size=1.0,
-                    matrix=Matrix.Translation((px, py, pz)) @ Matrix.Diagonal((0.0065 * s, 0.0050 * s, 0.0038 * s, 1.0))
+                    matrix=Matrix.Translation((px, py, pz)) @ Matrix.Diagonal((0.0076 * s, 0.0064 * s, 0.0056 * s, 1.0))
+                )
+            # Subtle dark orbital socket shadow ridge under brow
+            for k in range(-2, 3):
+                t = k / 2.0
+                lx = sign * eye_x + t * rad * 1.24
+                lz = eye_z + rad * (1.02 - 0.22 * t * t)
+                ly = eye_y + rad * (0.82 - 0.14 * t * t)
+                px, py, pz = xform_pt(lx, ly, lz)
+                bmesh.ops.create_cube(
+                    bm, size=1.0,
+                    matrix=Matrix.Translation((px, py, pz)) @ Matrix.Diagonal((0.0082 * s, 0.0058 * s, 0.0046 * s, 1.0))
                 )
             # Lower eyelid rim
             for k in range(-2, 3):

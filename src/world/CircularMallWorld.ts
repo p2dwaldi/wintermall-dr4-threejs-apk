@@ -2,6 +2,7 @@ import { applySPOMRelief } from "../render/spomShader";
 import * as THREE from "three";
 import { WingInfo, ZoneId, FloorId } from "../types";
 import { ensureUV2, getContactShadowTexture, getPBRTextures } from "./proceduralTextures";
+import { buildWave5WorldExpansion, CulledChunk } from "./Wave5WorldExpansion";
 
 export const ATRIUM_RADIUS = 26;
 export const BALCONY_INNER_RADIUS = 16.5;
@@ -16,7 +17,10 @@ export const WINGS: WingInfo[] = [
   { id: "food_court", name: "Festive Food Court", shortName: "Food Court", angleRad: Math.PI, centerX: -39, centerZ: 0, colorHex: "#f39c12" },
   { id: "medieval_wing", name: "Medieval Christmas Wing", shortName: "Mittelalter", angleRad: -Math.PI / 4, centerX: 27.6, centerZ: -27.6, colorHex: "#9b59b6" },
   { id: "security_shelter", name: "Security & Shelter Hub", shortName: "Schutzraum", angleRad: (3 * Math.PI) / 4, centerX: -27.6, centerZ: 27.6, colorHex: "#2ecc71" },
-  { id: "shopping_gallery", name: "Shopping & Arcade Gallery", shortName: "Galerie", angleRad: 0, centerX: 39, centerZ: 0, colorHex: "#3498db" }
+  { id: "shopping_gallery", name: "Shopping & Arcade Gallery", shortName: "Galerie", angleRad: 0, centerX: 39, centerZ: 0, colorHex: "#3498db" },
+  { id: "parking_lot", name: "Snowy Black-Friday Parking Lot", shortName: "Parkplatz", angleRad: Math.PI * 0.58, centerX: -16, centerZ: 74, colorHex: "#6bb6e8" },
+  { id: "film_backlot", name: "Winter Film-Set Backlot", shortName: "Film-Backlot", angleRad: 0, centerX: 76, centerZ: 0, colorHex: "#ff9f43" },
+  { id: "holiday_market", name: "Outdoor Holiday Market", shortName: "Wintermarkt", angleRad: -Math.PI / 2, centerX: 0, centerZ: -75, colorHex: "#e74c3c" }
 ];
 
 interface RampDef {
@@ -68,6 +72,9 @@ export class CircularMallWorld {
   private readonly _snowQuat = new THREE.Quaternion();
   private readonly _snowScale = new THREE.Vector3(1, 1, 1);
   private contactShadowInstances: { x: number; y: number; z: number; sx: number; sz: number }[] = [];
+  private exteriorChunks: CulledChunk[] = [];
+  private flickerMats: THREE.MeshStandardMaterial[] = [];
+  public readonly propsReady: Promise<number>;
 
   constructor(scene: THREE.Scene, isMobile: boolean) {
     this.isMobile = isMobile;
@@ -121,6 +128,10 @@ export class CircularMallWorld {
     this.buildVolumetricLightShafts();
     this.buildRadialWings();
     this.buildBlackFridayChaosProps();
+    const w5 = buildWave5WorldExpansion(this.group, this.contactShadowInstances);
+    this.exteriorChunks.push(...w5.chunks);
+    this.flickerMats = w5.flickerMats;
+    this.propsReady = w5.propsReady;
     this.buildStaticContactShadows();
   }
 
@@ -613,7 +624,7 @@ export class CircularMallWorld {
     const dummy = new THREE.Object3D();
 
     for (const wing of WINGS) {
-      if (wing.id === "atrium") continue;
+      if (wing.id === "atrium" || wing.id === "parking_lot" || wing.id === "film_backlot" || wing.id === "holiday_market") continue;
 
       const wg = new THREE.Group();
       wg.name = `wing_${wing.id}`;
@@ -624,6 +635,7 @@ export class CircularMallWorld {
       // Local +Z points outward along wing direction, local +X is perpendicular width
       wg.rotation.y = Math.atan2(cosA, sinA);
       this.group.add(wg);
+      this.exteriorChunks.push({ zone: wing.id, group: wg, center: new THREE.Vector3(cosA * midR, 0, sinA * midR), cullRadius: 54 });
 
       const floorMat =
         wing.id === "medieval_wing"
@@ -1360,16 +1372,32 @@ export class CircularMallWorld {
     for (const s of this.lightShafts) {
       (s.material as THREE.MeshBasicMaterial).opacity = shaftPulse;
     }
+
+    // Strict Mobile 60-FPS Distance-Culling for Exterior Chunks (< 62m or active zone)
+    const activeZone = this.getZoneAt(playerPos.x, playerPos.z);
+    for (let i = 0; i < this.exteriorChunks.length; i++) {
+      const ch = this.exteriorChunks[i];
+      const dist = playerPos.distanceTo(ch.center);
+      ch.group.visible = ch.cullRadius < 0 ? (dist > -ch.cullRadius) : (dist < ch.cullRadius || activeZone === ch.zone);
+    }
+    if (this.flickerMats.length > 0) {
+      const flick = 1.85 + Math.sin(elapsed * 19.0) * 0.35 + (Math.sin(elapsed * 47.0) > 0.82 ? -0.9 : 0);
+      this.flickerMats[0].emissiveIntensity = Math.max(0.5, flick);
+    }
   }
 
   public getZoneAt(x: number, z: number): ZoneId {
+    if (z > 52.5 && x >= -54 && x <= 22) return "parking_lot";
+    if (x > 52.5 && z >= -28 && z <= 28) return "film_backlot";
+    if (z < -52.5 && x >= -28 && x <= 28) return "holiday_market";
+
     const r = Math.hypot(x, z);
     if (r <= ATRIUM_RADIUS - 0.5) return "atrium";
 
     let best: ZoneId = "atrium";
     let bestScore = Infinity;
     for (const w of WINGS) {
-      if (w.id === "atrium") continue;
+      if (w.id === "atrium" || w.id === "parking_lot" || w.id === "film_backlot" || w.id === "holiday_market") continue;
       const cosA = Math.cos(w.angleRad);
       const sinA = Math.sin(w.angleRad);
       const along = x * cosA + z * sinA;
@@ -1450,12 +1478,32 @@ export class CircularMallWorld {
       return;
     }
 
-    // EG Atrium & 5 Radial Wings
+    // EG Atrium
     if (r <= ATRIUM_RADIUS - 0.8 - radius) return;
+
+    // Seamless Exterior Districts (accessible through wide smashed Mall Exit Doors)
+    if (pos.z > 51.0 && pos.x >= -50 && pos.x <= 20) {
+      pos.x = THREE.MathUtils.clamp(pos.x, -49 + radius, 19 - radius);
+      pos.z = THREE.MathUtils.clamp(pos.z, 51.0, 94 - radius);
+      return;
+    }
+    if (pos.x > 51.0 && pos.z >= -25 && pos.z <= 25) {
+      pos.x = THREE.MathUtils.clamp(pos.x, 51.0, 96 - radius);
+      pos.z = THREE.MathUtils.clamp(pos.z, -24 + radius, 24 - radius);
+      return;
+    }
+    if (pos.z < -51.0 && pos.x >= -25 && pos.x <= 25) {
+      pos.x = THREE.MathUtils.clamp(pos.x, -24 + radius, 24 - radius);
+      pos.z = THREE.MathUtils.clamp(pos.z, -92 + radius, -51.0);
+      return;
+    }
+
+    // Seamless Outer Mall Promenade Ring (R = 44..52)
+    if (r >= 43.8 + radius && r <= 52.0 - radius) return;
 
     // Check if inside one of the 5 radial wings
     for (const w of WINGS) {
-      if (w.id === "atrium") continue;
+      if (w.id === "atrium" || w.id === "parking_lot" || w.id === "film_backlot" || w.id === "holiday_market") continue;
       const cosA = Math.cos(w.angleRad);
       const sinA = Math.sin(w.angleRad);
       const along = pos.x * cosA + pos.z * sinA;
@@ -1479,8 +1527,11 @@ export class CircularMallWorld {
   }
 
   public getWingSpawnPoint(zone: ZoneId): THREE.Vector3 {
-    const w = WINGS.find(x => x.id === zone) ?? WINGS[0];
     if (zone === "atrium") return new THREE.Vector3(0, 0, 12.5);
+    if (zone === "parking_lot") return new THREE.Vector3(-16, 0, 66);
+    if (zone === "film_backlot") return new THREE.Vector3(70, 0, 0);
+    if (zone === "holiday_market") return new THREE.Vector3(0, 0, -68);
+    const w = WINGS.find(x => x.id === zone) ?? WINGS[0];
     const cosA = Math.cos(w.angleRad);
     const sinA = Math.sin(w.angleRad);
     return new THREE.Vector3(cosA * 34, 0, sinA * 34);

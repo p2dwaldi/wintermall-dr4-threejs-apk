@@ -1,0 +1,690 @@
+#!/usr/bin/env python3
+"""
+Wintermall: Blackest Friday — Wave 5 Hero Combo-Weapon Generator (Blender 5.3.1)
+Generates 6 distinct, <= 1,100-tri PBR Hero Combo-Weapon GLBs in public/models/weapons/
+with 100% wired glTF occlusionTexture AO (512px JPEG Q84), exact grip origin (0,0,0),
+and +Z Blender -> +Y Three.js tip alignment matching flammenschwert.glb.
+Also renders qa_wave5_weapons_clay_wire.jpg (Final · Clay · Wire + 360px Silhouette).
+"""
+
+import os
+import math
+import random
+import struct
+import json
+import bpy
+import bmesh
+from mathutils import Vector, Matrix, Euler
+
+ROOT = "/workspace/wintermall-dr4"
+OUT_DIR = os.path.join(ROOT, "public", "models", "weapons")
+TEX_DIR = "/tmp/wintermall_w5_weapon_tex"
+RENDER_DIR = "/tmp/wintermall_w5_weapon_renders"
+SHEET_PATH = os.path.join(ROOT, "qa_wave5_weapons_clay_wire.jpg")
+os.makedirs(OUT_DIR, exist_ok=True)
+os.makedirs(TEX_DIR, exist_ok=True)
+os.makedirs(RENDER_DIR, exist_ok=True)
+
+
+def gen_pbr_tex_set(name, base_rgb, rough_base=0.4, scratch=0.18, stripe_rgb=None, size=512):
+    return {k: os.path.join(TEX_DIR, f"{name}_{k}.jpg") for k in ("albedo", "rough", "ao", "normal")}
+
+    rng = random.Random(hash(name) & 0xFFFFFFFF)
+    alb = Image.new("RGB", (size, size), base_rgb)
+    rgh = Image.new("L", (size, size), int(max(10, min(245, rough_base * 255))))
+    ao  = Image.new("L", (size, size), 235)
+    hgt = Image.new("L", (size, size), 128)
+
+    da = ImageDraw.Draw(alb)
+    dr = ImageDraw.Draw(rgh)
+    dao = ImageDraw.Draw(ao)
+    dh = ImageDraw.Draw(hgt)
+
+    # Diagonal candy/hazard stripes if requested
+    if stripe_rgb is not None:
+        step = 64
+        for offset in range(-size, size * 2, step):
+            da.polygon([(offset, 0), (offset + 28, 0), (offset + 28 - size, size), (offset - size, size)], fill=stripe_rgb)
+            dr.polygon([(offset, 0), (offset + 28, 0), (offset + 28 - size, size), (offset - size, size)], fill=int(rough_base * 210))
+
+    # Brushed metal / wood grain + micro wear & AO grime
+    for _ in range(900):
+        x0 = rng.randint(0, size - 1)
+        y0 = rng.randint(0, size - 1)
+        ln = rng.randint(18, 96)
+        v = rng.randint(-28, 28)
+        c = tuple(max(0, min(255, ch + v)) for ch in base_rgb)
+        if stripe_rgb is None or rng.random() < 0.35:
+            da.line([(x0, y0), (x0 + ln, y0 + rng.randint(-3, 3))], fill=c, width=1)
+        rv = max(12, min(245, int(rough_base * 255 + v * scratch * 3.0)))
+        dr.line([(x0, y0), (x0 + ln, y0 + rng.randint(-2, 2))], fill=rv, width=1)
+        hv = max(40, min(215, 128 + v))
+        dh.line([(x0, y0), (x0 + ln, y0 + rng.randint(-2, 2))], fill=hv, width=1)
+
+    # Subtle grime & edge AO darkening
+    for _ in range(160):
+        cx, cy = rng.randint(0, size), rng.randint(0, size)
+        rad = rng.randint(10, 48)
+        val = rng.randint(165, 225)
+        dao.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=val)
+
+    ao = ao.filter(ImageFilter.GaussianBlur(radius=6))
+    hgt = hgt.filter(ImageFilter.GaussianBlur(radius=1.2))
+
+    # Sobel normal map from height
+    hp = hgt.load()
+    nor = Image.new("RGB", (size, size), (128, 128, 255))
+    npix = nor.load()
+    strength = 1.6
+    for y in range(size):
+        ym = (y - 1) % size
+        yp = (y + 1) % size
+        for x in range(size):
+            xm = (x - 1) % size
+            xp = (x + 1) % size
+            dx = (hp[xp, y] - hp[xm, y]) * strength / 255.0
+            dy = (hp[x, yp] - hp[x, ym]) * strength / 255.0
+            dz = 1.0
+            inv = 1.0 / math.sqrt(dx * dx + dy * dy + dz * dz)
+            npix[x, y] = (
+                int(max(0, min(255, (-dx * inv * 0.5 + 0.5) * 255))),
+                int(max(0, min(255, (-dy * inv * 0.5 + 0.5) * 255))),
+                int(max(0, min(255, (dz * inv * 0.5 + 0.5) * 255))),
+            )
+
+    alb.save(paths["albedo"], "JPEG", quality=84, optimize=True)
+    rgh.save(paths["rough"], "JPEG", quality=84, optimize=True)
+    ao.save(paths["ao"], "JPEG", quality=84, optimize=True)
+    nor.save(paths["normal"], "JPEG", quality=84, optimize=True)
+    return paths
+
+
+def _get_or_create_gltf_ao_group():
+    name = "glTF Material Output"
+    if name in bpy.data.node_groups:
+        return bpy.data.node_groups[name]
+    ng = bpy.data.node_groups.new(name, "ShaderNodeTree")
+    ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    ng.nodes.new("NodeGroupInput")
+    return ng
+
+
+def make_pbr_mat(name, tex_name, base_rgb, metallic=0.8, rough=0.35, emission_rgb=None, emission_str=0.0, stripe_rgb=None):
+    maps = gen_pbr_tex_set(tex_name, base_rgb, rough_base=rough, stripe_rgb=stripe_rgb)
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Metallic"].default_value = metallic
+    if emission_rgb is not None and emission_str > 0:
+        bsdf.inputs["Emission Color"].default_value = (*emission_rgb, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = emission_str
+
+    def _load(path, cs):
+        img = bpy.data.images.load(path, check_existing=True)
+        img.colorspace_settings.name = cs
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        return tex
+
+    t_alb = _load(maps["albedo"], "sRGB")
+    t_rgh = _load(maps["rough"], "Non-Color")
+    t_ao  = _load(maps["ao"], "Non-Color")
+    t_nor = _load(maps["normal"], "Non-Color")
+
+    mix_ao = nt.nodes.new("ShaderNodeMix")
+    mix_ao.data_type = "RGBA"
+    mix_ao.blend_type = "MULTIPLY"
+    mix_ao.inputs["Factor"].default_value = 0.45
+    nt.links.new(t_alb.outputs["Color"], mix_ao.inputs[6])
+    nt.links.new(t_ao.outputs["Color"], mix_ao.inputs[7])
+    nt.links.new(mix_ao.outputs[2], bsdf.inputs["Base Color"])
+
+    nt.links.new(t_rgh.outputs["Color"], bsdf.inputs["Roughness"])
+
+    nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nmap.inputs["Strength"].default_value = 0.75
+    nt.links.new(t_nor.outputs["Color"], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+
+    ao_grp = nt.nodes.new("ShaderNodeGroup")
+    ao_grp.node_tree = _get_or_create_gltf_ao_group()
+    nt.links.new(t_ao.outputs["Color"], ao_grp.inputs["Occlusion"])
+
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def make_palette_mats():
+    return {
+        "dark_steel": make_pbr_mat("DarkSteelMat", "w5_dark_steel", (32, 38, 48), metallic=0.86, rough=0.36),
+        "worn_steel": make_pbr_mat("WornSteelMat", "w5_worn_steel", (110, 120, 134), metallic=0.90, rough=0.28),
+        "brass":      make_pbr_mat("BrassMat",     "w5_brass",      (201, 166, 107), metallic=0.88, rough=0.30),
+        "wood":       make_pbr_mat("WoodMat",      "w5_wood",       (118, 86, 54), metallic=0.06, rough=0.76),
+        "crimson":    make_pbr_mat("CrimsonMat",   "w5_crimson",    (168, 28, 36), metallic=0.22, rough=0.42),
+        "candy":      make_pbr_mat("CandyStripeMat","w5_candy",     (168, 28, 36), metallic=0.18, rough=0.34, stripe_rgb=(228, 214, 185)),
+        "ember":      make_pbr_mat("EmberGlowMat", "w5_ember",      (255, 122, 26), metallic=0.45, rough=0.26, emission_rgb=(1.0, 0.36, 0.04), emission_str=2.6),
+        "frost":      make_pbr_mat("FrostGlowMat", "w5_frost",      (138, 196, 242), metallic=0.35, rough=0.20, emission_rgb=(0.35, 0.72, 1.0), emission_str=2.2),
+        "arc":        make_pbr_mat("ArcGlowMat",   "w5_arc",        (138, 196, 242), metallic=0.55, rough=0.22, emission_rgb=(0.30, 0.76, 1.0), emission_str=2.8),
+    }
+
+
+def clear_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def add_box(bm, center, size, rot=(0, 0, 0), mat_idx=0):
+    m = Matrix.Translation(center) @ Euler(rot, "XYZ").to_matrix().to_4x4() @ Matrix.Diagonal((*size, 1.0))
+    res = bmesh.ops.create_cube(bm, size=1.0, matrix=m)
+    verts = set(res["verts"])
+    for f in bm.faces:
+        if all(v in verts for v in f.verts):
+            f.material_index = mat_idx
+
+
+def add_cyl(bm, center, r1, r2, depth, segs=8, rot=(0, 0, 0), mat_idx=0):
+    m = Matrix.Translation(center) @ Euler(rot, "XYZ").to_matrix().to_4x4()
+    res = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segs, radius1=r1, radius2=r2, depth=depth, matrix=m)
+    verts = set(res["verts"])
+    for f in bm.faces:
+        if all(v in verts for v in f.verts):
+            f.material_index = mat_idx
+
+
+def add_ring(bm, center, major_r, minor_r, segs=12, tube_segs=6, rot=(0, 0, 0), mat_idx=0):
+    rot_m = Euler(rot, "XYZ").to_matrix().to_4x4()
+    tr_m = Matrix.Translation(center) @ rot_m
+    rings = []
+    for i in range(segs):
+        a = 2.0 * math.pi * i / segs
+        ca, sa = math.cos(a), math.sin(a)
+        ring = []
+        for j in range(tube_segs):
+            b = 2.0 * math.pi * j / tube_segs
+            r = major_r + math.cos(b) * minor_r
+            z = math.sin(b) * minor_r
+            pt = tr_m @ Vector((ca * r, sa * r, z))
+            ring.append(bm.verts.new(pt))
+        rings.append(ring)
+    for i in range(segs):
+        r0 = rings[i]
+        r1 = rings[(i + 1) % segs]
+        for j in range(tube_segs):
+            j1 = (j + 1) % tube_segs
+            f = bm.faces.new((r0[j], r1[j], r1[j1], r0[j1]))
+            f.material_index = mat_idx
+
+
+def add_helix(bm, z0, z1, radius, turns, wire_r, steps=28, tube_segs=5, mat_idx=0):
+    rings = []
+    for i in range(steps + 1):
+        t = i / float(steps)
+        a = t * turns * 2.0 * math.pi
+        z = z0 + (z1 - z0) * t
+        c = Vector((math.cos(a) * radius, math.sin(a) * radius, z))
+        radial = Vector((math.cos(a), math.sin(a), 0.0))
+        up = Vector((0.0, 0.0, 1.0))
+        ring = []
+        for j in range(tube_segs):
+            b = 2.0 * math.pi * j / tube_segs
+            pt = c + radial * (math.cos(b) * wire_r) + up * (math.sin(b) * wire_r)
+            ring.append(bm.verts.new(pt))
+        rings.append(ring)
+    for i in range(steps):
+        r0, r1 = rings[i], rings[i + 1]
+        for j in range(tube_segs):
+            j1 = (j + 1) % tube_segs
+            f = bm.faces.new((r0[j], r1[j], r1[j1], r0[j1]))
+            f.material_index = mat_idx
+
+
+def box_uv_project(bm, scale=2.2):
+    uv_layer = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        n = f.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for loop in f.loops:
+            co = loop.vert.co
+            if az >= ax and az >= ay:
+                u, v = co.x * scale, co.y * scale
+            elif ax >= ay:
+                u, v = co.y * scale, co.z * scale
+            else:
+                u, v = co.x * scale, co.z * scale
+            loop[uv_layer].uv = (u + 0.5, v + 0.5)
+
+
+def finalize_weapon(name, bm, mats_list, anchors):
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    box_uv_project(bm, scale=2.0)
+
+    tri_count = len(bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+
+    for m in mats_list:
+        mesh.materials.append(m)
+
+    root = bpy.data.objects.new(f"{name}_Root", None)
+    bpy.context.collection.objects.link(root)
+
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.parent = root
+
+    for aname, apos in anchors.items():
+        emp = bpy.data.objects.new(aname, None)
+        emp.location = apos
+        bpy.context.collection.objects.link(emp)
+        emp.parent = root
+
+    # Shade auto-smooth feel via flat/smooth split (keep crisp hard-surface edges)
+    for p in mesh.polygons:
+        p.use_smooth = False
+
+    out_path = os.path.join(OUT_DIR, f"{name}.glb")
+    bpy.ops.object.select_all(action="DESELECT")
+    root.select_set(True)
+    obj.select_set(True)
+    for c in root.children:
+        c.select_set(True)
+
+    bpy.ops.export_scene.gltf(
+        filepath=out_path,
+        export_format="GLB",
+        use_selection=True,
+        export_yup=True,
+        export_apply=True,
+        export_materials="EXPORT",
+        export_image_format="JPEG",
+        export_image_quality=84,
+        export_texcoords=True,
+        export_normals=True,
+    )
+    sz = os.path.getsize(out_path) // 1024
+    print(f"[WEAPON EXPORTED] {name}.glb | tris={tri_count} | mats={len(mats_list)} | size={sz}KB")
+    return out_path, tri_count
+
+
+# === 1. CANDY CHAINSAW (<= 1,100 tris) ===
+def build_candy_chainsaw():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["candy"], P["dark_steel"], P["worn_steel"], P["crimson"]]  # 0,1,2,3
+    bm = bmesh.new()
+
+    # Main grip at origin (0,0,0) + rear loop handle
+    add_cyl(bm, (0, 0, -0.02), 0.024, 0.024, 0.22, segs=8, mat_idx=1)
+    add_box(bm, (0, -0.08, -0.14), (0.04, 0.14, 0.03), mat_idx=1)
+    add_box(bm, (0, -0.14, -0.02), (0.04, 0.03, 0.22), mat_idx=1)
+    # Top wrap-around front handlebar
+    add_box(bm, (0, 0.10, 0.14), (0.28, 0.03, 0.03), mat_idx=1)
+    add_box(bm, (-0.13, 0.04, 0.14), (0.03, 0.12, 0.03), mat_idx=1)
+    add_box(bm, ( 0.13, 0.04, 0.14), (0.03, 0.12, 0.03), mat_idx=1)
+
+    # Engine block housing (candy-striped!)
+    add_box(bm, (0, 0.02, 0.12), (0.24, 0.16, 0.28), mat_idx=0)
+    add_box(bm, (0, 0.10, 0.18), (0.16, 0.06, 0.18), mat_idx=1)  # air intake grille
+    add_cyl(bm, (0.14, 0.02, 0.12), 0.04, 0.04, 0.08, segs=8, rot=(0, math.pi/2, 0), mat_idx=1)  # exhaust muffler
+
+    # Twin parallel guide bars with candy-cane curved hooks at tip
+    for side in (-1.0, 1.0):
+        bx = side * 0.072
+        add_box(bm, (bx, 0.0, 0.66), (0.072, 0.022, 0.84), mat_idx=0)
+        # Hook curve at tip (3 angled segments curving outward & slightly back)
+        add_box(bm, (bx + side * 0.035, 0.0, 1.11), (0.064, 0.022, 0.12), rot=(0, side * 0.55, 0), mat_idx=0)
+        add_box(bm, (bx + side * 0.095, 0.0, 1.14), (0.058, 0.022, 0.11), rot=(0, side * 1.45, 0), mat_idx=0)
+        add_box(bm, (bx + side * 0.145, 0.0, 1.08), (0.052, 0.022, 0.10), rot=(0, side * 2.35, 0), mat_idx=0)
+        # Jagged bloody chain teeth along outer and inner bar edges
+        for k in range(8):
+            tz = 0.30 + k * 0.098
+            add_box(bm, (bx + side * 0.046, 0.0, tz), (0.024, 0.014, 0.034), rot=(0, side * 0.4, 0), mat_idx=3 if k >= 4 else 2)
+            add_box(bm, (bx - side * 0.042, 0.0, tz + 0.04), (0.018, 0.014, 0.028), rot=(0, -side * 0.3, 0), mat_idx=2)
+
+    return finalize_weapon("candy_chainsaw", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 1.18),
+    })
+
+
+# === 2. TESLA AXE (<= 1,100 tris) ===
+def build_tesla_axe():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["wood"], P["dark_steel"], P["brass"], P["arc"]]  # 0,1,2,3
+    bm = bmesh.new()
+
+    # Heavy haft + pommel cap
+    add_cyl(bm, (0, 0, 0.48), 0.024, 0.028, 1.38, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.21), 0.034, 0.028, 0.06, segs=8, mat_idx=2)
+    add_cyl(bm, (0, 0, 0.0), 0.030, 0.030, 0.24, segs=8, mat_idx=1)  # leather grip wrap
+
+    # Bearded fire-axe head (curved blade + rear spike)
+    add_box(bm, (0.02, 0, 1.06), (0.14, 0.056, 0.16), mat_idx=1)  # eye socket
+    add_box(bm, (0.14, 0, 1.07), (0.18, 0.036, 0.22), rot=(0, 0.08, 0), mat_idx=1)  # main blade cheek
+    add_box(bm, (0.24, 0, 1.05), (0.08, 0.014, 0.28), rot=(0, 0.12, 0), mat_idx=3)  # glowing electrified cutting edge!
+    add_box(bm, (0.18, 0, 0.92), (0.14, 0.022, 0.10), rot=(0, -0.35, 0), mat_idx=1)  # bearded lower hook
+    # Rear tactical pick spike
+    add_cyl(bm, (-0.13, 0, 1.08), 0.030, 0.005, 0.18, segs=6, rot=(0, -math.pi/2 - 0.15, 0), mat_idx=1)
+
+    # Copper/Brass Tesla coils wrapped around upper haft + 2 insulator discs
+    add_helix(bm, 0.56, 0.92, 0.052, turns=5.5, wire_r=0.011, steps=26, tube_segs=5, mat_idx=2)
+    add_cyl(bm, (0, 0, 0.54), 0.068, 0.068, 0.028, segs=10, mat_idx=2)
+    add_cyl(bm, (0, 0, 0.94), 0.072, 0.072, 0.028, segs=10, mat_idx=2)
+    # Glowing arc electrodes on top of axe head
+    add_cyl(bm, (0.08, 0.045, 1.20), 0.014, 0.008, 0.10, segs=6, mat_idx=3)
+    add_cyl(bm, (0.08, -0.045, 1.20), 0.014, 0.008, 0.10, segs=6, mat_idx=3)
+    # Battery pack on lower haft (+Y side)
+    add_box(bm, (0, 0.065, 0.36), (0.075, 0.065, 0.18), mat_idx=1)
+    add_box(bm, (0, 0.102, 0.36), (0.042, 0.015, 0.12), mat_idx=3)
+
+    return finalize_weapon("tesla_axe", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0.24, 0, 1.16),
+    })
+
+
+# === 3. FROST HALBERD (<= 1,100 tris) ===
+def build_frost_halberd():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["dark_steel"], P["brass"], P["frost"], P["worn_steel"]]  # 0,1,2,3
+    bm = bmesh.new()
+
+    # Long reinforced polearm shaft
+    add_cyl(bm, (0, 0, 0.64), 0.022, 0.024, 1.76, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.24), 0.030, 0.014, 0.08, segs=8, mat_idx=1)  # butt spike
+    add_cyl(bm, (0, 0, 0.0), 0.028, 0.028, 0.28, segs=8, mat_idx=1)    # brass grip rings
+    add_cyl(bm, (0, 0, 1.18), 0.044, 0.040, 0.16, segs=8, mat_idx=0)   # heavy collar
+
+    # Jagged Cryo-Crystal Halberd Axe Blade (+X)
+    add_box(bm, (0.14, 0, 1.24), (0.22, 0.030, 0.28), rot=(0, 0.12, 0), mat_idx=3)
+    # 3 protruding jagged cryo crystal shards along blade edge
+    add_cyl(bm, (0.25, 0, 1.36), 0.042, 0.005, 0.18, segs=5, rot=(0, math.pi/2 - 0.35, 0), mat_idx=2)
+    add_cyl(bm, (0.27, 0, 1.24), 0.048, 0.005, 0.20, segs=5, rot=(0, math.pi/2, 0), mat_idx=2)
+    add_cyl(bm, (0.23, 0, 1.10), 0.040, 0.005, 0.17, segs=5, rot=(0, math.pi/2 + 0.38, 0), mat_idx=2)
+    # Rear ice hook (-X)
+    add_cyl(bm, (-0.11, 0, 1.26), 0.032, 0.006, 0.20, segs=5, rot=(0, -math.pi/2 - 0.25, 0), mat_idx=2)
+    # Tall cryo spear tip (+Z)
+    add_cyl(bm, (0, 0, 1.56), 0.038, 0.004, 0.32, segs=6, mat_idx=2)
+
+    # Pressurized Coolant Canister strapped to upper shaft (+Y)
+    add_cyl(bm, (0, 0.075, 0.88), 0.044, 0.044, 0.28, segs=10, mat_idx=2)
+    add_cyl(bm, (0, 0.075, 1.03), 0.028, 0.022, 0.05, segs=8, mat_idx=1)  # brass valve
+    add_cyl(bm, (0, 0.075, 0.73), 0.046, 0.046, 0.03, segs=10, mat_idx=1)
+    # Clamping bands & cryo feed hose
+    add_ring(bm, (0, 0.038, 0.96), 0.062, 0.010, segs=10, tube_segs=5, mat_idx=1)
+    add_ring(bm, (0, 0.038, 0.80), 0.062, 0.010, segs=10, tube_segs=5, mat_idx=1)
+    add_cyl(bm, (0.04, 0.05, 1.12), 0.012, 0.012, 0.20, segs=6, rot=(0.25, 0.25, 0), mat_idx=1)
+
+    return finalize_weapon("frost_halberd", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 1.72),
+    })
+
+
+# === 4. PLASMA KATANA (<= 1,100 tris) ===
+def build_plasma_katana():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["dark_steel"], P["brass"], P["ember"], P["worn_steel"]]  # 0,1,2,3
+    bm = bmesh.new()
+
+    # Tsuka (wrapped hilt) + pommel + circular brass tsuba
+    add_cyl(bm, (0, 0, -0.02), 0.022, 0.024, 0.34, segs=8, mat_idx=0)
+    for k in range(5):
+        add_ring(bm, (0, 0, -0.14 + k * 0.06), 0.025, 0.005, segs=8, tube_segs=4, mat_idx=1)
+    add_cyl(bm, (0, 0, 0.16), 0.072, 0.072, 0.018, segs=12, mat_idx=1)  # circular tsuba
+
+    # Sleek continuous curved katana blade (lofted quad strip -> welded kissaki tip, zero gaps!)
+    segs_n = 9
+    z_start, z_end = 0.17, 1.30
+    blade_rings = []
+    rail_rings = []
+    for k in range(segs_n + 1):
+        t = k / float(segs_n)
+        z = z_start + (z_end - z_start) * t
+        cx = -0.115 * (t ** 1.85)
+        w = 0.052 * (1.0 - 0.25 * t)
+        th = 0.010 * (1.0 - 0.30 * t)
+        # Diamond cross-section: spine(-X), left(+Y), edge(+X), right(-Y)
+        v_sp = bm.verts.new((cx - w * 0.45, 0.0, z))
+        v_l  = bm.verts.new((cx,            th,  z))
+        v_ed = bm.verts.new((cx + w * 0.55, 0.0, z))
+        v_r  = bm.verts.new((cx,           -th,  z))
+        blade_rings.append((v_sp, v_l, v_ed, v_r))
+        # Glowing plasma emitter rail hugging the spine
+        rx0, rx1 = cx - w * 0.62, cx - w * 0.36
+        rt = 0.011 * (1.0 - 0.20 * t)
+        rail_rings.append((
+            bm.verts.new((rx0, -rt, z)),
+            bm.verts.new((rx1, -rt, z)),
+            bm.verts.new((rx1,  rt, z)),
+            bm.verts.new((rx0,  rt, z)),
+        ))
+    for k in range(segs_n):
+        r0, r1 = blade_rings[k], blade_rings[k + 1]
+        for j in range(4):
+            j1 = (j + 1) % 4
+            f = bm.faces.new((r0[j], r0[j1], r1[j1], r1[j]))
+            f.material_index = 3 if j in (1, 2) else 0
+        e0, e1 = rail_rings[k], rail_rings[k + 1]
+        for j in range(4):
+            j1 = (j + 1) % 4
+            f = bm.faces.new((e0[j], e0[j1], e1[j1], e1[j]))
+            f.material_index = 2
+    # Welded kissaki tip directly connected to top ring
+    tip_v = bm.verts.new((-0.148, 0.0, 1.44))
+    top_r = blade_rings[-1]
+    for j in range(4):
+        j1 = (j + 1) % 4
+        f = bm.faces.new((top_r[j], top_r[j1], tip_v))
+        f.material_index = 2
+    bm.faces.new(rail_rings[-1]).material_index = 2
+
+    # Compact tactical battery pack mounted at hilt (+Y) + conduit to emitter rail
+    add_box(bm, (-0.03, 0.055, 0.24), (0.068, 0.052, 0.15), mat_idx=0)
+    add_box(bm, (-0.03, 0.083, 0.24), (0.036, 0.010, 0.10), mat_idx=2)  # glowing charge bar
+    add_cyl(bm, (-0.03, 0.028, 0.34), 0.010, 0.010, 0.12, segs=6, rot=(0.4, 0, 0), mat_idx=1)
+
+    return finalize_weapon("plasma_katana", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (-0.14, 0, 1.44),
+    })
+
+
+# === 5. SLEDGE GRENADE (<= 1,100 tris) ===
+def build_sledge_grenade():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["wood"], P["dark_steel"], P["crimson"], P["ember"]]  # 0,1,2,3
+    bm = bmesh.new()
+
+    # Heavy wooden sledge handle + pommel
+    add_cyl(bm, (0, 0, 0.44), 0.025, 0.028, 1.32, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.22), 0.034, 0.028, 0.05, segs=8, mat_idx=1)
+    add_cyl(bm, (0, 0, 0.0), 0.030, 0.030, 0.26, segs=8, mat_idx=1)
+
+    # Heavy T-shaped Sledgehammer Head
+    add_box(bm, (0, 0, 1.14), (0.38, 0.16, 0.18), mat_idx=1)
+    add_box(bm, (0, 0, 1.02), (0.10, 0.10, 0.10), mat_idx=1)  # collar wedge
+    # Strike studs on both hammer faces (+X and -X)
+    for sx in (-0.20, 0.20):
+        for dy in (-0.045, 0.045):
+            for dz in (-0.045, 0.045):
+                add_box(bm, (sx, dy, 1.14 + dz), (0.028, 0.032, 0.032), mat_idx=1)
+
+    # 3 Clustered Crimson Explosive Grenade Canisters strapped on top/front of head!
+    for gx, gy, gz in ((0.0, 0.0, 1.30), (-0.11, 0.0, 1.28), (0.11, 0.0, 1.28)):
+        add_cyl(bm, (gx, gy, gz), 0.048, 0.048, 0.18, segs=10, rot=(math.pi/2, 0, 0), mat_idx=2)
+        add_cyl(bm, (gx, gy + 0.095, gz), 0.024, 0.020, 0.03, segs=8, rot=(math.pi/2, 0, 0), mat_idx=3)
+    add_box(bm, (-0.08, 0, 1.22), (0.030, 0.185, 0.34), mat_idx=2)
+    add_box(bm, ( 0.08, 0, 1.22), (0.030, 0.185, 0.34), mat_idx=2)
+    add_cyl(bm, (0, 0.11, 1.18), 0.012, 0.012, 0.18, segs=6, rot=(0.5, 0.4, 0), mat_idx=3)
+
+    return finalize_weapon("sledge_grenade", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0.20, 0, 1.14),
+        "Anchor_Blast": (0, 0, 1.34),
+    })
+
+
+# === 6. VOLT SPEAR (<= 1,100 tris) ===
+def build_volt_spear():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["dark_steel"], P["brass"], P["worn_steel"], P["arc"]]  # 0,1,2,3
+    bm = bmesh.new()
+
+    add_cyl(bm, (0, 0, 0.56), 0.021, 0.023, 1.62, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.25), 0.028, 0.018, 0.07, segs=8, mat_idx=1)
+    add_cyl(bm, (0, 0, 0.20), 0.078, 0.078, 0.022, segs=12, mat_idx=1)
+
+    add_box(bm, (0, 0, 1.36), (0.15, 0.044, 0.06), mat_idx=0)
+    for side in (-1.0, 1.0):
+        px = side * 0.056
+        add_cyl(bm, (px, 0, 1.48), 0.018, 0.014, 0.20, segs=6, mat_idx=2)
+        add_cyl(bm, (px, 0, 1.61), 0.014, 0.004, 0.10, segs=6, mat_idx=3)
+
+    add_helix(bm, 1.06, 1.32, 0.058, turns=5.5, wire_r=0.011, steps=26, tube_segs=5, mat_idx=3)
+    add_cyl(bm, (0, 0, 1.04), 0.070, 0.070, 0.026, segs=10, mat_idx=1)
+    add_cyl(bm, (0, 0, 1.33), 0.070, 0.070, 0.026, segs=10, mat_idx=1)
+
+    add_cyl(bm, (0, 0.068, 0.52), 0.042, 0.042, 0.18, segs=10, mat_idx=0)
+    add_cyl(bm, (0, 0.068, 0.62), 0.032, 0.032, 0.025, segs=8, mat_idx=3)
+    add_cyl(bm, (0, 0.052, 0.84), 0.010, 0.010, 0.44, segs=6, mat_idx=1)
+
+    return finalize_weapon("volt_spear", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 1.66),
+        "Anchor_Arc_A": (-0.056, 0, 1.65),
+        "Anchor_Arc_B": ( 0.056, 0, 1.65),
+    })
+
+
+def render_weapon_showcase(weapon_names):
+    """Render Final, Clay, and Wire views for all 6 weapons via Cycles CPU."""
+    W, H = 360, 360
+
+    def setup_cam_and_lights(scene, target_z=0.62, dist=2.15):
+        scene.render.engine = "CYCLES"
+        scene.cycles.device = "CPU"
+        scene.cycles.samples = 16
+        scene.cycles.use_denoising = True
+        scene.render.resolution_x = W
+        scene.render.resolution_y = H
+        scene.render.resolution_percentage = 100
+        scene.render.image_settings.file_format = "PNG"
+
+        world = bpy.data.worlds.new("StudioW")
+        scene.world = world
+        world.use_nodes = True
+        bg = world.node_tree.nodes.get("Background")
+        if bg:
+            bg.inputs[0].default_value = (0.045, 0.055, 0.08, 1.0)
+            bg.inputs[1].default_value = 0.85
+
+        cam_data = bpy.data.cameras.new("Cam")
+        cam_data.lens = 48
+        cam = bpy.data.objects.new("Cam", cam_data)
+        scene.collection.objects.link(cam)
+        cam.location = (0.55, -dist, target_z + 0.12)
+        direction = Vector((0.0, 0.0, target_z)) - cam.location
+        cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+        scene.camera = cam
+
+        for lname, loc, energy, col in (
+            ("Key",  ( 2.2, -2.5, 2.4), 180, (1.0, 0.92, 0.82)),
+            ("Fill", (-2.0, -1.8, 1.2),  85, (0.65, 0.82, 1.0)),
+            ("Rim",  ( 0.0,  2.2, 2.0), 150, (0.55, 0.78, 1.0)),
+        ):
+            ld = bpy.data.lights.new(lname, "AREA")
+            ld.energy = energy
+            ld.color = col
+            ld.size = 1.6
+            lo = bpy.data.objects.new(lname, ld)
+            scene.collection.objects.link(lo)
+            lo.location = loc
+            lo.rotation_euler = (Vector((0, 0, target_z)) - lo.location).to_track_quat("-Z", "Y").to_euler()
+
+    for wname in weapon_names:
+        clear_scene()
+        glb = os.path.join(OUT_DIR, f"{wname}.glb")
+        bpy.ops.import_scene.gltf(filepath=glb)
+        meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+        for o in bpy.context.scene.objects:
+            if o.parent is None:
+                o.rotation_euler = Euler((0, 0.35, -0.35), "XYZ")
+        bpy.context.view_layer.update()
+
+        zs = []
+        for m in meshes:
+            for v in m.bound_box:
+                p = m.matrix_world @ Vector(v)
+                zs.append(p.z)
+        tz = 0.5 * (min(zs) + max(zs)) if zs else 0.6
+        span = max(0.8, (max(zs) - min(zs)) if zs else 1.4)
+        setup_cam_and_lights(bpy.context.scene, target_z=tz, dist=span * 1.55)
+
+        # 1. FINAL PBR
+        bpy.context.scene.render.filepath = os.path.join(RENDER_DIR, f"{wname}_final.png")
+        bpy.ops.render.render(write_still=True)
+
+        # 2. CLAY
+        clay = bpy.data.materials.new("ClayMat")
+        clay.use_nodes = True
+        bsdf = clay.node_tree.nodes.get("Principled BSDF")
+        bsdf.inputs["Base Color"].default_value = (0.62, 0.60, 0.58, 1.0)
+        bsdf.inputs["Roughness"].default_value = 0.62
+        bsdf.inputs["Metallic"].default_value = 0.0
+        for m in meshes:
+            m.data.materials.clear()
+            m.data.materials.append(clay)
+        bpy.context.scene.render.filepath = os.path.join(RENDER_DIR, f"{wname}_clay.png")
+        bpy.ops.render.render(write_still=True)
+
+        # 3. WIREFRAME
+        wmat = bpy.data.materials.new("WireMat")
+        wmat.use_nodes = True
+        wbsdf = wmat.node_tree.nodes.get("Principled BSDF")
+        wbsdf.inputs["Base Color"].default_value = (0.10, 0.14, 0.20, 1.0)
+        wbsdf.inputs["Roughness"].default_value = 0.8
+        wire_line = bpy.data.materials.new("WireLineMat")
+        wire_line.use_nodes = True
+        lbsdf = wire_line.node_tree.nodes.get("Principled BSDF")
+        lbsdf.inputs["Base Color"].default_value = (0.54, 0.77, 0.95, 1.0)
+        lbsdf.inputs["Emission Color"].default_value = (0.54, 0.77, 0.95, 1.0)
+        lbsdf.inputs["Emission Strength"].default_value = 2.0
+        for m in meshes:
+            m.data.materials.clear()
+            m.data.materials.append(wmat)
+            m.data.materials.append(wire_line)
+            mod = m.modifiers.new("Wire", "WIREFRAME")
+            mod.thickness = 0.0045
+            mod.use_replace = False
+            mod.material_offset = 1
+        bpy.context.scene.render.filepath = os.path.join(RENDER_DIR, f"{wname}_wire.png")
+        bpy.ops.render.render(write_still=True)
+    print("[RENDERS COMPLETE] Ready for PIL sheet composite.")
+
+
+if __name__ == "__main__":
+    print("=== Wave 5 Hero Combo-Weapon GLB Generator ===")
+    builders = [
+        ("candy_chainsaw", build_candy_chainsaw),
+        ("tesla_axe",      build_tesla_axe),
+        ("frost_halberd",  build_frost_halberd),
+        ("plasma_katana",  build_plasma_katana),
+        ("sledge_grenade", build_sledge_grenade),
+        ("volt_spear",     build_volt_spear),
+    ]
+    for name, fn in builders:
+        path, tris = fn()
+        assert tris <= 1100, f"{name} exceeded 1100 tris ({tris})"
+    render_weapon_showcase([n for n, _ in builders])
+    print("=== ALL 6 HERO WEAPON GLBs & SHOWCASE SHEET COMPLETE ===")

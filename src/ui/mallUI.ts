@@ -109,6 +109,7 @@ export class MallUI {
   private prevComboCount = -1;
   private prevComboTier = "";
   private prevGamepadState = true;
+  private hasUserInput = false;
   private lastMinimapMs = 0;
 
   // 12-node preallocated DOM popup pool (Zero-GC!)
@@ -230,7 +231,7 @@ export class MallUI {
         box-shadow: 0 10px 26px rgba(0,0,0,0.65);
       }
       .wm-gp-badge {
-        position: absolute; bottom: 52px; left: 14px;
+        position: absolute; top: 56px; left: 12px;
         background: rgba(168, 28, 36, 0.82); border: 1px solid #ffd27d;
         border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 700;
         color: #fff4da; display: none; z-index: 35;
@@ -259,6 +260,14 @@ export class MallUI {
     this.gamepadBadgeEl = document.createElement("div");
     this.gamepadBadgeEl.className = "wm-gp-badge";
     this.gamepadBadgeEl.textContent = "Kein Controller verbunden — Tastatur/Controller bereit";
+    const markInput = () => {
+      if (!this.hasUserInput) {
+        this.hasUserInput = true;
+        this.gamepadBadgeEl.style.display = "none";
+      }
+    };
+    window.addEventListener("keydown", markInput, { passive: true });
+    window.addEventListener("gamepadconnected", markInput, { passive: true });
 
     for (let i = 0; i < 12; i++) {
       const p = document.createElement("div");
@@ -343,7 +352,7 @@ export class MallUI {
         </div>
 
         <div class="wm-card" style="font-size:12px;color:#d6deee;">
-          X/Y Angriff · B Ausweichen · RT Wurf · D-Pad ↑ Karte · ↓ Raids · Start Pause
+          [Leicht]/[Schwer] Angriff · [Rolle] Ausweichen · [Bumper L/R] Rad/Waffe · [Trigger R] Wurf · [Menü] Pause
         </div>
       </div>
     `;
@@ -755,10 +764,11 @@ export class MallUI {
         this.hudComboWrap.style.display = "none";
       }
 
-      // Subtle gamepad disconnect badge
-      if (params.gamepadConnected !== this.prevGamepadState) {
+      // Subtle gamepad disconnect badge (auto-hides once any keyboard or gamepad input is active)
+      if (params.gamepadConnected) this.hasUserInput = true;
+      if (params.gamepadConnected !== this.prevGamepadState || this.hasUserInput) {
         this.prevGamepadState = params.gamepadConnected;
-        this.gamepadBadgeEl.style.display = params.gamepadConnected ? "none" : "block";
+        this.gamepadBadgeEl.style.display = (params.gamepadConnected || this.hasUserInput) ? "none" : "block";
       }
 
       // 12 Hz HiDPI Minimap update
@@ -907,34 +917,63 @@ export class MallUI {
     const w = cssSize;
     const cx = w * 0.5;
     const cy = w * 0.5;
-    const scale = (w * 0.45) / 56;
+    const scale = (w * 0.46) / (isFullMap ? 98 : 66);
 
     ctx.fillStyle = "#0b0f1a";
     ctx.fillRect(0, 0, w, w);
 
+    // Exterior Themed Districts (Parking Lot, Film Backlot, Holiday Market)
+    const extDistricts: { x: number; z: number; rw: number; rh: number; col: string; lbl: string }[] = [
+      { x: -16, z: 74, rw: 66, rh: 38, col: "rgba(107,182,232,0.22)", lbl: "PARKPLATZ" },
+      { x: 76, z: 0, rw: 38, rh: 46, col: "rgba(255,159,67,0.22)", lbl: "FILM-BACKLOT" },
+      { x: 0, z: -75, rw: 46, rh: 34, col: "rgba(231,76,60,0.22)", lbl: "WINTERMARKT" },
+    ];
+    for (const d of extDistricts) {
+      const dx = cx + (d.x - d.rw * 0.5) * scale;
+      const dy = cy + (d.z - d.rh * 0.5) * scale;
+      ctx.fillStyle = d.col;
+      ctx.strokeStyle = "rgba(255,210,125,0.45)";
+      ctx.lineWidth = isFullMap ? 1.2 : 0.7;
+      ctx.fillRect(dx, dy, d.rw * scale, d.rh * scale);
+      ctx.strokeRect(dx, dy, d.rw * scale, d.rh * scale);
+      if (isFullMap) {
+        ctx.fillStyle = "#cfe5ff";
+        ctx.font = "bold 9px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(d.lbl, cx + d.x * scale, cy + d.z * scale + 3);
+      }
+    }
+
+    // Outer Mall Promenade Ring (R = 48)
+    ctx.strokeStyle = "rgba(201,166,107,0.34)";
+    ctx.lineWidth = isFullMap ? 9 : 3.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 48 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
     // Atrium ring
-    ctx.strokeStyle = "rgba(255,210,125,0.45)";
+    ctx.strokeStyle = "rgba(255,210,125,0.52)";
     ctx.lineWidth = isFullMap ? 2 : 1.2;
     ctx.beginPath();
     ctx.arc(cx, cy, ATRIUM_RADIUS * scale, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Radial wings
+    // Radial wings (interior only)
     for (const wing of WINGS) {
-      if (wing.id === "atrium") continue;
+      if (wing.id === "atrium" || wing.id === "parking_lot" || wing.id === "film_backlot" || wing.id === "holiday_market") continue;
       const x1 = cx + Math.cos(wing.angleRad) * 24 * scale;
       const y1 = cy + Math.sin(wing.angleRad) * 24 * scale;
-      const x2 = cx + Math.cos(wing.angleRad) * 53 * scale;
-      const y2 = cy + Math.sin(wing.angleRad) * 53 * scale;
-      ctx.strokeStyle = "rgba(180,200,235,0.28)";
-      ctx.lineWidth = isFullMap ? 12 : 4;
+      const x2 = cx + Math.cos(wing.angleRad) * 52 * scale;
+      const y2 = cy + Math.sin(wing.angleRad) * 52 * scale;
+      ctx.strokeStyle = "rgba(180,200,235,0.32)";
+      ctx.lineWidth = isFullMap ? 10 : 3.5;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
       if (isFullMap) {
         ctx.fillStyle = "#ffd27d";
-        ctx.font = "bold 10px sans-serif";
+        ctx.font = "bold 9px sans-serif";
         ctx.textAlign = "center";
         ctx.fillText(wing.shortName, x2, y2);
       }

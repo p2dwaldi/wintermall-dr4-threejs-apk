@@ -10,7 +10,7 @@ import type {
 import { createMallProceduralHDRI } from "./render/ProceduralHDRI";
 import { AAAPostPipeline } from "./render/AAAPostPipeline";
 import { CircularMallWorld, OG1_HEIGHT } from "./world/CircularMallWorld";
-import { COMBO_WEAPONS } from "./weapons/comboWeapons";
+import { COMBO_WEAPONS, heroWeaponsReady, getLoadedHeroWeaponCount } from "./weapons/comboWeapons";
 import { DR4GoreSystem } from "./vfx/dr4GoreSystem";
 import { HankPlayer } from "./entities/hankPlayer";
 import { ZombieSystem } from "./entities/zombieSystem";
@@ -228,7 +228,8 @@ const ui = new MallUI(uiRoot, {
     ui.tryOpenGM();
   },
   onGMTeleport: (zone, floor) => {
-    const pos = new THREE.Vector3(zone === "atrium" ? 0 : (zone === "food_court" ? -34 : zone === "shopping_gallery" ? 34 : zone === "santa_plaza" ? 0 : zone === "medieval_wing" ? 24 : -24), floor === "OG1" ? OG1_HEIGHT : 0, zone === "atrium" ? 13 : (zone === "santa_plaza" ? -34 : zone === "medieval_wing" ? -24 : zone === "security_shelter" ? 24 : 0));
+    const pos = world.getWingSpawnPoint(zone).clone();
+    pos.y = floor === "OG1" ? OG1_HEIGHT : 0;
     player.teleport(pos);
     ui.setMode("playing");
     ui.showToast(`GM Teleport: ${zone} (${floor})`, 2.0);
@@ -628,12 +629,13 @@ declare global {
         chainLightningWorked: boolean;
         hasBlackKnightModel: boolean;
       };
-      setShowcaseAngle: (angle: "start" | "atrium_tree" | "balcony_2f" | "combat_action" | "gm_menu" | "wheel") => TelemetrySnapshot;
+      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel") => TelemetrySnapshot;
       auditScene: () => {
         transmissionCount: number;
         weaponCount: number;
         uniqueSpawnedArchetypes: number;
         hasFlammenschwertFire: boolean;
+        loadedHeroWeaponGLBs: number;
       };
       checkZeroTouchAndVibration: () => {
         touchElementsCount: number;
@@ -646,8 +648,8 @@ declare global {
 
 window.__WINTERMALL_QA__ = {
   waitReady: async () => {
-    const [hOk, zOk] = await Promise.all([player.readyPromise, zombies.readyPromise]);
-    return hOk && zOk;
+    const [hOk, zOk, wCount, pCount] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady]);
+    return hOk && zOk && wCount === 7 && pCount === 4;
   },
   getStats: () => {
     const info = renderer.info;
@@ -830,6 +832,39 @@ window.__WINTERMALL_QA__ = {
       showcaseCamLock = { pos: new THREE.Vector3(0, 3.6, 20.5), look: new THREE.Vector3(0, 4.2, 0) };
       zombies.update(0.001, player.position, world, true, gore);
       stepFrame(0.016, true);
+    } else if (angle === "atrium_w5") {
+      ui.setMode("playing");
+      // Equip new Hero Weapon (tesla_axe, index 2) and frame Elena's Broken Skylight Snowdrift + Mila's Holiday Kiosk & Carts!
+      const axeIdx = COMBO_WEAPONS.findIndex(w => w.id === "tesla_axe");
+      if (axeIdx >= 0) { weaponIndex = axeIdx; player.equipWeapon(COMBO_WEAPONS[axeIdx]); }
+      player.teleport(new THREE.Vector3(-4.2, 0, 9.6), -0.65);
+      showcaseCamLock = { pos: new THREE.Vector3(-1.2, 4.2, 17.5), look: new THREE.Vector3(-8.5, 1.4, 7.2) };
+      zombies.update(0.001, player.position, world, true, gore);
+      stepFrame(0.016, true);
+    } else if (angle === "parking_lot") {
+      ui.setMode("playing");
+      const sawIdx = COMBO_WEAPONS.findIndex(w => w.id === "candy_chainsaw");
+      if (sawIdx >= 0) { weaponIndex = sawIdx; player.equipWeapon(COMBO_WEAPONS[sawIdx]); }
+      player.teleport(new THREE.Vector3(-15.5, 0, 63.0), 0.15);
+      showcaseCamLock = { pos: new THREE.Vector3(-9.5, 5.4, 54.5), look: new THREE.Vector3(-17.5, 1.5, 70.5) };
+      zombies.update(0.001, player.position, world, true, gore);
+      stepFrame(0.016, true);
+    } else if (angle === "film_backlot") {
+      ui.setMode("playing");
+      const katIdx = COMBO_WEAPONS.findIndex(w => w.id === "plasma_katana");
+      if (katIdx >= 0) { weaponIndex = katIdx; player.equipWeapon(COMBO_WEAPONS[katIdx]); }
+      player.teleport(new THREE.Vector3(68.5, 0, 1.2), -Math.PI / 2);
+      gore.spawnLightningArc(68.5, 1.2, 1.2, 74, 1.1, 4);
+      gore.spawnLightningArc(74, 1.1, 4, 78, 1.1, -3);
+      gore.spawnFireWave(new THREE.Vector3(69.5, 0.4, 1.0), new THREE.Vector3(1, 0, 0));
+      showcaseCamLock = { pos: new THREE.Vector3(61.0, 5.2, 8.8), look: new THREE.Vector3(75.0, 1.8, -0.5) };
+      zombies.update(0.001, player.position, world, true, gore);
+      stepFrame(0.016, true);
+    } else if (angle === "s23_map") {
+      ui.setMode("map");
+      player.teleport(new THREE.Vector3(0, 0, 14.0), Math.PI);
+      showcaseCamLock = { pos: new THREE.Vector3(0, 5.2, 20.0), look: new THREE.Vector3(0, 3.0, 0) };
+      stepFrame(0.016, true);
     } else if (angle === "gm_menu") {
       ui.setPlayerId("sandro_walder");
       ui.tryOpenGM();
@@ -857,6 +892,7 @@ window.__WINTERMALL_QA__ = {
       weaponCount: COMBO_WEAPONS.length,
       uniqueSpawnedArchetypes: uniqueTypes.size,
       hasFlammenschwertFire: COMBO_WEAPONS[0]?.id === "flammenschwert" && COMBO_WEAPONS[0]?.element === "fire",
+      loadedHeroWeaponGLBs: getLoadedHeroWeaponCount(),
     };
   },
   checkZeroTouchAndVibration: () => {

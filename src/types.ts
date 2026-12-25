@@ -4,7 +4,10 @@ export type ZoneId =
   | "food_court"
   | "medieval_wing"
   | "security_shelter"
-  | "shopping_gallery";
+  | "shopping_gallery"
+  | "parking_lot"
+  | "film_backlot"
+  | "holiday_market";
 
 export type FloorId = "EG" | "OG1";
 
