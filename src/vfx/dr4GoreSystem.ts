@@ -286,10 +286,10 @@ export class DR4GoreSystem {
   }
 
   public spawnFloorDecal(x: number, y: number, z: number, radius: number): void {
-    const r = Math.min(0.84, Math.max(0.18, radius));
+    const r = Math.min(1.45, Math.max(0.32, radius * 1.48));
     const idx = this.decalCursor;
     this.decalCursor = (this.decalCursor + 1) % this.maxDecals;
-    this._pos.set(x, y + (idx % 7) * 0.0006, z);
+    this._pos.set(x, y + 0.018 + (idx % 7) * 0.0012, z);
     this._euler.set(0, Math.random() * Math.PI * 2, 0);
     this._quat.setFromEuler(this._euler);
     this._scale.set(r, 1, r * (0.78 + Math.random() * 0.34));

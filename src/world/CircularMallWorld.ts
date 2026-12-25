@@ -1,3 +1,4 @@
+import { applySPOMRelief } from "../render/spomShader";
 import * as THREE from "three";
 import { WingInfo, ZoneId, FloorId } from "../types";
 import { ensureUV2, getContactShadowTexture, getPBRTextures } from "./proceduralTextures";
@@ -124,14 +125,17 @@ export class CircularMallWorld {
       envMapIntensity: opts.envMapIntensity ?? 1.15,
       side: opts.side ?? THREE.FrontSide
     };
-    if (opts.clearcoat !== undefined) {
-      return new THREE.MeshPhysicalMaterial({
-        ...base,
-        clearcoat: opts.clearcoat,
-        clearcoatRoughness: opts.clearcoatRoughness ?? 0.25
-      });
+    const mat = opts.clearcoat !== undefined
+      ? new THREE.MeshPhysicalMaterial({
+          ...base,
+          clearcoat: opts.clearcoat,
+          clearcoatRoughness: opts.clearcoatRoughness ?? 0.25
+        })
+      : new THREE.MeshStandardMaterial(base);
+    if (preset === "terrazzo" || preset === "medievalStone" || preset === "concreteShelter" || preset === "snowPlaster") {
+      applySPOMRelief(mat, preset === "terrazzo" ? 0.026 : 0.038, 6);
     }
-    return new THREE.MeshStandardMaterial(base);
+    return mat;
   }
 
   private makeAlphaGlassMat(tint = 0xcfe8ff, opacity = 0.28): THREE.MeshStandardMaterial {
@@ -318,21 +322,30 @@ export class CircularMallWorld {
       this.group.add(stepInst);
     }
 
-    // Hanging Black Friday Sale Banners around the OG1 ring (instanced 8 = 1 DrawCall)
+    // Hanging Black Friday Sale Banners around the OG1 ring (16 single-sided front+back instances = 1 DrawCall, ZERO mirrored text!)
     const bannerMat = this.makePBRMat("festiveBanner", 1, 1, {
       roughness: 0.78,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       envMapIntensity: 0.95
     });
     const bannerGeo = ensureUV2(new THREE.PlaneGeometry(3.2, 4.2));
-    const bannerInst = new THREE.InstancedMesh(bannerGeo, bannerMat, 8);
+    const bannerInst = new THREE.InstancedMesh(bannerGeo, bannerMat, 16);
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI * 2) / 8 + Math.PI / 8;
-      dummy.position.set(Math.cos(a) * (BALCONY_INNER_RADIUS - 0.35), OG1_HEIGHT + 2.6, Math.sin(a) * (BALCONY_INNER_RADIUS - 0.35));
+      const bx = Math.cos(a) * (BALCONY_INNER_RADIUS - 0.35);
+      const bz = Math.sin(a) * (BALCONY_INNER_RADIUS - 0.35);
+      const by = OG1_HEIGHT + 2.6;
+      // Front face (readable from atrium center)
+      dummy.position.set(bx - Math.cos(a) * 0.015, by, bz - Math.sin(a) * 0.015);
       dummy.rotation.set(0, -a - Math.PI / 2, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      bannerInst.setMatrixAt(i, dummy.matrix);
+      bannerInst.setMatrixAt(i * 2, dummy.matrix);
+      // Back face (readable from 2F balcony, rotated PI so text is never mirrored!)
+      dummy.position.set(bx + Math.cos(a) * 0.015, by, bz + Math.sin(a) * 0.015);
+      dummy.rotation.set(0, -a + Math.PI / 2, 0);
+      dummy.updateMatrix();
+      bannerInst.setMatrixAt(i * 2 + 1, dummy.matrix);
     }
     this.group.add(bannerInst);
   }

@@ -403,7 +403,13 @@ interface WintermallQAHook {
     tamperRejected: boolean;
     tamperError: string;
   }>;
-  setShowcaseAngle: (angle: "start" | "atrium_tree" | "balcony_2f" | "combat_action") => TelemetrySnapshot;
+  setShowcaseAngle: (angle: "start" | "atrium_tree" | "balcony_2f" | "combat_action" | "gm_menu") => TelemetrySnapshot;
+  auditScene: () => {
+    transmissionCount: number;
+    weaponCount: number;
+    uniqueSpawnedArchetypes: number;
+    hasFlammenschwertFire: boolean;
+  };
   checkZeroTouchAndVibration: () => {
     touchElementsCount: number;
     hasVibrationCalls: boolean;
@@ -497,23 +503,59 @@ window.__WINTERMALL_QA__ = {
     } else if (angle === "balcony_2f") {
       ui.setMode("playing");
       player.teleport(new THREE.Vector3(14.5, OG1_HEIGHT, 14.5), Math.PI * 0.75);
-      showcaseCamLock = { pos: new THREE.Vector3(17.5, OG1_HEIGHT + 3.2, 17.5), look: new THREE.Vector3(0, 3.2, 0) };
+      zombies.spawnZombie("retail_clerk", "shopping_gallery", new THREE.Vector3(12.2, OG1_HEIGHT, 13.0));
+      zombies.spawnZombie("santa_elf", "santa_plaza", new THREE.Vector3(13.2, OG1_HEIGHT, 11.5));
+      showcaseCamLock = { pos: new THREE.Vector3(17.5, OG1_HEIGHT + 3.0, 17.5), look: new THREE.Vector3(0, 3.6, 0) };
       stepFrame(0.016, true);
     } else if (angle === "combat_action") {
       ui.setMode("playing");
       weaponIndex = 0; // Flammenschwert (fire)
       player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
       player.teleport(new THREE.Vector3(0, 0, 11.5), Math.PI);
-      const targetPos = new THREE.Vector3(0, 0, 8.6);
-      zombies.spawnZombie("santa_elf", "atrium", new THREE.Vector3(-1.3, 0, 8.8));
-      zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(1.2, 0, 8.9));
-      zombies.spawnZombie("brute", "atrium", targetPos);
-      gore.spawnHitBurst(new THREE.Vector3(0, 1.2, 8.8), new THREE.Vector3(0, 0.3, -1), "fire", true, true);
-      progress.comboCount = 12;
-      showcaseCamLock = { pos: new THREE.Vector3(3.2, 2.6, 15.2), look: new THREE.Vector3(0, 1.4, 8.6) };
+      player.attackDuration = 0.34;
+      player.attackTimer = 0.19;
+      player.attackIsHeavy = true;
+      const targetPos = new THREE.Vector3(0, 0, 8.8);
+      const z1 = zombies.spawnZombie("santa_elf", "atrium", new THREE.Vector3(-1.3, 0, 9.0));
+      const z2 = zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(1.2, 0, 9.1));
+      const z3 = zombies.spawnZombie("boss_santa", "santa_plaza", targetPos);
+      if (z1) z1.burnTimer = 4.0;
+      if (z3) z3.burnTimer = 4.0;
+      gore.spawnHitBurst(new THREE.Vector3(0, 1.25, 8.9), new THREE.Vector3(0, 0.3, -1), "fire", true, true);
+      gore.spawnFloorDecal(-0.8, 0, 9.2, 0.78);
+      gore.spawnFloorDecal(0.7, 0, 9.5, 0.85);
+      gore.spawnFloorDecal(0.1, 0, 8.4, 0.92);
+      progress.comboCount = 18;
+      showcaseCamLock = { pos: new THREE.Vector3(2.9, 2.5, 14.6), look: new THREE.Vector3(0, 1.45, 8.8) };
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
+    } else if (angle === "gm_menu") {
+      ui.setPlayerId("sandro_walder");
+      ui.tryOpenGM();
+      showcaseCamLock = { pos: new THREE.Vector3(0, 6.4, 19.5), look: new THREE.Vector3(0, 4.8, 0) };
       stepFrame(0.016, true);
     }
     return window.__WINTERMALL_QA__.getStats();
+  },
+  auditScene: () => {
+    let transmissionCount = 0;
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        const pm = mat as THREE.MeshPhysicalMaterial;
+        if (pm && typeof pm.transmission === "number" && pm.transmission > 0) {
+          transmissionCount++;
+        }
+      }
+    });
+    const uniqueTypes = new Set(zombies.entities.map((z) => z.archetype));
+    return {
+      transmissionCount,
+      weaponCount: COMBO_WEAPONS.length,
+      uniqueSpawnedArchetypes: uniqueTypes.size,
+      hasFlammenschwertFire: COMBO_WEAPONS[0]?.id === "flammenschwert" && COMBO_WEAPONS[0]?.element === "fire",
+    };
   },
   checkZeroTouchAndVibration: () => {
     const touchSelectors = "[class*='touch'], [class*='joystick'], [id*='touch'], [id*='joystick'], [data-touch]";

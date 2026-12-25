@@ -1,5 +1,7 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WeaponDef } from "../types";
+import { VolumetricFireEmitter } from "../vfx/volumetricFireVFX";
 import { ensureUV2, getPBRTextures } from "../world/proceduralTextures";
 
 /**
@@ -26,8 +28,8 @@ export const COMBO_WEAPONS: WeaponDef[] = [
     id: "frost_halberd",
     name: "Kryo-Hellebarde",
     category: "elemental",
-    damage: 44,
-    heavyDamage: 86,
+    damage: 49,
+    heavyDamage: 96,
     range: 3.4,
     arcDeg: 145,
     cooldown: 0.40,
@@ -78,7 +80,7 @@ export const COMBO_WEAPONS: WeaponDef[] = [
     heavyDamage: 130,
     range: 3.0,
     arcDeg: 140,
-    cooldown: 0.56,
+    cooldown: 0.51,
     maxDurability: 90,
     element: "explosive",
     color: 0x4a4e57,
@@ -94,7 +96,7 @@ export const COMBO_WEAPONS: WeaponDef[] = [
     heavyDamage: 88,
     range: 3.0,
     arcDeg: 130,
-    cooldown: 0.28,
+    cooldown: 0.32,
     maxDurability: 110,
     element: "fire",
     color: 0x262930,
@@ -282,8 +284,8 @@ export const COMBO_WEAPONS: WeaponDef[] = [
     id: "rebar_maul",
     name: "Beton-Brecher",
     category: "heavy",
-    damage: 66,
-    heavyDamage: 126,
+    damage: 72,
+    heavyDamage: 138,
     range: 3.1,
     arcDeg: 130,
     cooldown: 0.54,
@@ -331,8 +333,84 @@ export const COMBO_WEAPONS: WeaponDef[] = [
 /**
  * Builds a grounded PBR 3D weapon mesh for Hank's right-hand socket.
  */
+
+let flammenschwertTemplate: THREE.Group | null = null;
+const weaponLoader = new GLTFLoader();
+const flammenschwertReady = new Promise<THREE.Group | null>((resolve) => {
+  weaponLoader.load(
+    "./models/flammenschwert.glb",
+    (gltf) => {
+      gltf.scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          ensureUV2(m.geometry);
+        }
+      });
+      flammenschwertTemplate = gltf.scene;
+      resolve(gltf.scene);
+    },
+    undefined,
+    () => resolve(null)
+  );
+});
+
+export function updateWeaponVFX(weaponGroup: THREE.Group | null, elapsed: number, swingSpeed = 0): void {
+  if (!weaponGroup) return;
+  const emitter = weaponGroup.userData.volumetricFire as VolumetricFireEmitter | undefined;
+  if (emitter) {
+    emitter.update(elapsed, swingSpeed, 1.15 + swingSpeed * 0.45);
+  }
+}
+
+/**
+ * Builds a grounded PBR 3D weapon mesh for Hank's right-hand socket,
+ * with sculpted Blender GLB + Volumetric GPU Particle Fire & Smoke on Flammenschwert & fire combos.
+ */
 export function buildWeaponMesh(weapon: WeaponDef): THREE.Group {
   const g = new THREE.Group();
+
+  const attachFireEmitter = (yStart: number, bladeHeight: number, isHero: boolean) => {
+    const fire = new VolumetricFireEmitter({
+      width: isHero ? 0.36 : 0.28,
+      height: bladeHeight,
+      withLight: isHero,
+      lightIntensity: isHero ? 5.2 : 0,
+      coreColor: 0xfff4cc,
+      midColor: weapon.accentColor || 0xff7a1a,
+      outerColor: 0xb81d0a,
+    });
+    fire.group.position.set(0, yStart, 0);
+    g.add(fire.group);
+    g.userData.volumetricFire = fire;
+  };
+
+  if (weapon.id === "flammenschwert") {
+    const holder = new THREE.Group();
+    g.add(holder);
+    const mountSculpted = (tpl: THREE.Group) => {
+      while (holder.children.length > 0) holder.remove(holder.children[0]);
+      holder.add(tpl.clone(true));
+    };
+    if (flammenschwertTemplate) {
+      mountSculpted(flammenschwertTemplate);
+    } else {
+      // Immediate lightweight fallback until GLB finishes (~15ms)
+      const fallback = new THREE.Mesh(
+        ensureUV2(new THREE.BoxGeometry(0.085, 1.2, 0.025)),
+        new THREE.MeshStandardMaterial({ color: 0xb4bcc8, metalness: 0.88, roughness: 0.3 })
+      );
+      fallback.position.y = 0.7;
+      holder.add(fallback);
+      void flammenschwertReady.then((tpl) => {
+        if (tpl) mountSculpted(tpl);
+      });
+    }
+    attachFireEmitter(0.22, 1.18, true);
+    return g;
+  }
+
   const metalTex = getPBRTextures("gunmetal", 1, 1);
   const woodTex = getPBRTextures("darkWood", 1, 1);
 
@@ -370,24 +448,20 @@ export function buildWeaponMesh(weapon: WeaponDef): THREE.Group {
   const handleLen = Math.min(0.45, weapon.length * 0.34);
   const bladeLen = weapon.length - handleLen;
 
-  const handleGeo = ensureUV2(new THREE.CylinderGeometry(0.032, 0.036, handleLen, 8));
-  const handle = new THREE.Mesh(handleGeo, handleMat);
+  const handle = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.032, 0.036, handleLen, 8)), handleMat);
   handle.position.y = handleLen * 0.35;
   g.add(handle);
 
-  const guardGeo = ensureUV2(new THREE.BoxGeometry(0.22, 0.045, 0.07));
-  const guard = new THREE.Mesh(guardGeo, bladeMat);
+  const guard = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.22, 0.045, 0.07)), bladeMat);
   guard.position.y = handleLen * 0.85;
   g.add(guard);
 
   if (weapon.category === "heavy" || weapon.category === "explosive") {
-    const shaftGeo = ensureUV2(new THREE.CylinderGeometry(0.028, 0.03, bladeLen * 0.78, 8));
-    const shaft = new THREE.Mesh(shaftGeo, bladeMat);
+    const shaft = new THREE.Mesh(ensureUV2(new THREE.CylinderGeometry(0.028, 0.03, bladeLen * 0.78, 8)), bladeMat);
     shaft.position.y = handleLen * 0.85 + bladeLen * 0.39;
     g.add(shaft);
 
-    const headGeo = ensureUV2(new THREE.BoxGeometry(0.26, 0.22, 0.36));
-    const head = new THREE.Mesh(headGeo, bladeMat);
+    const head = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.26, 0.22, 0.36)), bladeMat);
     head.position.y = handleLen * 0.85 + bladeLen * 0.82;
     g.add(head);
 
@@ -397,16 +471,17 @@ export function buildWeaponMesh(weapon: WeaponDef): THREE.Group {
     core.position.y = handleLen * 0.85 + bladeLen * 0.82;
     g.add(core);
   } else {
-    const bladeGeo = ensureUV2(new THREE.BoxGeometry(0.095, bladeLen, 0.026));
-    const blade = new THREE.Mesh(bladeGeo, bladeMat);
+    const blade = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.095, bladeLen, 0.026)), bladeMat);
     blade.position.y = handleLen * 0.85 + bladeLen * 0.5;
     g.add(blade);
 
-    // Glowing elemental edge/fuel line (blooms nicely!)
-    const edgeGeo = ensureUV2(new THREE.BoxGeometry(0.028, bladeLen * 0.94, 0.038));
-    const edge = new THREE.Mesh(edgeGeo, accentMat);
+    const edge = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.028, bladeLen * 0.94, 0.038)), accentMat);
     edge.position.set(0.048, handleLen * 0.85 + bladeLen * 0.5, 0);
     g.add(edge);
+  }
+
+  if (weapon.element === "fire" || weapon.element === "explosive") {
+    attachFireEmitter(handleLen * 0.85, Math.max(0.75, bladeLen * 0.95), false);
   }
 
   return g;

@@ -3,7 +3,9 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { InputState, WeaponDef } from "../types";
 import { CircularMallWorld } from "../world/CircularMallWorld";
 import { ensureUV2, getContactShadowTexture, getPBRTextures } from "../world/proceduralTextures";
-import { buildWeaponMesh } from "../weapons/comboWeapons";
+import { buildWeaponMesh, updateWeaponVFX } from "../weapons/comboWeapons";
+import { applyFresnelRim } from "../render/fresnelRim";
+import { SwingArcTrail } from "../vfx/volumetricFireVFX";
 
 export interface AttackTrigger {
   origin: THREE.Vector3;
@@ -54,6 +56,17 @@ export class HankPlayer {
   private attackHitPending = false;
   private attackHitDelay = 0;
   private pendingHeavy = false;
+  // Stride Three.js Locomotion state & zero-alloc scratch buffers
+  private velX = 0;
+  private velZ = 0;
+  private bankAngle = 0;
+  private landingSquash = 0;
+  private elapsedTime = 0;
+  private readonly swingTrail: SwingArcTrail;
+  private readonly _targetLook = new THREE.Vector3();
+  private readonly _desiredCam = new THREE.Vector3();
+  private readonly _attackOrigin = new THREE.Vector3();
+  private readonly _attackForward = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, initialWeapon: WeaponDef) {
     this.root.name = "HankPlayer";
@@ -190,6 +203,7 @@ export class HankPlayer {
     this.weaponLight.position.set(0.3, 1.2, 0.7);
     this.root.add(this.weaponLight);
 
+    this.swingTrail = new SwingArcTrail(scene);
     this.equipWeapon(initialWeapon);
 
     // Load sculpted Blender 5.3.1 PBR GLB for Hank (1.82m, feet strictly at Y=0, wired AO)
@@ -254,172 +268,12 @@ export class HankPlayer {
     }
   }
 
-  public teleport(pos: THREE.Vector3, faceYaw?: number): void {
-    this.position.copy(pos);
-    this.vy = 0;
-    this.grounded = true;
-    if (faceYaw !== undefined) {
-      this.yaw = faceYaw;
-      this.cameraYaw = faceYaw;
-    }
-    // Mirror articulated animations onto sculpted Blender GLB limb nodes (rotated PI around Y, so invert X pitch cleanly)
-    if (this.glbRoot) {
-      const swing = Math.sin(this.walkCycle) * 0.58;
-      if (this.glbNodes.LegL) this.glbNodes.LegL.rotation.x = -swing;
-      if (this.glbNodes.LegR) this.glbNodes.LegR.rotation.x = swing;
-      if (this.glbNodes.ArmL) this.glbNodes.ArmL.rotation.x = swing * 0.72;
-      if (this.glbNodes.ArmR) {
-        if (this.attackTimer > 0) {
-          const t = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
-          const slash = Math.sin(t * Math.PI);
-          this.glbNodes.ArmR.rotation.x = 0.65 - slash * (this.attackIsHeavy ? 2.35 : 1.85);
-          this.glbNodes.ArmR.rotation.z = -slash * 0.45;
-        } else {
-          this.glbNodes.ArmR.rotation.x = 0.25 - swing * 0.55;
-          this.glbNodes.ArmR.rotation.z = 0;
-        }
-      }
-      if (this.glbNodes.Torso) {
-        this.glbNodes.Torso.rotation.y = this.attackTimer > 0 ? Math.sin((1 - this.attackTimer / Math.max(0.01, this.attackDuration)) * Math.PI) * 0.28 : 0;
-      }
-    }
-
-    // Animate Flammenschwert ember particles if equipped
-    if (this.currentWeaponMesh) {
-      const embers = this.currentWeaponMesh.getObjectByName("FlameEmbers");
-      if (embers) {
-        const tNow = performance.now() * 0.008;
-        embers.children.forEach((ch, idx) => {
-          ch.scale.setScalar(0.75 + 0.45 * Math.sin(tNow + idx * 1.1));
-          ch.rotation.y = tNow + idx;
-        });
-      }
-    }
-
-    this.root.position.copy(this.position);
-    this.bodyGroup.rotation.y = this.yaw;
+  public isInvulnerable(): boolean {
+    return this.dodgeTimer > 0.04;
   }
 
-  public update(
-    dt: number,
-    input: InputState,
-    world: CircularMallWorld,
-    camera: THREE.PerspectiveCamera,
-    weapon: WeaponDef,
-    speedBoost: boolean
-  ): { attackTrigger: AttackTrigger | null; actionBlurBoost: number } {
-    let attackTrigger: AttackTrigger | null = null;
-    let actionBlurBoost = 0;
-
-    // Camera orbit from right stick / mouse-free keyboard look
-    const lookSpeed = 2.35;
-    this.cameraYaw -= input.lookX * lookSpeed * dt;
-    this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + input.lookY * 1.55 * dt, -0.18, 0.85);
-
-    if (this.dodgeCooldown > 0) this.dodgeCooldown -= dt;
-    if (this.hitFlashTimer > 0) this.hitFlashTimer -= dt;
-
-    // Dodge Roll
-    if (input.dodgePressed && this.dodgeTimer <= 0 && this.dodgeCooldown <= 0) {
-      this.dodgeTimer = 0.36;
-      this.dodgeCooldown = 0.65;
-    }
-
-    // Melee Attack Trigger (Light X / Heavy Y)
-    if (this.attackTimer <= 0 && this.dodgeTimer <= 0) {
-      if (input.lightAttackPressed || input.heavyAttackPressed) {
-        this.attackIsHeavy = input.heavyAttackPressed;
-        this.attackDuration = this.attackIsHeavy ? weapon.cooldown * 1.45 : weapon.cooldown;
-        this.attackTimer = this.attackDuration;
-        this.comboStep = (this.comboStep + 1) % 3;
-        this.attackHitPending = true;
-        this.attackHitDelay = this.attackDuration * 0.32;
-        this.pendingHeavy = this.attackIsHeavy;
-      }
-    }
-
-    if (this.attackTimer > 0) {
-      this.attackTimer -= dt;
-      actionBlurBoost = Math.max(actionBlurBoost, this.attackIsHeavy ? 0.9 : 0.45);
-      if (this.attackHitPending) {
-        this.attackHitDelay -= dt;
-        if (this.attackHitDelay <= 0) {
-          this.attackHitPending = false;
-          const forward = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)).normalize();
-          attackTrigger = {
-            origin: this.position.clone().add(new THREE.Vector3(0, 1.15, 0)),
-            forward,
-            isHeavy: this.pendingHeavy,
-            weapon
-          };
-        }
-      }
-    }
-
-    // Movement vector relative to camera yaw
-    const moveMag = Math.min(1, Math.hypot(input.moveX, input.moveY));
-    const baseSpeed = (input.sprint ? 8.8 : 5.6) * (speedBoost ? 1.55 : 1.0);
-
-    if (this.dodgeTimer > 0) {
-      this.dodgeTimer -= dt;
-      actionBlurBoost = 1.0;
-      const dodgeSpeed = 12.2 * (speedBoost ? 1.35 : 1.0);
-      this.position.x += Math.sin(this.yaw) * dodgeSpeed * dt;
-      this.position.z += Math.cos(this.yaw) * dodgeSpeed * dt;
-    } else if (moveMag > 0.05) {
-      const forwardX = Math.sin(this.cameraYaw);
-      const forwardZ = Math.cos(this.cameraYaw);
-      const rightX = -Math.cos(this.cameraYaw);
-      const rightZ = Math.sin(this.cameraYaw);
-
-      const wx = forwardX * (-input.moveY) + rightX * input.moveX;
-      const wz = forwardZ * (-input.moveY) + rightZ * input.moveX;
-      const len = Math.hypot(wx, wz) || 1;
-      const nx = wx / len;
-      const nz = wz / len;
-
-      this.position.x += nx * baseSpeed * moveMag * dt;
-      this.position.z += nz * baseSpeed * moveMag * dt;
-
-      const targetYaw = Math.atan2(nx, nz);
-      let diff = targetYaw - this.yaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * Math.min(1, dt * 13);
-
-      this.walkCycle += dt * (input.sprint ? 13 : 8.5) * moveMag;
-    }
-
-    // Jump & Gravity + 2-story Floor Height
-    if (input.jumpPressed && this.grounded) {
-      this.vy = 6.6;
-      this.grounded = false;
-    }
-    this.vy -= 18.0 * dt;
-    this.position.y += this.vy * dt;
-
-    world.resolveCollision(this.position, 0.45);
-    const floorY = world.getFloorHeight(this.position.x, this.position.z, this.position.y);
-    if (this.position.y <= floorY) {
-      this.position.y = floorY;
-      this.vy = 0;
-      this.grounded = true;
-    }
-
-    // Articulated limb animations
-    this.root.position.copy(this.position);
-    this.bodyGroup.rotation.y = this.yaw;
-
-    if (this.dodgeTimer > 0) {
-      const p = 1.0 - this.dodgeTimer / 0.36;
-      this.bodyGroup.rotation.x = p * Math.PI * 2;
-      this.bodyGroup.position.y = Math.sin(p * Math.PI) * 0.35;
-    } else {
-      this.bodyGroup.rotation.x = 0;
-      this.bodyGroup.position.y = moveMag > 0.05 ? Math.abs(Math.sin(this.walkCycle)) * 0.05 : 0;
-    }
-
-    const legSwing = moveMag > 0.05 ? Math.sin(this.walkCycle) * 0.65 * moveMag : 0;
+  private animateArticulatedRig(speedNorm: number): void {
+    const legSwing = speedNorm > 0.05 ? Math.sin(this.walkCycle) * 0.65 * speedNorm : 0;
     this.leftLegPivot.rotation.x = legSwing;
     this.rightLegPivot.rotation.x = -legSwing;
     this.leftArmPivot.rotation.x = -legSwing * 0.7;
@@ -435,23 +289,228 @@ export class HankPlayer {
       this.rightArmPivot.rotation.z = -0.14;
     }
 
-    // Zero-Clipping Third-Person Camera (clamped inside mall walls & above floor)
+    if (this.glbRoot) {
+      const swing = speedNorm > 0.05 ? Math.sin(this.walkCycle) * 0.58 * speedNorm : 0;
+      if (this.glbNodes.LegL) this.glbNodes.LegL.rotation.x = -swing;
+      if (this.glbNodes.LegR) this.glbNodes.LegR.rotation.x = swing;
+      if (this.glbNodes.ArmL) this.glbNodes.ArmL.rotation.x = swing * 0.72;
+      if (this.glbNodes.ArmR) {
+        if (this.attackTimer > 0) {
+          const t = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
+          const slash = Math.sin(t * Math.PI);
+          this.glbNodes.ArmR.rotation.x = 0.65 - slash * (this.attackIsHeavy ? 2.35 : 1.85);
+          this.glbNodes.ArmR.rotation.z = -slash * 0.48;
+        } else {
+          this.glbNodes.ArmR.rotation.x = 0.28 - swing * 0.55;
+          this.glbNodes.ArmR.rotation.z = 0;
+        }
+      }
+      if (this.glbNodes.Torso) {
+        this.glbNodes.Torso.rotation.y = this.attackTimer > 0
+          ? Math.sin((1 - this.attackTimer / Math.max(0.01, this.attackDuration)) * Math.PI) * 0.30
+          : 0;
+      }
+    }
+
+    const swingActivity = this.attackTimer > 0 ? 1.0 : speedNorm * 0.55;
+    updateWeaponVFX(this.currentWeaponMesh, this.elapsedTime, swingActivity);
+  }
+
+  public teleport(pos: THREE.Vector3, faceYaw?: number): void {
+    this.position.copy(pos);
+    this.velX = 0;
+    this.velZ = 0;
+    this.vy = 0;
+    this.bankAngle = 0;
+    this.grounded = true;
+    if (faceYaw !== undefined) {
+      this.yaw = faceYaw;
+      this.cameraYaw = faceYaw;
+    }
+    this.animateArticulatedRig(0);
+    this.root.position.copy(this.position);
+    this.bodyGroup.rotation.set(0, this.yaw, 0);
+  }
+
+  public update(
+    dt: number,
+    input: InputState,
+    world: CircularMallWorld,
+    camera: THREE.PerspectiveCamera,
+    weapon: WeaponDef,
+    speedBoost: boolean
+  ): { attackTrigger: AttackTrigger | null; actionBlurBoost: number } {
+    this.elapsedTime += dt;
+    let attackTrigger: AttackTrigger | null = null;
+    let actionBlurBoost = 0;
+
+    // Camera orbit from right stick / keyboard look
+    const lookSpeed = 2.35;
+    this.cameraYaw -= input.lookX * lookSpeed * dt;
+    this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + input.lookY * 1.55 * dt, -0.18, 0.85);
+
+    if (this.dodgeCooldown > 0) this.dodgeCooldown -= dt;
+    if (this.hitFlashTimer > 0) this.hitFlashTimer -= dt;
+    if (this.landingSquash > 0) this.landingSquash = Math.max(0, this.landingSquash - dt * 5.2);
+
+    // Dodge Roll with crisp i-frames
+    if (input.dodgePressed && this.dodgeTimer <= 0 && this.dodgeCooldown <= 0) {
+      this.dodgeTimer = 0.36;
+      this.dodgeCooldown = 0.62;
+    }
+
+    // Melee Attack Trigger (Light X / Heavy Y) + forward lunge momentum
+    if (this.attackTimer <= 0 && this.dodgeTimer <= 0) {
+      if (input.lightAttackPressed || input.heavyAttackPressed) {
+        this.attackIsHeavy = input.heavyAttackPressed;
+        this.attackDuration = this.attackIsHeavy ? weapon.cooldown * 1.42 : weapon.cooldown;
+        this.attackTimer = this.attackDuration;
+        this.comboStep = (this.comboStep + 1) % 3;
+        this.attackHitPending = true;
+        this.attackHitDelay = this.attackDuration * 0.28;
+        this.pendingHeavy = this.attackIsHeavy;
+        const lunge = this.attackIsHeavy ? 6.2 : 3.8;
+        this.velX += Math.sin(this.yaw) * lunge;
+        this.velZ += Math.cos(this.yaw) * lunge;
+      }
+    }
+
+    if (this.attackTimer > 0) {
+      this.attackTimer -= dt;
+      actionBlurBoost = Math.max(actionBlurBoost, this.attackIsHeavy ? 0.9 : 0.45);
+      if (this.attackHitPending) {
+        this.attackHitDelay -= dt;
+        if (this.attackHitDelay <= 0) {
+          this.attackHitPending = false;
+          this._attackForward.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).normalize();
+          this._attackOrigin.set(this.position.x, this.position.y + 1.15, this.position.z);
+          this.swingTrail.trigger(this.position, this.yaw, weapon.accentColor || 0xff8c24, this.pendingHeavy);
+          attackTrigger = {
+            origin: this._attackOrigin,
+            forward: this._attackForward,
+            isHeavy: this.pendingHeavy,
+            weapon
+          };
+        }
+      }
+    }
+    this.swingTrail.update(dt);
+
+    // Stride Locomotion: smooth analog acceleration/deceleration + turn banking
+    const moveMag = Math.min(1, Math.hypot(input.moveX, input.moveY));
+    const maxSpeed = (input.sprint ? 9.0 : 5.8) * (speedBoost ? 1.55 : 1.0);
+    let yawDiff = 0;
+
+    if (this.dodgeTimer > 0) {
+      this.dodgeTimer -= dt;
+      actionBlurBoost = 1.0;
+      const dodgeSpeed = 12.6 * (speedBoost ? 1.35 : 1.0);
+      this.velX = Math.sin(this.yaw) * dodgeSpeed;
+      this.velZ = Math.cos(this.yaw) * dodgeSpeed;
+    } else if (moveMag > 0.05) {
+      const forwardX = Math.sin(this.cameraYaw);
+      const forwardZ = Math.cos(this.cameraYaw);
+      const rightX = -Math.cos(this.cameraYaw);
+      const rightZ = Math.sin(this.cameraYaw);
+
+      const wx = forwardX * (-input.moveY) + rightX * input.moveX;
+      const wz = forwardZ * (-input.moveY) + rightZ * input.moveX;
+      const len = Math.hypot(wx, wz) || 1;
+      const targetVx = (wx / len) * maxSpeed * moveMag;
+      const targetVz = (wz / len) * maxSpeed * moveMag;
+
+      const accelBlend = 1 - Math.exp(-22 * dt);
+      this.velX += (targetVx - this.velX) * accelBlend;
+      this.velZ += (targetVz - this.velZ) * accelBlend;
+
+      const targetYaw = Math.atan2(wx / len, wz / len);
+      yawDiff = targetYaw - this.yaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      this.yaw += yawDiff * Math.min(1, dt * 14);
+    } else {
+      const decelBlend = Math.exp(-16 * dt);
+      this.velX *= decelBlend;
+      this.velZ *= decelBlend;
+      if (Math.hypot(this.velX, this.velZ) < 0.04) {
+        this.velX = 0;
+        this.velZ = 0;
+      }
+    }
+
+    this.position.x += this.velX * dt;
+    this.position.z += this.velZ * dt;
+
+    const horizSpeed = Math.hypot(this.velX, this.velZ);
+    const speedNorm = Math.min(1, horizSpeed / Math.max(0.1, maxSpeed));
+    if (horizSpeed > 0.25 && this.grounded) {
+      this.walkCycle += dt * (horizSpeed * 1.48);
+    }
+
+    // Subtle Stride turn banking
+    const targetBank = THREE.MathUtils.clamp(-yawDiff * speedNorm * 0.28, -0.18, 0.18);
+    this.bankAngle += (targetBank - this.bankAngle) * Math.min(1, dt * 12);
+
+    // Jump & Gravity + Foot-Matched Smooth Stair/Escalator Ground-Snapping (stairGround)
+    const wasGrounded = this.grounded;
+    if (input.jumpPressed && this.grounded) {
+      this.vy = 6.7;
+      this.grounded = false;
+    }
+    this.vy -= 18.0 * dt;
+    this.position.y += this.vy * dt;
+
+    world.resolveCollision(this.position, 0.45);
+    const floorY = world.getFloorHeight(this.position.x, this.position.z, this.position.y);
+    const stairDelta = floorY - this.position.y;
+
+    if (this.grounded && this.vy <= 0 && Math.abs(stairDelta) < 1.35) {
+      // Smooth spring-damped stair/escalator ascent & descent (zero snapping or foot sliding!)
+      this.position.y += stairDelta * (1 - Math.exp(-24 * dt));
+      this.vy = 0;
+    } else if (this.position.y <= floorY) {
+      if (!wasGrounded && this.vy < -4.5) {
+        this.landingSquash = 1.0;
+      }
+      this.position.y = floorY;
+      this.vy = 0;
+      this.grounded = true;
+    }
+
+    // Apply transform + weighty landing squash + turn banking
+    this.root.position.copy(this.position);
+    this.bodyGroup.rotation.y = this.yaw;
+    this.bodyGroup.rotation.z = this.bankAngle;
+    const sq = 1 - this.landingSquash * 0.10;
+    this.bodyGroup.scale.set(1 + this.landingSquash * 0.05, sq, 1 + this.landingSquash * 0.05);
+
+    if (this.dodgeTimer > 0) {
+      const p = 1.0 - this.dodgeTimer / 0.36;
+      this.bodyGroup.rotation.x = p * Math.PI * 2;
+      this.bodyGroup.position.y = Math.sin(p * Math.PI) * 0.35;
+    } else {
+      this.bodyGroup.rotation.x = 0;
+      this.bodyGroup.position.y = speedNorm > 0.05 ? Math.abs(Math.sin(this.walkCycle)) * 0.045 * speedNorm : 0;
+    }
+
+    this.animateArticulatedRig(speedNorm);
+
+    // Zero-Clipping Third-Person Camera (zero per-frame heap allocations!)
     const camDist = input.aim ? 3.1 : 4.9;
-    const targetLook = new THREE.Vector3(this.position.x, this.position.y + 1.55, this.position.z);
+    this._targetLook.set(this.position.x, this.position.y + 1.55, this.position.z);
     const camOffsetX = -Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist;
     const camOffsetY = Math.sin(this.cameraPitch) * camDist + 0.9;
     const camOffsetZ = -Math.cos(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist;
 
-    const desiredCam = new THREE.Vector3(
-      targetLook.x + camOffsetX,
-      Math.max(floorY + 0.65, targetLook.y + camOffsetY),
-      targetLook.z + camOffsetZ
+    this._desiredCam.set(
+      this._targetLook.x + camOffsetX,
+      Math.max(floorY + 0.65, this._targetLook.y + camOffsetY),
+      this._targetLook.z + camOffsetZ
     );
 
-    // Clamp camera strictly inside mall walkable bounds to prevent wall clipping
-    world.resolveCollision(desiredCam, 0.55);
-    camera.position.copy(desiredCam);
-    camera.lookAt(targetLook.x, targetLook.y + 0.15, targetLook.z);
+    world.resolveCollision(this._desiredCam, 0.55);
+    camera.position.copy(this._desiredCam);
+    camera.lookAt(this._targetLook.x, this._targetLook.y + 0.15, this._targetLook.z);
 
     return { attackTrigger, actionBlurBoost };
   }

@@ -3,9 +3,12 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ElementType, WeaponDef, ZombieArchetype, ZoneId } from "../types";
 import { CircularMallWorld, WINGS } from "../world/CircularMallWorld";
 import { DR4GoreSystem } from "../vfx/dr4GoreSystem";
+import { applyFresnelRim } from "../render/fresnelRim";
+import { VolumetricFireEmitter } from "../vfx/volumetricFireVFX";
 import { ensureUV2, getContactShadowTexture, getPBRTextures } from "../world/proceduralTextures";
 
 export interface ZombieEntity {
+  burnVfx?: VolumetricFireEmitter;
   id: number;
   archetype: ZombieArchetype;
   displayName: string;
@@ -47,10 +50,10 @@ interface ArchetypeSpec {
 }
 
 const ARCHETYPE_SPECS: Record<ZombieArchetype, ArchetypeSpec> = {
-  normal: { name: "Mall Zombie", hp: 85, speed: 2.35, damage: 9, scale: 1.0, shirtColor: 0x5c6873, pantsColor: 0x2c323b, skinColor: 0x7c8f78 },
+  normal: { name: "Mall Zombie", hp: 85, speed: 2.35, damage: 8, scale: 1.0, shirtColor: 0x5c6873, pantsColor: 0x2c323b, skinColor: 0x7c8f78 },
   fresh: { name: "Fresh Runner", hp: 70, speed: 3.85, damage: 11, scale: 0.96, shirtColor: 0x9c3d3d, pantsColor: 0x242830, skinColor: 0x998e7c },
   evo: { name: "Evo Feral", hp: 145, speed: 3.45, damage: 16, scale: 1.1, shirtColor: 0x38323e, pantsColor: 0x1e1d24, skinColor: 0x627366 },
-  brute: { name: "Holiday Brute", hp: 260, speed: 1.95, damage: 22, scale: 1.32, shirtColor: 0x334736, pantsColor: 0x22262b, skinColor: 0x6b7c68 },
+  brute: { name: "Holiday Brute", hp: 260, speed: 1.95, damage: 18, scale: 1.32, shirtColor: 0x334736, pantsColor: 0x22262b, skinColor: 0x6b7c68 },
   food_chef: { name: "Food Court Chef", hp: 90, speed: 2.4, damage: 10, scale: 1.02, shirtColor: 0xe6e6e0, pantsColor: 0x26262b, skinColor: 0x82917b, hatColor: 0xf5f5f0 },
   food_barista: { name: "Coffee Barista", hp: 80, speed: 2.75, damage: 9, scale: 0.98, shirtColor: 0x225c3a, pantsColor: 0x28282c, skinColor: 0x889480 },
   security_guard: { name: "Mall Security", hp: 130, speed: 2.55, damage: 13, scale: 1.06, shirtColor: 0x1f3554, pantsColor: 0x182130, skinColor: 0x7d8c78, hatColor: 0x172438 },
@@ -58,8 +61,8 @@ const ARCHETYPE_SPECS: Record<ZombieArchetype, ArchetypeSpec> = {
   holiday_shopper: { name: "Black Friday Shopper", hp: 85, speed: 2.5, damage: 10, scale: 1.0, shirtColor: 0xb03a48, pantsColor: 0x323b4a, skinColor: 0x81917c },
   medieval_reenactor: { name: "Mittelalter-Wache", hp: 150, speed: 2.25, damage: 15, scale: 1.08, shirtColor: 0x4c525e, pantsColor: 0x2a2726, skinColor: 0x778774, hatColor: 0x616978 },
   retail_clerk: { name: "Boutique Clerk", hp: 82, speed: 2.6, damage: 9, scale: 0.98, shirtColor: 0x7a2b4a, pantsColor: 0x222228, skinColor: 0x85947e },
-  boss_santa: { name: "SANTA MANIAC", hp: 780, speed: 2.85, damage: 24, scale: 1.48, shirtColor: 0xb81d2a, pantsColor: 0x961722, skinColor: 0xc79b88, hatColor: 0xc9202e, isBoss: true },
-  boss_black_knight: { name: "BLACK KNIGHT MANIAC", hp: 860, speed: 2.65, damage: 28, scale: 1.52, shirtColor: 0x1e2129, pantsColor: 0x15171d, skinColor: 0x30333b, hatColor: 0x262a33, isBoss: true }
+  boss_santa: { name: "SANTA MANIAC", hp: 780, speed: 2.85, damage: 19, scale: 1.48, shirtColor: 0xb81d2a, pantsColor: 0x961722, skinColor: 0xc79b88, hatColor: 0xc9202e, isBoss: true },
+  boss_black_knight: { name: "BLACK KNIGHT MANIAC", hp: 860, speed: 2.65, damage: 22, scale: 1.52, shirtColor: 0x1e2129, pantsColor: 0x15171d, skinColor: 0x30333b, hatColor: 0x262a33, isBoss: true }
 };
 
 export interface CombatEvents {
@@ -93,6 +96,9 @@ export class ZombieSystem {
   private readonly _quat = new THREE.Quaternion();
   private readonly _scale = new THREE.Vector3();
   private readonly _zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+  private readonly _killPos = new THREE.Vector3();
+  private readonly _killUp = new THREE.Vector3(0, 1, 0);
+  private elapsedTime = 0;
 
   constructor(scene: THREE.Scene) {
     this.group.name = "ZombieSystem";
@@ -181,7 +187,10 @@ export class ZombieSystem {
           mesh.material = mesh.material.map((m) => {
             const cm = m.clone();
             const sm = cm as THREE.MeshStandardMaterial;
-            if (sm.isMeshStandardMaterial) sm.envMapIntensity = 1.4;
+            if (sm.isMeshStandardMaterial) {
+              sm.envMapIntensity = 1.4;
+              applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.68 : 0.44, 2.4);
+            }
             if (cm.name.includes("UniformMat") || cm.name.includes("CoatMat")) {
               sm.color.setHex(spec.shirtColor);
             }
@@ -190,7 +199,10 @@ export class ZombieSystem {
         } else if (mesh.material) {
           const cm = mesh.material.clone();
           const sm = cm as THREE.MeshStandardMaterial;
-          if (sm.isMeshStandardMaterial) sm.envMapIntensity = 1.4;
+          if (sm.isMeshStandardMaterial) {
+            sm.envMapIntensity = 1.4;
+            applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.68 : 0.44, 2.4);
+          }
           if (cm.name.includes("UniformMat") || (key === "shopper" && cm.name.includes("CoatMat"))) {
             sm.color.setHex(spec.shirtColor);
           }
@@ -505,10 +517,19 @@ export class ZombieSystem {
         activeBoss = z;
       }
 
-      // Elemental DoTs (burn / shock)
+      // Elemental DoTs (burn / shock) + Volumetric GPU Fire on ignited zombies!
       if (z.burnTimer > 0) {
         z.burnTimer -= dt;
         z.hp -= 14 * dt;
+        if (!z.burnVfx) {
+          z.burnVfx = new VolumetricFireEmitter({ width: z.isBoss ? 0.85 : 0.56, height: z.isBoss ? 1.6 : 1.15, withLight: false });
+          z.burnVfx.group.position.set(0, 0.55, 0);
+          z.mesh.add(z.burnVfx.group);
+        }
+        z.burnVfx.group.visible = true;
+        z.burnVfx.update(this.elapsedTime, 0.4, 1.05);
+      } else if (z.burnVfx) {
+        z.burnVfx.group.visible = false;
       }
       if (z.freezeTimer > 0) {
         z.freezeTimer -= dt;
@@ -523,13 +544,8 @@ export class ZombieSystem {
         kills++;
         elementalKills++;
         if (z.isBoss) bossKilled = z.displayName;
-        gore.spawnHitBurst(
-          new THREE.Vector3(z.position.x, z.position.y + 1.1, z.position.z),
-          new THREE.Vector3(0, 1, 0),
-          z.burnTimer > 0 ? "fire" : "electric",
-          true,
-          false
-        );
+        this._killPos.set(z.position.x, z.position.y + 1.1, z.position.z);
+        gore.spawnHitBurst(this._killPos, this._killUp, z.burnTimer > 0 ? "fire" : "electric", true, false);
         this.contactShadows.setMatrixAt(i, this._zeroMat);
         continue;
       }
@@ -569,6 +585,7 @@ export class ZombieSystem {
       world.resolveCollision(z.position, z.radius);
       z.position.y = world.getFloorHeight(z.position.x, z.position.z, z.position.y);
 
+      z.mesh.visible = dist < 36.0;
       z.mesh.position.copy(z.position);
       z.mesh.rotation.y = z.yaw;
       z.mesh.rotation.z = z.staggerTimer > 0 ? 0.22 : Math.sin(z.walkPhase) * 0.06;
