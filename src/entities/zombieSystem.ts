@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { ElementType, WeaponDef, ZombieArchetype, ZoneId } from "../types";
 import { CircularMallWorld, WINGS } from "../world/CircularMallWorld";
 import { DR4GoreSystem } from "../vfx/dr4GoreSystem";
@@ -172,7 +173,7 @@ export class ZombieSystem {
       z.mesh.remove(z.mesh.children[0]);
     }
 
-    const clone = tpl.clone(true);
+    const clone = SkeletonUtils.clone(tpl);
     clone.rotation.y = Math.PI; // Blender +Y -> glTF -Z -> rotate PI so zombie faces +Z forward
     const nodes: NonNullable<ZombieEntity["glbNodes"]> = {};
 

@@ -1,0 +1,81 @@
+name: Build Android APK (Wintermall DR4)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install Dependencies & Build Web Bundle
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
+      - name: Initialize & Sync Capacitor Android (Landscape + Controller Ready)
+        run: |
+          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          # Enforce landscape orientation & hardware gamepad support in AndroidManifest.xml
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if grep -q "android:screenOrientation" "$MANIFEST"; then
+            sed -i 's/android:screenOrientation="[^"]*"/android:screenOrientation="sensorLandscape"/g' "$MANIFEST"
+          else
+            sed -i 's/<activity /<activity android:screenOrientation="sensorLandscape" /' "$MANIFEST"
+          fi
+          if ! grep -q "android.hardware.gamepad" "$MANIFEST"; then
+            sed -i 's|<application|<uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <application|' "$MANIFEST"
+          fi
+          npx cap sync android
+
+      - name: Build Debug APK via Gradle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../Wintermall_Blackest_Friday_Wave3.apk
+          ls -lh ../Wintermall_Blackest_Friday_Wave3.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wintermall_Blackest_Friday_Wave3_APK
+          path: Wintermall_Blackest_Friday_Wave3.apk
+
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: wave3-apk
+          name: "Wintermall: Blackest Friday — Wave 3 Android APK"
+          body: |
+            Automated Capacitor Android APK build for **Wintermall: Blackest Friday (Wave 3)**.
+            - CC0 Anatomical SkinnedMesh Characters (Hank, Shopper, Mall Staff, Santa Maniac) + Wired glTF AO
+            - Volumetric Orange/Crimson/Gold Flammenschwert Fire + Charcoal Smoke + Embers
+            - Arterial Blood Splatter Decals, Instanced Black Friday Mall Chaos & 8 Illuminated Shop Signs
+            - 100% Zero-Touch, Zero-Vibration, Brand-Free Controller UI, GM-Lock (sandro_walder), HMAC-SHA-256 Save
+          files: Wintermall_Blackest_Friday_Wave3.apk
+          make_latest: true

@@ -1011,6 +1011,172 @@ export class CircularMallWorld {
       }
     }
     this.group.add(winMesh, neonMeshA, neonMeshB);
+
+    // I. Wave 3 DR4 Black Friday Chaos: Smashed Display Tables & Torn Wrapping Paper (Instanced = 2 DrawCalls)
+    const smashedTableCount = 14;
+    const smashedTableGeo = ensureUV2(new THREE.BoxGeometry(1.85, 0.10, 0.95));
+    const smashedTables = new THREE.InstancedMesh(smashedTableGeo, woodMat, smashedTableCount);
+    smashedTables.castShadow = true;
+    smashedTables.receiveShadow = true;
+    for (let i = 0; i < smashedTableCount; i++) {
+      const a = (i / smashedTableCount) * Math.PI * 2 + 0.31;
+      const r = 8.4 + (i % 3) * 3.4;
+      _e.set(0.32 + (i % 2) * 0.24, a * 1.4, (i % 3 === 0 ? 0.55 : -0.42));
+      _q.setFromEuler(_e);
+      _s.set(1, 1, 1);
+      _p.set(Math.cos(a) * r, 0.24, Math.sin(a) * r);
+      _m.compose(_p, _q, _s);
+      smashedTables.setMatrixAt(i, _m);
+    }
+    this.group.add(smashedTables);
+
+    const paperCount = 56;
+    const paperGeo = new THREE.PlaneGeometry(0.58, 0.42);
+    paperGeo.rotateX(-Math.PI / 2);
+    const paperMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.05 });
+    const tornPapers = new THREE.InstancedMesh(paperGeo, paperMat, paperCount);
+    const pColA = new THREE.Color(0xc92a35);
+    const pColB = new THREE.Color(0x1f6b40);
+    const pColC = new THREE.Color(0xe3b84f);
+    for (let i = 0; i < paperCount; i++) {
+      const a = i * 2.39996;
+      const r = 5.4 + ((i * 2.9) % 18.2);
+      _e.set(0, a * 2.1, 0);
+      _q.setFromEuler(_e);
+      _s.set(0.75 + (i % 4) * 0.22, 1, 0.7 + (i % 3) * 0.25);
+      _p.set(Math.cos(a) * r, 0.024 + (i % 3) * 0.003, Math.sin(a) * r);
+      _m.compose(_p, _q, _s);
+      tornPapers.setMatrixAt(i, _m);
+      tornPapers.setColorAt(i, i % 3 === 0 ? pColA : i % 3 === 1 ? pColB : pColC);
+    }
+    this.group.add(tornPapers);
+
+    // J. Lush Evergreen Garlands + Warm Fairy Lights draped along 2F Curved Balcony Railing (2 DrawCalls!)
+    const garlandSegs = 64;
+    const evergreenGarlandGeo = ensureUV2(new THREE.SphereGeometry(0.24, 7, 6));
+    const evergreenGarlandMesh = new THREE.InstancedMesh(evergreenGarlandGeo, pineMat, garlandSegs);
+    const bulbGeo = new THREE.SphereGeometry(0.068, 6, 5);
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xffd27a,
+      emissive: 0xffb347,
+      emissiveIntensity: 1.9,
+      roughness: 0.2
+    });
+    const garlandBulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, garlandSegs);
+    const garlandR = BALCONY_INNER_RADIUS + 0.04;
+    for (let i = 0; i < garlandSegs; i++) {
+      const a = (i / garlandSegs) * Math.PI * 2;
+      // Scalloped Christmas garland swags every 8 segments
+      const swag = Math.abs(Math.sin((i / garlandSegs) * Math.PI * 8));
+      const gy = OG1_HEIGHT + 0.96 - swag * 0.44;
+      _q.identity();
+      _s.set(1.35, 0.92, 1.35);
+      _p.set(Math.cos(a) * garlandR, gy, Math.sin(a) * garlandR);
+      _m.compose(_p, _q, _s);
+      evergreenGarlandMesh.setMatrixAt(i, _m);
+
+      _s.set(1, 1, 1);
+      _p.set(Math.cos(a) * (garlandR - 0.14), gy - 0.05, Math.sin(a) * (garlandR - 0.14));
+      _m.compose(_p, _q, _s);
+      garlandBulbs.setMatrixAt(i, _m);
+    }
+    this.group.add(evergreenGarlandMesh, garlandBulbs);
+
+    // K. Vivid Illuminated Shop Fascia Signs for all 8 Named Shops (1 Shared Atlas = 1 DrawCall!)
+    this.buildIlluminatedShopFasciaSigns();
+  }
+
+  private buildIlluminatedShopFasciaSigns(): void {
+    const shops = [
+      { title: "WILLAMETTE SPORTS", bg: "#102845", fg: "#5cd6ff", accent: "#ff5a36" },
+      { title: "TOY EMPORIUM",      bg: "#4a1026", fg: "#ffd84d", accent: "#ff477e" },
+      { title: "FOOD COURT",        bg: "#4a2408", fg: "#ffbf47", accent: "#ff6b35" },
+      { title: "NORDIC FASHION",    bg: "#1b1f38", fg: "#e8eefc", accent: "#74b9ff" },
+      { title: "TECHZONE",          bg: "#09262e", fg: "#3ef0d0", accent: "#00b894" },
+      { title: "HOLIDAY PHARMACY",  bg: "#0e3824", fg: "#7dffb3", accent: "#ff4d6d" },
+      { title: "BUTCHER & DELI",    bg: "#420c10", fg: "#ffd1c4", accent: "#e63946" },
+      { title: "WINTER HARDWARE",   bg: "#2e2414", fg: "#ffcb57", accent: "#f39c12" },
+    ];
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 1024;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const rowH = 128;
+      shops.forEach((s, i) => {
+        const y0 = i * rowH;
+        ctx.fillStyle = s.bg;
+        ctx.fillRect(0, y0, 1024, rowH);
+        ctx.strokeStyle = s.accent;
+        ctx.lineWidth = 8;
+        ctx.strokeRect(10, y0 + 10, 1004, rowH - 20);
+        ctx.fillStyle = s.fg;
+        ctx.font = "900 58px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(s.title, 512, y0 + rowH * 0.52);
+      });
+    }
+    const atlasTex = new THREE.CanvasTexture(canvas);
+    atlasTex.colorSpace = THREE.SRGBColorSpace;
+    atlasTex.needsUpdate = true;
+
+    // Build all 8 curved-perimeter fascia signs into ONE merged BufferGeometry (1 single DrawCall!)
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const signW = 7.4;
+    const signH = 1.18;
+    const radius = ATRIUM_RADIUS - 0.55;
+    const signY = OG1_HEIGHT + 3.45;
+
+    shops.forEach((_, i) => {
+      const a = (i / shops.length) * Math.PI * 2 + Math.PI / 8;
+      const cx = Math.cos(a) * radius;
+      const cz = Math.sin(a) * radius;
+      // Tangent pointing clockwise around atrium, facing inward (-cosA, 0, -sinA)
+      const nx = -Math.cos(a);
+      const nz = -Math.sin(a);
+      const tx = -Math.sin(a);
+      const tz = Math.cos(a);
+      const hw = signW * 0.5;
+      const hh = signH * 0.5;
+
+      const base = i * 4;
+      const v0 = [cx - tx * hw, signY - hh, cz - tz * hw];
+      const v1 = [cx + tx * hw, signY - hh, cz + tz * hw];
+      const v2 = [cx + tx * hw, signY + hh, cz + tz * hw];
+      const v3 = [cx - tx * hw, signY + hh, cz - tz * hw];
+      positions.push(...v0, ...v1, ...v2, ...v3);
+      for (let k = 0; k < 4; k++) normals.push(nx, 0, nz);
+
+      // Canvas Y=0 is top, WebGL V=1 is top
+      const vTop = 1.0 - i / shops.length;
+      const vBot = 1.0 - (i + 1) / shops.length;
+      uvs.push(0, vBot, 1, vBot, 1, vTop, 0, vTop);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    });
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+
+    const mat = new THREE.MeshStandardMaterial({
+      map: atlasTex,
+      emissiveMap: atlasTex,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.92,
+      roughness: 0.35,
+      metalness: 0.10,
+      side: THREE.DoubleSide
+    });
+    const signsMesh = new THREE.Mesh(geo, mat);
+    signsMesh.name = "IlluminatedShopFasciaSigns";
+    this.group.add(signsMesh);
   }
 
   private buildStaticContactShadows(): void {

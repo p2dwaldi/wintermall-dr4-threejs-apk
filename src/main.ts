@@ -17,6 +17,7 @@ import { ZombieSystem } from "./entities/zombieSystem";
 import { ControllerInput } from "./input/controllerInput";
 import { SignedSaveSystem } from "./save/signedSaveSystem";
 import { SoundEngine } from "./audio/soundEngine";
+import { DR4Audio } from "./audio/dr4Audio";
 import { RaidQuestSystem } from "./quests/raidQuestSystem";
 import { MallUI, type UIMode } from "./ui/mallUI";
 

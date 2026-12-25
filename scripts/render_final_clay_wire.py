@@ -1,144 +1,168 @@
 """
-Render a Final · Clay · Wire 3-pass inspection sheet (plus 360px silhouette check)
-for all 5 Wave 2 GLB assets into /workspace/wintermall-dr4/qa_final_clay_wire.jpg.
+Wintermall: Blackest Friday — Wave 3 Final + Close-Up Portraits + Clay + Wireframe Renderer (Blender 5.3.1)
 """
-
 import bpy
-import os
 import math
+import os
 from mathutils import Vector
 
-OUT_IMG = "/workspace/wintermall-dr4/qa_final_clay_wire.jpg"
-TMP_DIR = "/tmp/wintermall_fcw"
+MODELS_DIR = "/workspace/wintermall-dr4/public/models"
+TMP_DIR = "/tmp/wintermall_qa_w3"
 os.makedirs(TMP_DIR, exist_ok=True)
 
-ASSETS = [
-    ("hank_hero.glb", "Hank Hero", 1.82, 0.0),
-    ("zombie_shopper.glb", "Zombie Shopper", 1.74, 0.0),
-    ("zombie_staff.glb", "Mall Staff", 1.76, 0.0),
-    ("boss_maniac.glb", "Santa Maniac Boss", 2.15, 0.0),
-    ("flammenschwert.glb", "Flammenschwert", 1.55, 0.55),
+LINEUP = [
+    ("flammenschwert.glb", -2.35, 0.0, False, "Flammenschwert"),
+    ("boss_maniac.glb",    -1.25, 0.0, True,  "Santa Maniac"),
+    ("zombie_staff.glb",    0.00, 0.0, True,  "Mall Staff"),
+    ("zombie_shopper.glb",  1.15, 0.0, True,  "Zombie Shopper"),
+    ("hank_hero.glb",       2.30, 0.0, True,  "Hank Hero"),
 ]
 
 
-def setup_scene(pass_mode):
+def setup_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    scene = bpy.context.scene
-    scene.render.engine = "CYCLES"
-    scene.cycles.device = "CPU"
-    scene.cycles.samples = 16 if pass_mode == "final" else 10
-    scene.cycles.use_denoising = False
-    scene.render.resolution_x = 1400
-    scene.render.resolution_y = 420
-    scene.render.image_settings.file_format = "PNG"
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = 24
+    sc.cycles.use_denoising = True
+    sc.render.image_settings.file_format = "PNG"
 
-    # Studio backdrop world
     world = bpy.data.worlds.new("StudioWorld")
-    scene.world = world
+    sc.world = world
     world.use_nodes = True
-    bg = world.node_tree.nodes["Background"]
-    if pass_mode == "final":
-        bg.inputs["Color"].default_value = (0.04, 0.055, 0.09, 1.0)
-        bg.inputs["Strength"].default_value = 0.85
-    elif pass_mode == "clay":
-        bg.inputs["Color"].default_value = (0.14, 0.15, 0.17, 1.0)
-        bg.inputs["Strength"].default_value = 0.7
-    else:
-        bg.inputs["Color"].default_value = (0.06, 0.07, 0.09, 1.0)
-        bg.inputs["Strength"].default_value = 0.5
+    bg = world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.045, 0.058, 0.082, 1.0)
+        bg.inputs[1].default_value = 0.75
 
-    # Ground plane strictly at Z = 0.0 (proves zero floating feet!)
-    bpy.ops.mesh.primitive_plane_add(size=24.0, location=(0, 0, 0))
-    ground = bpy.context.active_object
-    gmat = bpy.data.materials.new("GroundMat")
-    gmat.use_nodes = True
-    gbsdf = gmat.node_tree.nodes["Principled BSDF"]
-    gbsdf.inputs["Base Color"].default_value = (0.10, 0.11, 0.13, 1.0) if pass_mode != "clay" else (0.28, 0.29, 0.31, 1.0)
-    gbsdf.inputs["Roughness"].default_value = 0.75
-    ground.data.materials.append(gmat)
+    bpy.ops.mesh.primitive_plane_add(size=18.0, location=(0.0, 0.0, 0.0))
+    floor = bpy.context.active_object
+    fmat = bpy.data.materials.new("StudioFloor")
+    fmat.use_nodes = True
+    bsdf = fmat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (0.075, 0.082, 0.095, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.42
+    floor.data.materials.append(fmat)
 
-    # 3-Point Studio Lighting (Key warm gold, Fill cool winter skylight, Rim crisp white-blue)
-    def add_light(name, ltype, loc, rot, energy, color, size=2.5):
-        ldata = bpy.data.lights.new(name=name, type=ltype)
-        ldata.energy = energy
-        ldata.color = color
-        if ltype == "AREA":
-            ldata.size = size
-        lobj = bpy.data.objects.new(name=name, object_data=ldata)
-        bpy.context.collection.objects.link(lobj)
-        lobj.location = loc
-        lobj.rotation_euler = rot
+    def add_area(name, loc, rot_deg, energy, size, color):
+        ld = bpy.data.lights.new(name, type="AREA")
+        ld.energy = energy
+        ld.size = size
+        ld.color = color
+        lo = bpy.data.objects.new(name, ld)
+        bpy.context.collection.objects.link(lo)
+        lo.location = loc
+        lo.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+        return lo
 
-    add_light("Key", "AREA", (4.0, 6.2, 4.5), (math.radians(-58), 0, math.radians(32)), 520, (1.0, 0.92, 0.82), 3.2)
-    add_light("Fill", "AREA", (-4.8, 5.2, 2.8), (math.radians(-65), 0, math.radians(-42)), 280, (0.76, 0.88, 1.0), 4.2)
-    add_light("Rim", "AREA", (0.0, -5.2, 3.8), (math.radians(55), 0, 0), 380, (0.85, 0.94, 1.0), 5.5)
+    add_area("KeyLight",  (2.8,  4.2, 3.6), (55, 0, 145), 950, 3.0, (1.0, 0.94, 0.86))
+    add_area("FillLight", (-3.8, 3.2, 2.4), (65, 0, -135), 420, 4.0, (0.76, 0.86, 1.0))
+    add_area("RimLight",  (0.0, -3.6, 3.4), (58, 0, 0),    680, 5.5, (0.88, 0.94, 1.0))
 
-    # Camera framed cleanly across all 5 assets
-    cam_data = bpy.data.cameras.new("Cam")
-    cam_data.lens = 36.0
-    cam_obj = bpy.data.objects.new("Cam", cam_data)
-    bpy.context.collection.objects.link(cam_obj)
-    cam_obj.location = (0.0, 9.2, 1.25)
-    direction = Vector((0.0, 0.0, 1.08)) - cam_obj.location
-    cam_obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
-    scene.camera = cam_obj
+    cam_d = bpy.data.cameras.new("Cam")
+    cam_d.lens = 42.0
+    cam_o = bpy.data.objects.new("Cam", cam_d)
+    bpy.context.collection.objects.link(cam_o)
+    sc.camera = cam_o
+    return sc, cam_o, floor
 
-    clay_mat = bpy.data.materials.new("ClayMat")
+
+def look_at(cam, pos, target):
+    cam.location = Vector(pos)
+    direction = Vector(target) - cam.location
+    cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+
+
+def import_lineup():
+    imported_roots = {}
+    for fname, x_pos, y_pos, is_char, label in LINEUP:
+        path = os.path.join(MODELS_DIR, fname)
+        before = set(bpy.context.scene.objects)
+        bpy.ops.import_scene.gltf(filepath=path)
+        after = set(bpy.context.scene.objects)
+        new_objs = list(after - before)
+        roots = [o for o in new_objs if o.parent not in new_objs]
+        for r in roots:
+            r.location.x += x_pos
+            r.location.y += y_pos
+            if not is_char:
+                r.location.z += 0.92
+                r.rotation_euler.x = math.radians(90)
+        imported_roots[fname] = (new_objs, x_pos)
+    return imported_roots
+
+
+def render_pass(sc, out_path, w, h, samples=24):
+    sc.render.resolution_x = w
+    sc.render.resolution_y = h
+    sc.cycles.samples = samples
+    sc.render.filepath = out_path
+    bpy.ops.render.render(write_still=True)
+
+
+def main():
+    sc, cam, floor = setup_scene()
+    imported = import_lineup()
+
+    look_at(cam, (0.0, 7.9, 1.28), (0.0, 0.0, 1.08))
+    render_pass(sc, os.path.join(TMP_DIR, "final.png"), 1600, 520, samples=24)
+
+    portrait_specs = [
+        ("hank_hero.glb",      2.30, 1.56, 1.48),
+        ("zombie_shopper.glb", 1.15, 1.48, 1.48),
+        ("zombie_staff.glb",   0.00, 1.50, 1.48),
+        ("boss_maniac.glb", -1.25, 1.88, 1.85),
+    ]
+    cam.data.lens = 75.0
+    for idx, (fname, xpos, z_tgt, dist_y) in enumerate(portrait_specs):
+        look_at(cam, (xpos + 0.14, dist_y, z_tgt + 0.03), (xpos, 0.04, z_tgt))
+        render_pass(sc, os.path.join(TMP_DIR, f"portrait_{idx}.png"), 400, 420, samples=20)
+
+    cam.data.lens = 42.0
+
+    clay_mat = bpy.data.materials.new("MatteClay")
     clay_mat.use_nodes = True
-    cbsdf = clay_mat.node_tree.nodes["Principled BSDF"]
-    cbsdf.inputs["Base Color"].default_value = (0.62, 0.61, 0.59, 1.0)
-    cbsdf.inputs["Roughness"].default_value = 0.62
+    bsdf = clay_mat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (0.68, 0.66, 0.63, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.78
+
+    for fname, (objs, _) in imported.items():
+        for o in objs:
+            if o.type == "MESH":
+                o.data.materials.clear()
+                o.data.materials.append(clay_mat)
+
+    look_at(cam, (0.0, 7.9, 1.28), (0.0, 0.0, 1.08))
+    render_pass(sc, os.path.join(TMP_DIR, "clay.png"), 1600, 520, samples=16)
 
     wire_mat = bpy.data.materials.new("WireMat")
     wire_mat.use_nodes = True
-    wnt = wire_mat.node_tree
-    wnt.nodes.clear()
-    wout = wnt.nodes.new("ShaderNodeOutputMaterial")
-    wmix = wnt.nodes.new("ShaderNodeMixShader")
-    wbase = wnt.nodes.new("ShaderNodeBsdfPrincipled")
-    wbase.inputs["Base Color"].default_value = (0.14, 0.16, 0.20, 1.0)
-    wbase.inputs["Roughness"].default_value = 0.7
-    wemit = wnt.nodes.new("ShaderNodeEmission")
-    wemit.inputs["Color"].default_value = (0.35, 0.85, 1.0, 1.0)
-    wemit.inputs["Strength"].default_value = 1.6
-    wf = wnt.nodes.new("ShaderNodeWireframe")
-    wf.use_pixel_size = True
-    wf.inputs["Size"].default_value = 1.15
-    wnt.links.new(wf.outputs["Fac"], wmix.inputs["Fac"])
-    wnt.links.new(wbase.outputs["BSDF"], wmix.inputs[1])
-    wnt.links.new(wemit.outputs["Emission"], wmix.inputs[2])
-    wnt.links.new(wmix.outputs["Shader"], wout.inputs["Surface"])
+    nt = wire_mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    wf = nt.nodes.new("ShaderNodeWireframe")
+    wf.inputs["Size"].default_value = 0.0045
+    base_sh = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    base_sh.inputs["Color"].default_value = (0.09, 0.12, 0.16, 1.0)
+    line_sh = nt.nodes.new("ShaderNodeEmission")
+    line_sh.inputs["Color"].default_value = (0.65, 0.92, 1.0, 1.0)
+    line_sh.inputs["Strength"].default_value = 1.6
+    nt.links.new(wf.outputs["Fac"], mix.inputs["Fac"])
+    nt.links.new(base_sh.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(line_sh.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
 
-    # Import all 5 GLBs spaced along X
-    xs = [-3.4, -1.7, 0.0, 1.75, 3.45]
-    for idx, (fname, label, h, z_off) in enumerate(ASSETS):
-        path = os.path.join("/workspace/wintermall-dr4/public/models", fname)
-        before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=path)
-        imported = [o for o in bpy.data.objects if o not in before]
-        top_objs = [o for o in imported if o.parent is None]
-        for o in top_objs:
-            o.location.x += xs[idx]
-            o.location.z += z_off
-            # Slight 3/4 turn so silhouettes & facial depth read clearly!
-            o.rotation_euler.z += math.radians(20 if idx != 4 else -25)
-            if idx == 4:
-                o.rotation_euler.x += math.radians(12)
-        if pass_mode in ("clay", "wire"):
-            override = clay_mat if pass_mode == "clay" else wire_mat
-            for o in imported:
-                if o.type == "MESH":
-                    o.data.materials.clear()
-                    o.data.materials.append(override)
+    for fname, (objs, _) in imported.items():
+        for o in objs:
+            if o.type == "MESH":
+                o.data.materials.clear()
+                o.data.materials.append(wire_mat)
 
-    out_path = os.path.join(TMP_DIR, f"{pass_mode}.png")
-    scene.render.filepath = out_path
-    bpy.ops.render.render(write_still=True)
-    return out_path
+    render_pass(sc, os.path.join(TMP_DIR, "wire.png"), 1600, 520, samples=14)
+    print("[BLENDER PASSES COMPLETE]")
 
 
-final_p = setup_scene("final")
-clay_p = setup_scene("clay")
-wire_p = setup_scene("wire")
-
-print("RENDERED_3_PASSES", final_p, clay_p, wire_p)
+if __name__ == "__main__":
+    main()

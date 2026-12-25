@@ -1,6 +1,76 @@
 import * as THREE from "three";
 import { ElementType } from "../types";
 
+function createArterialSplatterTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+
+    // Multi-lobe irregular arterial blood pool core (#8a0707 -> #3a0202)
+    const lobes = [
+      { x: 0, y: 0, rx: 52, ry: 44, rot: 0.2 },
+      { x: 28, y: -16, rx: 38, ry: 22, rot: -0.4 },
+      { x: -30, y: 18, rx: 36, ry: 24, rot: 0.5 },
+      { x: 14, y: 32, rx: 28, ry: 18, rot: 1.1 },
+      { x: -20, y: -28, rx: 24, ry: 16, rot: -0.9 },
+      { x: 46, y: 12, rx: 22, ry: 11, rot: 0.3 },
+      { x: -48, y: -8, rx: 20, ry: 10, rot: -0.25 },
+    ];
+    for (const l of lobes) {
+      ctx.save();
+      ctx.translate(cx + l.x, cy + l.y);
+      ctx.rotate(l.rot);
+      const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, l.rx);
+      grad.addColorStop(0.0, "rgba(72, 3, 5, 0.98)");
+      grad.addColorStop(0.55, "rgba(128, 7, 10, 0.94)");
+      grad.addColorStop(0.86, "rgba(96, 5, 8, 0.78)");
+      grad.addColorStop(1.0, "rgba(60, 2, 4, 0.0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, l.rx, l.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Arterial spray streaks radiating outward
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + (i % 3) * 0.14;
+      const dist = 50 + (i % 4) * 16;
+      const len = 18 + (i % 3) * 12;
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist);
+      ctx.rotate(a);
+      ctx.fillStyle = "rgba(138, 7, 7, 0.88)";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, len * 0.5, 3.2 + (i % 3), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Crisp satellite droplets around outer perimeter
+    for (let i = 0; i < 38; i++) {
+      const a = i * 2.39996;
+      const r = 64 + ((i * 19) % 54);
+      const rad = 2.0 + (i % 5) * 1.4;
+      ctx.fillStyle = i % 2 === 0 ? "rgba(138, 7, 7, 0.90)" : "rgba(68, 3, 5, 0.88)";
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+
 interface DropParticle {
   active: boolean;
   x: number; y: number; z: number;
@@ -112,17 +182,21 @@ export class DR4GoreSystem {
     this.mistMesh.frustumCulled = false;
     scene.add(this.mistMesh);
 
-    // 3. Wet Dark Glossy Floor Blood Decals
-    const decalGeo = new THREE.CircleGeometry(1, 14);
+    // 3. Wet Glossy Multi-Lobe Arterial Floor Blood Splatter Decals
+    const decalGeo = new THREE.PlaneGeometry(2.2, 2.2);
     decalGeo.rotateX(-Math.PI / 2);
+    const splatterTex = createArterialSplatterTexture();
     const decalMat = new THREE.MeshStandardMaterial({
-      color: 0x3f0408,
-      roughness: 0.11,
-      metalness: 0.16,
-      envMapIntensity: 1.55,
+      map: splatterTex,
+      color: 0xffffff,
+      roughness: 0.08,
+      metalness: 0.14,
       transparent: true,
-      opacity: 0.88,
-      depthWrite: false
+      alphaTest: 0.05,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      envMapIntensity: 1.75
     });
     this.decalMesh = new THREE.InstancedMesh(decalGeo, decalMat, this.maxDecals);
     this.decalMesh.frustumCulled = false;

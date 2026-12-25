@@ -373,13 +373,13 @@ export function buildWeaponMesh(weapon: WeaponDef): THREE.Group {
 
   const attachFireEmitter = (yStart: number, bladeHeight: number, isHero: boolean) => {
     const fire = new VolumetricFireEmitter({
-      width: isHero ? 0.36 : 0.28,
+      width: isHero ? 0.30 : 0.24,
       height: bladeHeight,
       withLight: isHero,
-      lightIntensity: isHero ? 5.2 : 0,
-      coreColor: 0xfff4cc,
-      midColor: weapon.accentColor || 0xff7a1a,
-      outerColor: 0xb81d0a,
+      lightIntensity: isHero ? 3.4 : 0,
+      coreColor: 0xffcc33,
+      midColor: 0xff6a00,
+      outerColor: 0xcc1a00,
     });
     fire.group.position.set(0, yStart, 0);
     g.add(fire.group);

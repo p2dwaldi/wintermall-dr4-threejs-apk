@@ -1,25 +1,29 @@
 import * as THREE from "three";
 
 /**
- * Volumetric GPU Particle Fire & Rising Smoke Shader (Three.js PR #36137 inspired)
- * WebGL 2 compatible, zero voxel grid, zero sorting overhead, multi-slice volumetric depth
- * + dynamic warm flickering point light for Flammenschwert & burning zombies.
+ * Wave 3 Volumetric GPU Fire, Charcoal Smoke & Flying Embers System
+ * Tuned strictly to avoid pure-white additive blowout:
+ * - NormalBlending flame tongues (vivid orange #ff6a00, crimson #cc1a00, golden core #ffcc33)
+ * - Dark rising charcoal smoke wisps
+ * - Spiraling glowing orange-gold ember particles
+ * - Gunmetal blade + red propane tank + copper pipe remain 100% clearly visible!
  */
+
 const VOLUMETRIC_FIRE_VERT = /* glsl */ `
   uniform float uTime;
-  uniform float uSway;
+  uniform float uSwingSpeed;
   varying vec2 vUv;
   varying float vHeight;
 
   void main() {
     vUv = uv;
     vHeight = uv.y;
-    vec3 p = position;
-    float wave = sin(uTime * 11.0 + p.y * 5.2 + p.x * 4.0) * 0.032 * uv.y * (1.0 + uSway * 2.2);
-    float waveZ = cos(uTime * 9.3 + p.y * 4.6) * 0.028 * uv.y * (1.0 + uSway * 2.2);
-    p.x += wave;
-    p.z += waveZ;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    vec3 pos = position;
+    float sway = sin(uTime * 11.0 + uv.y * 6.5 + pos.x * 9.0) * 0.042 * uv.y;
+    float trail = uSwingSpeed * 0.11 * uv.y * uv.y;
+    pos.x += sway + trail;
+    pos.z += cos(uTime * 8.5 + uv.y * 5.2) * 0.032 * uv.y;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
   }
 `;
 
@@ -35,7 +39,6 @@ const VOLUMETRIC_FIRE_FRAG = /* glsl */ `
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
   }
-
   float noise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
@@ -46,13 +49,12 @@ const VOLUMETRIC_FIRE_FRAG = /* glsl */ `
       f.y
     );
   }
-
   float fbm(vec2 p) {
     float v = 0.0;
     float a = 0.5;
     for (int i = 0; i < 4; i++) {
       v += a * noise(p);
-      p = p * 2.05 + vec2(1.7, -3.1);
+      p = p * 2.05 + vec2(1.7, 9.2);
       a *= 0.5;
     }
     return v;
@@ -60,22 +62,26 @@ const VOLUMETRIC_FIRE_FRAG = /* glsl */ `
 
   void main() {
     float radial = abs(vUv.x - 0.5) * 2.0;
-    vec2 flowUv = vec2(vUv.x * 2.8, vUv.y * 3.4 - uTime * 3.8);
+    vec2 flowUv = vec2(vUv.x * 3.2, vUv.y * 3.8 - uTime * 4.4);
     float n1 = fbm(flowUv);
-    float n2 = fbm(flowUv * 1.9 - vec2(0.0, uTime * 2.4));
-    float turb = n1 * 0.65 + n2 * 0.35;
+    float n2 = fbm(flowUv * 2.1 - vec2(0.3, uTime * 2.9));
+    float turb = n1 * 0.62 + n2 * 0.38;
 
-    // Volumetric taper: thick at propane blade base, flickering tongues toward tip
-    float shape = 1.0 - smoothstep(0.08, 0.96, radial + vHeight * 0.42 - turb * 0.52);
-    float baseFade = smoothstep(0.0, 0.12, vHeight) * (1.0 - smoothstep(0.74, 1.0, vHeight));
-    float density = clamp(shape * baseFade * (0.75 + turb * 0.95) * uIntensity, 0.0, 1.0);
+    // Licking separate flame tongues along blade edges (leave partial gaps so dark gunmetal blade reads clearly!)
+    float tongues = smoothstep(0.24, 0.85, turb);
+    float shape = 1.0 - smoothstep(0.10, 0.94, radial + vHeight * 0.38 - turb * 0.58);
+    float baseFade = smoothstep(0.0, 0.10, vHeight) * (1.0 - smoothstep(0.72, 1.0, vHeight));
+    float density = clamp(shape * baseFade * (0.55 + tongues * 0.95) * uIntensity, 0.0, 1.0);
 
-    if (density < 0.04) discard;
+    if (density < 0.08) discard;
 
-    // Blackbody temperature ramp: white-gold core -> bright ember orange -> deep crimson outer
-    vec3 col = mix(uOuterColor, uMidColor, smoothstep(0.12, 0.55, density));
-    col = mix(col, uCoreColor, smoothstep(0.55, 0.92, density));
-    gl_FragColor = vec4(col * (1.35 + density * 0.95), density * 0.88);
+    // Rich blackbody palette: deep crimson (#cc1a00) -> vivid orange (#ff6a00) -> golden core (#ffcc33)
+    // Strictly capped below white blowout!
+    vec3 col = mix(uOuterColor, uMidColor, smoothstep(0.14, 0.56, density));
+    col = mix(col, uCoreColor, smoothstep(0.68, 0.96, density) * (1.0 - vHeight * 0.45));
+    col = clamp(col * 1.06, vec3(0.0), vec3(1.12, 0.86, 0.32));
+
+    gl_FragColor = vec4(col, clamp(density * 0.82, 0.0, 0.86));
   }
 `;
 
@@ -101,94 +107,68 @@ const VOLUMETRIC_SMOKE_FRAG = /* glsl */ `
 
   void main() {
     float radial = abs(vUv.x - 0.5) * 2.0;
-    float n = noise(vec2(vUv.x * 3.0, vUv.y * 3.6 - uTime * 2.1)) * 0.65
-            + noise(vec2(vUv.x * 6.0 + 2.0, vUv.y * 6.0 - uTime * 3.2)) * 0.35;
-    float mask = (1.0 - smoothstep(0.15, 0.95, radial - n * 0.35))
-               * smoothstep(0.18, 0.45, vHeight)
-               * (1.0 - smoothstep(0.75, 1.0, vHeight));
-    float alpha = clamp(mask * n * 0.44 * uIntensity, 0.0, 0.48);
-    if (alpha < 0.03) discard;
-    // Warm ember under-glow fading to dark soot smoke
-    vec3 soot = mix(vec3(0.32, 0.14, 0.06), vec3(0.08, 0.08, 0.10), smoothstep(0.25, 0.85, vHeight));
-    gl_FragColor = vec4(soot, alpha);
+    float n = noise(vec2(vUv.x * 3.0, vUv.y * 3.5 - uTime * 2.4)) * 0.65
+            + noise(vec2(vUv.x * 6.0 + 2.0, vUv.y * 6.0 - uTime * 3.6)) * 0.35;
+    float mask = (1.0 - smoothstep(0.12, 0.95, radial - n * 0.38))
+               * smoothstep(0.14, 0.44, vHeight)
+               * (1.0 - smoothstep(0.76, 1.0, vHeight));
+    float alpha = clamp(mask * n * 0.58 * uIntensity, 0.0, 0.58);
+    if (alpha < 0.04) discard;
+    // Dark rising charcoal smoke with subtle warm ember underglow at base
+    vec3 smokeCol = mix(vec3(0.24, 0.09, 0.04), vec3(0.055, 0.052, 0.058), smoothstep(0.18, 0.58, vHeight));
+    gl_FragColor = vec4(smokeCol, alpha);
   }
 `;
 
-
-function makeCrossedPlanesGeo(w: number, h: number, yOff: number, slices: number, segY: number): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const uvs: number[] = [];
-  const idx: number[] = [];
-  let vertBase = 0;
-  for (let s = 0; s < slices; s++) {
-    const a = (s * Math.PI) / slices;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    for (let iy = 0; iy <= segY; iy++) {
-      const v = iy / segY;
-      const y = yOff + v * h;
-      for (let ix = 0; ix <= 1; ix++) {
-        const u = ix;
-        const xLocal = (u - 0.5) * w;
-        pos.push(xLocal * ca, y, xLocal * sa);
-        uvs.push(u, v);
-      }
-    }
-    for (let iy = 0; iy < segY; iy++) {
-      const row0 = vertBase + iy * 2;
-      const row1 = row0 + 2;
-      idx.push(row0, row0 + 1, row1 + 1, row0, row1 + 1, row1);
-    }
-    vertBase += (segY + 1) * 2;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(idx);
-  return geo;
+export interface VolumetricFireOptions {
+  width?: number;
+  height?: number;
+  coreColor?: number;
+  midColor?: number;
+  outerColor?: number;
+  withLight?: boolean;
+  lightIntensity?: number;
 }
 
 export class VolumetricFireEmitter {
   public readonly group = new THREE.Group();
   private readonly fireMat: THREE.ShaderMaterial;
   private readonly smokeMat: THREE.ShaderMaterial;
-  private readonly light?: THREE.PointLight;
-  private readonly baseLightIntensity: number;
+  private readonly emberPoints: THREE.Points;
+  private readonly emberBasePos: Float32Array;
+  private readonly emberPhases: Float32Array;
+  private readonly flameHeight: number;
+  private readonly flameWidth: number;
+  public readonly light?: THREE.PointLight;
 
-  constructor(opts: {
-    width?: number;
-    height?: number;
-    withLight?: boolean;
-    lightIntensity?: number;
-    coreColor?: number;
-    midColor?: number;
-    outerColor?: number;
-  } = {}) {
-    const w = opts.width ?? 0.34;
-    const h = opts.height ?? 1.18;
+  constructor(opts: VolumetricFireOptions = {}) {
+    const w = opts.width ?? 0.30;
+    const h = opts.height ?? 1.05;
+    this.flameWidth = w;
+    this.flameHeight = h;
 
     this.fireMat = new THREE.ShaderMaterial({
       uniforms: {
-        uTime: { value: Math.random() * 10 },
-        uSway: { value: 0 },
-        uIntensity: { value: 1.15 },
-        uCoreColor: { value: new THREE.Color(opts.coreColor ?? 0xfff3c4) },
-        uMidColor: { value: new THREE.Color(opts.midColor ?? 0xff7a1a) },
-        uOuterColor: { value: new THREE.Color(opts.outerColor ?? 0xb81d0a) },
+        uTime: { value: 0 },
+        uSwingSpeed: { value: 0 },
+        uIntensity: { value: 1.0 },
+        uCoreColor: { value: new THREE.Color(opts.coreColor ?? 0xffcc33) },
+        uMidColor: { value: new THREE.Color(opts.midColor ?? 0xff6a00) },
+        uOuterColor: { value: new THREE.Color(opts.outerColor ?? 0xcc1a00) },
       },
       vertexShader: VOLUMETRIC_FIRE_VERT,
       fragmentShader: VOLUMETRIC_FIRE_FRAG,
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
     });
 
     this.smokeMat = new THREE.ShaderMaterial({
       uniforms: {
-        uTime: { value: Math.random() * 10 },
-        uSway: { value: 0 },
-        uIntensity: { value: 0.95 },
+        uTime: { value: 0 },
+        uSwingSpeed: { value: 0 },
+        uIntensity: { value: 1.0 },
       },
       vertexShader: VOLUMETRIC_FIRE_VERT,
       fragmentShader: VOLUMETRIC_SMOKE_FRAG,
@@ -198,83 +178,153 @@ export class VolumetricFireEmitter {
       side: THREE.DoubleSide,
     });
 
-    // 3 crossed volumetric flame slices merged into 1 DrawCall!
-    const fireGeo = makeCrossedPlanesGeo(w, h, 0, 3, 6);
-    this.group.add(new THREE.Mesh(fireGeo, this.fireMat));
+    // Offset flame ribbons slightly along blade edges so dark gunmetal steel blade stays clearly visible!
+    const fireGeo = new THREE.PlaneGeometry(w, h, 4, 12);
+    fireGeo.translate(0, h * 0.5, 0);
+    for (let i = 0; i < 2; i++) {
+      const card = new THREE.Mesh(fireGeo, this.fireMat);
+      card.rotation.y = (i * Math.PI) / 2 + 0.35;
+      card.position.x = (i === 0 ? 1 : -1) * 0.022;
+      card.renderOrder = 12;
+      this.group.add(card);
+    }
 
-    // 2 crossed rising smoke plumes merged into 1 DrawCall!
-    const smokeGeo = makeCrossedPlanesGeo(w * 1.45, h * 1.28, h * 0.08, 2, 5);
-    this.group.add(new THREE.Mesh(smokeGeo, this.smokeMat));
+    // Dark rising charcoal smoke wisp plumes trailing above blade
+    const smokeGeo = new THREE.PlaneGeometry(w * 1.45, h * 1.28, 4, 10);
+    smokeGeo.translate(0, h * 0.72, 0);
+    for (let i = 0; i < 2; i++) {
+      const sc = new THREE.Mesh(smokeGeo, this.smokeMat);
+      sc.rotation.y = (i * Math.PI) / 2 + 0.75;
+      sc.renderOrder = 11;
+      this.group.add(sc);
+    }
 
-    this.baseLightIntensity = opts.lightIntensity ?? 4.2;
+    // Flying glowing orange-gold embers spiraling around blade
+    const emberCount = 24;
+    const posArr = new Float32Array(emberCount * 3);
+    this.emberBasePos = new Float32Array(emberCount * 3);
+    this.emberPhases = new Float32Array(emberCount);
+    for (let i = 0; i < emberCount; i++) {
+      const a = (i / emberCount) * Math.PI * 2;
+      const r = 0.05 + (i % 5) * 0.032;
+      this.emberBasePos[i * 3] = Math.cos(a) * r;
+      this.emberBasePos[i * 3 + 1] = (i / emberCount) * h;
+      this.emberBasePos[i * 3 + 2] = Math.sin(a) * r;
+      this.emberPhases[i] = i * 0.73;
+      posArr[i * 3] = this.emberBasePos[i * 3];
+      posArr[i * 3 + 1] = this.emberBasePos[i * 3 + 1];
+      posArr[i * 3 + 2] = this.emberBasePos[i * 3 + 2];
+    }
+    const emberGeo = new THREE.BufferGeometry();
+    emberGeo.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
+    const emberMat = new THREE.PointsMaterial({
+      color: 0xff8c1a,
+      size: 0.042,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    this.emberPoints = new THREE.Points(emberGeo, emberMat);
+    this.emberPoints.renderOrder = 13;
+    this.group.add(this.emberPoints);
+
     if (opts.withLight) {
-      this.light = new THREE.PointLight(0xff7b24, this.baseLightIntensity, 10.5, 1.7);
+      this.light = new THREE.PointLight(0xff6a1a, opts.lightIntensity ?? 3.4, 6.2, 1.9);
       this.light.position.set(0, h * 0.55, 0);
       this.group.add(this.light);
     }
   }
 
-  public update(elapsed: number, sway = 0, intensity = 1.15): void {
+  public update(elapsed: number, swingSpeed = 0, intensity = 1.0): void {
     this.fireMat.uniforms.uTime.value = elapsed;
-    this.fireMat.uniforms.uSway.value = sway;
+    this.fireMat.uniforms.uSwingSpeed.value = swingSpeed;
     this.fireMat.uniforms.uIntensity.value = intensity;
     this.smokeMat.uniforms.uTime.value = elapsed;
-    this.smokeMat.uniforms.uSway.value = sway;
-    this.smokeMat.uniforms.uIntensity.value = intensity * 0.85;
+    this.smokeMat.uniforms.uSwingSpeed.value = swingSpeed;
+    this.smokeMat.uniforms.uIntensity.value = intensity;
+
+    // Animate rising embers
+    const posAttr = this.emberPoints.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+    const count = this.emberPhases.length;
+    for (let i = 0; i < count; i++) {
+      const ph = this.emberPhases[i];
+      const life = ((elapsed * (1.1 + (i % 3) * 0.35) + ph) % 1.0);
+      const ang = ph * 3.1 + elapsed * 3.2;
+      const rad = (0.04 + life * this.flameWidth * 0.72);
+      arr[i * 3] = Math.cos(ang) * rad + swingSpeed * life * 0.14;
+      arr[i * 3 + 1] = life * (this.flameHeight * 1.25);
+      arr[i * 3 + 2] = Math.sin(ang) * rad;
+    }
+    posAttr.needsUpdate = true;
+
     if (this.light) {
-      const flicker = 0.84 + 0.16 * Math.sin(elapsed * 23.0) + 0.08 * Math.cos(elapsed * 37.0);
-      this.light.intensity = this.baseLightIntensity * flicker * intensity;
+      const flicker = 0.88 + 0.18 * Math.sin(elapsed * 19.0) + 0.10 * Math.cos(elapsed * 33.0);
+      this.light.intensity = 3.2 * intensity * flicker;
     }
   }
 }
 
 /**
- * 4-Phase Combat VFX: Phase 2 Release 3D Swing Arc Ribbon Trail
- * Preallocated single curved ribbon mesh, zero per-frame allocations!
+ * Melee Swing Arc Trail Ribbon (Zero-GC, vibrant crimson-orange fire slash arc).
  */
 export class SwingArcTrail {
   public readonly mesh: THREE.Mesh;
-  private readonly mat: THREE.MeshBasicMaterial;
-  private life = 0;
-  private maxLife = 0.22;
+  private readonly mat: THREE.ShaderMaterial;
+  private alpha = 0;
 
   constructor(scene: THREE.Scene) {
-    const geo = new THREE.RingGeometry(1.15, 2.75, 22, 1, -Math.PI * 0.44, Math.PI * 0.88);
+    const geo = new THREE.RingGeometry(0.95, 2.35, 22, 1, -Math.PI * 0.42, Math.PI * 0.84);
     geo.rotateX(-Math.PI / 2);
-    this.mat = new THREE.MeshBasicMaterial({
-      color: 0xff8c24,
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uAlpha: { value: 0 },
+        uColor: { value: new THREE.Color(0xff6a00) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uAlpha;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main() {
+          float edge = smoothstep(0.0, 0.25, vUv.x) * (1.0 - smoothstep(0.75, 1.0, vUv.x));
+          float radial = smoothstep(0.0, 0.4, vUv.y) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
+          float a = edge * radial * uAlpha * 0.72;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(uColor * 1.15, a);
+        }
+      `,
       transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
+      blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.visible = false;
+    this.mesh.renderOrder = 14;
     scene.add(this.mesh);
   }
 
   public trigger(pos: THREE.Vector3, yaw: number, colorHex: number, isHeavy: boolean): void {
     this.mesh.position.set(pos.x, pos.y + 1.15, pos.z);
-    this.mesh.rotation.set(isHeavy ? 0.12 : -0.06, yaw, isHeavy ? 0.18 : -0.14);
-    const s = isHeavy ? 1.24 : 1.0;
-    this.mesh.scale.set(s, s, s);
-    this.mat.color.setHex(colorHex);
-    this.maxLife = isHeavy ? 0.28 : 0.20;
-    this.life = this.maxLife;
+    this.mesh.rotation.set(isHeavy ? 0.14 : -0.10, yaw, 0);
+    this.mesh.scale.setScalar(isHeavy ? 1.18 : 0.96);
+    this.mat.uniforms.uColor.value.setHex(colorHex);
+    this.alpha = 1.0;
     this.mesh.visible = true;
   }
 
   public update(dt: number): void {
-    if (this.life <= 0) return;
-    this.life -= dt;
-    if (this.life <= 0) {
-      this.mesh.visible = false;
-      this.mat.opacity = 0;
-      return;
-    }
-    const t = this.life / this.maxLife;
-    this.mat.opacity = t * 0.72;
-    this.mesh.rotation.y += dt * 4.8;
+    if (this.alpha <= 0) return;
+    this.alpha = Math.max(0, this.alpha - dt * 4.4);
+    this.mat.uniforms.uAlpha.value = this.alpha;
+    if (this.alpha <= 0.01) this.mesh.visible = false;
   }
 }

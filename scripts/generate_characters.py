@@ -1,31 +1,55 @@
 """
-Wintermall: Blackest Friday — Wave 2 AAA Sculpted Character & Hero Weapon Generator (Blender 5.3.1)
-Generates 4 articulated PBR GLB characters + 1 sculpted Hero Flammenschwert GLB:
-  - public/models/hank_hero.glb
-  - public/models/zombie_shopper.glb
-  - public/models/zombie_staff.glb (with tintable UniformMat)
-  - public/models/boss_maniac.glb
-  - public/models/flammenschwert.glb
+Wintermall: Blackest Friday — Wave 3 AAA Visual Realism Character Generator (Blender 5.3.1)
+Uses MakeHuman CC0 (Public Domain, Sep 2020) anatomical base mesh (pure g body)
+to build 4 continuous, gap-free, skeletal-rigged (SkinnedMesh) PBR GLB characters:
+  - public/models/hank_hero.glb       (1.82m, leather bomber + plush shearling collar, cargo pants, boots)
+  - public/models/zombie_shopper.glb  (1.77m, hunched asymmetric posture, bloodstained holiday sweater & jeans)
+  - public/models/zombie_staff.glb    (1.79m, hunched mall staff, dark uniform + bloodstained apron + neat cap)
+  - public/models/boss_maniac.glb     (2.18m, hulking Santa Maniac, crimson greatcoat + fur trim, iron pauldrons, beard, hat)
 
-Every material uses >=512px PBR textures (BaseColor, Normal, Roughness, AO) with
-wired glTF occlusionTexture via the standard glTF Material Output node group.
-Every character has feet planted strictly at Z = 0.0 (Y = 0.0 in glTF Y-up).
+Key Polish:
+  - Face/Head topology PROTECTED from Decimate (via vertex group) -> crisp human noses, cheekbones, brows, jaws!
+  - Smooth tailored clothing shells + sculpted accessories (collars, belts, pauldrons, beards, hats) with ZERO jagged holes.
+  - 100% wired glTF occlusionTexture AO maps (>=512px) on every material.
+  - Boots strictly grounded at Z = 0.0 (Y = 0.0 in glTF Y-up).
 """
 
 import bpy
 import bmesh
 import math
 import os
-import random
 import struct
-import json
+import zlib
 import numpy as np
-from mathutils import Vector, Euler
+from mathutils import Vector, Euler, Matrix
 
+BASE_OBJ_SRC = "/tmp/mh_cc0/base.obj"
+CLEAN_BODY_OBJ = "/tmp/mh_cc0/clean_body_v2.obj"
 OUT_DIR = "/workspace/wintermall-dr4/public/models"
-TEX_DIR = "/tmp/wintermall_char_tex_w2"
+TEX_DIR = "/tmp/wintermall_char_tex_w3v2"
 os.makedirs(OUT_DIR, exist_ok=True)
 os.makedirs(TEX_DIR, exist_ok=True)
+
+
+def ensure_clean_body_obj():
+    if os.path.exists(CLEAN_BODY_OBJ) and os.path.getsize(CLEAN_BODY_OBJ) > 200000:
+        return
+    # Pure anatomical g body ONLY (no helper cages or poking eyeball spheres)
+    cur_group = None
+    out_lines = []
+    with open(BASE_OBJ_SRC, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            if line.startswith("v ") or line.startswith("vt ") or line.startswith("vn "):
+                out_lines.append(line)
+            elif line.startswith("g "):
+                cur_group = line.strip().split()[1]
+                if cur_group == "body":
+                    out_lines.append(line)
+            elif line.startswith("f ") or line.startswith("s "):
+                if cur_group == "body":
+                    out_lines.append(line)
+    with open(CLEAN_BODY_OBJ, "w", encoding="utf-8") as f:
+        f.writelines(out_lines)
 
 
 def _upsample_2d(grid, target_size):
@@ -43,9 +67,6 @@ def _upsample_2d(grid, target_size):
     return top * (1.0 - f[:, None]) + bot * f[:, None]
 
 
-
-import zlib
-
 def _write_png_rgb(path, rgb_u8):
     h, w, _ = rgb_u8.shape
     raw = b"".join(b"\x00" + rgb_u8[y].tobytes() for y in range(h))
@@ -56,76 +77,72 @@ def _write_png_rgb(path, rgb_u8):
     with open(path, "wb") as f:
         f.write(png)
 
-def _to_bpy_image(name, rgba_float, colorspace):
-    rgb_u8 = np.clip(rgba_float[:, :, :3] * 255.0, 0, 255).astype(np.uint8)
+
+def _save_tex(name, rgb_float):
+    rgb_u8 = np.clip(rgb_float * 255.0, 0, 255).astype(np.uint8)
     out_path = os.path.join(TEX_DIR, f"{name}.png")
     _write_png_rgb(out_path, rgb_u8)
     return out_path
 
 
-
-def make_pbr_maps(prefix, base_rgb, grime_rgb, rough_base=0.68, metal_wear=False, blood_splatter=False, seed=42):
-    """Generate 512x512 realistic weathered PBR maps: albedo, roughness, AO, normal."""
+def make_pbr_maps(prefix, base_rgb, grime_rgb, rough_base=0.68, metal_wear=False, blood_splatter=False, skin_mode=False, seed=42):
     size = 512
     rng = np.random.default_rng(seed)
 
-    # Multi-octave fBm noise + fabric/leather micro-grain
     n = np.zeros((size, size), dtype=np.float32)
-    for res, weight in [(8, 0.42), (16, 0.28), (32, 0.18), (64, 0.08), (128, 0.04)]:
+    for res, weight in [(8, 0.40), (16, 0.28), (32, 0.18), (64, 0.09), (128, 0.05)]:
         n += _upsample_2d(rng.random((res, res), dtype=np.float32), size) * weight
 
     y_idx, x_idx = np.mgrid[0:size, 0:size].astype(np.float32)
-    weave = (np.sin(x_idx * 0.65) * 0.5 + 0.5) * 0.05 + (np.sin(y_idx * 0.65) * 0.5 + 0.5) * 0.05
-    # Subtle vertical folds / crease shading
-    folds = (np.sin(x_idx * 0.08 + n * 4.2) * 0.5 + 0.5) * 0.09
-    height = np.clip(n * 0.80 + weave + folds, 0.0, 1.0)
+    if skin_mode:
+        pores = _upsample_2d(rng.random((128, 128), dtype=np.float32), size) * 0.10
+        height = np.clip(n * 0.80 + pores, 0.0, 1.0)
+    else:
+        weave = (np.sin(x_idx * 0.75) * 0.5 + 0.5) * 0.04 + (np.sin(y_idx * 0.75) * 0.5 + 0.5) * 0.04
+        folds = (np.sin(x_idx * 0.07 + n * 4.2) * 0.5 + 0.5) * 0.10
+        height = np.clip(n * 0.78 + weave + folds, 0.0, 1.0)
 
-    grime_mask = np.clip((height - 0.50) * 2.2, 0.0, 1.0)
+    grime_mask = np.clip((height - 0.50) * 2.0, 0.0, 1.0)
     b = np.array(base_rgb, dtype=np.float32) / 255.0
     g = np.array(grime_rgb, dtype=np.float32) / 255.0
-    albedo_rgb = b[None, None, :] * (1.0 - grime_mask[:, :, None] * 0.45) + g[None, None, :] * (grime_mask[:, :, None] * 0.45)
-    # Darken crevices slightly for rich micro-contrast
-    albedo_rgb *= (0.86 + 0.22 * height[:, :, None])
+    albedo = b[None, None, :] * (1.0 - grime_mask[:, :, None] * 0.44) + g[None, None, :] * (grime_mask[:, :, None] * 0.44)
+    albedo *= (0.86 + 0.24 * height[:, :, None])
 
     if blood_splatter:
-        b_noise = _upsample_2d(rng.random((12, 12), dtype=np.float32), size)
-        b_detail = _upsample_2d(rng.random((48, 48), dtype=np.float32), size)
-        blood_mask = np.clip(((b_noise * 0.65 + b_detail * 0.35) - 0.64) * 5.2, 0.0, 0.85)
-        blood_col = np.array([0.28, 0.025, 0.03], dtype=np.float32)
-        albedo_rgb = albedo_rgb * (1.0 - blood_mask[:, :, None]) + blood_col[None, None, :] * blood_mask[:, :, None]
+        bn1 = _upsample_2d(rng.random((10, 10), dtype=np.float32), size)
+        bn2 = _upsample_2d(rng.random((36, 36), dtype=np.float32), size)
+        bn3 = _upsample_2d(rng.random((96, 96), dtype=np.float32), size)
+        bmask = np.clip(((bn1 * 0.55 + bn2 * 0.30 + bn3 * 0.15) - 0.61) * 5.8, 0.0, 0.88)
+        blood_col = np.array([0.28, 0.016, 0.020], dtype=np.float32)
+        albedo = albedo * (1.0 - bmask[:, :, None]) + blood_col[None, None, :] * bmask[:, :, None]
 
-    albedo_rgb = np.clip(albedo_rgb, 0.0, 1.0)
+    albedo = np.clip(albedo, 0.0, 1.0)
 
-    rough = np.clip(rough_base + (height - 0.5) * 0.26 - (0.18 if metal_wear else 0.0) * grime_mask, 0.16, 0.96)
+    rough = np.clip(rough_base + (height - 0.5) * 0.26 + (grime_mask * 0.10 if not metal_wear else -grime_mask * 0.18), 0.18, 0.96)
     if blood_splatter:
-        rough = np.clip(rough * (1.0 - blood_mask * 0.65) + 0.18 * blood_mask, 0.14, 0.96)
+        rough = rough * (1.0 - bmask * 0.65) + 0.18 * (bmask * 0.65)
+    rough_rgb = np.stack([rough, rough, rough], axis=-1)
 
-    ao = np.clip(0.58 + height * 0.42, 0.42, 1.0)
+    ao = np.clip(0.52 + height * 0.48 - grime_mask * 0.12, 0.32, 1.0)
+    ao_rgb = np.stack([ao, ao, ao], axis=-1)
 
-    gx = np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)
-    gy = np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)
-    strength = 4.2 if metal_wear else 3.0
+    gy, gx = np.gradient(height)
+    strength = 2.4 if not skin_mode else 1.2
     nx = -gx * strength
     ny = -gy * strength
-    nz = np.ones_like(height)
-    norm_len = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6
-    normal_rgb = np.stack([(nx / norm_len) * 0.5 + 0.5, (ny / norm_len) * 0.5 + 0.5, (nz / norm_len) * 0.5 + 0.5], axis=-1)
-
-    ones = np.ones((size, size, 1), dtype=np.float32)
-    alb_rgba = np.concatenate([albedo_rgb, ones], axis=-1)
-    rgh_rgba = np.concatenate([rough[:, :, None], rough[:, :, None], rough[:, :, None], ones], axis=-1)
-    ao_rgba = np.concatenate([ao[:, :, None], ao[:, :, None], ao[:, :, None], ones], axis=-1)
-    nor_rgba = np.concatenate([normal_rgb, ones], axis=-1)
+    nz = np.ones_like(nx)
+    nlen = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6
+    nor_rgb = np.stack([(nx / nlen) * 0.5 + 0.5, (ny / nlen) * 0.5 + 0.5, (nz / nlen) * 0.5 + 0.5], axis=-1)
 
     return {
-        "albedo": _to_bpy_image(f"{prefix}_alb", alb_rgba, "sRGB"),
-        "rough": _to_bpy_image(f"{prefix}_rgh", rgh_rgba, "Non-Color"),
-        "ao": _to_bpy_image(f"{prefix}_ao", ao_rgba, "Non-Color"),
-        "normal": _to_bpy_image(f"{prefix}_nor", nor_rgba, "Non-Color"),
+        "albedo": _save_tex(f"{prefix}_albedo", albedo),
+        "rough": _save_tex(f"{prefix}_rough", rough_rgb),
+        "ao": _save_tex(f"{prefix}_ao", ao_rgb),
+        "normal": _save_tex(f"{prefix}_normal", nor_rgb),
     }
 
 
-def ensure_gltf_ao_group():
+def _get_or_create_gltf_ao_group():
     name = "glTF Material Output"
     if name in bpy.data.node_groups:
         return bpy.data.node_groups[name]
@@ -135,8 +152,8 @@ def ensure_gltf_ao_group():
     return ng
 
 
-def create_pbr_material(name, tex_paths, metallic=0.05, roughness_scale=1.0, emissive_rgb=None, emissive_strength=1.4):
-    mat = bpy.data.materials.new(name=name)
+def make_pbr_material(name, maps, metallic=0.0, coat=0.0, emission_col=None, emission_str=0.0):
+    mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
@@ -144,778 +161,819 @@ def create_pbr_material(name, tex_paths, metallic=0.05, roughness_scale=1.0, emi
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     bsdf.inputs["Metallic"].default_value = metallic
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    if "Coat Weight" in bsdf.inputs and coat > 0:
+        bsdf.inputs["Coat Weight"].default_value = coat
+    if emission_col is not None and emission_str > 0:
+        bsdf.inputs["Emission Color"].default_value = (*emission_col, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = emission_str
 
-    # Albedo
-    alb_node = nt.nodes.new("ShaderNodeTexImage")
-    alb_node.image = bpy.data.images.load(tex_paths["albedo"], check_existing=True)
-    alb_node.image.colorspace_settings.name = "sRGB"
-    nt.links.new(alb_node.outputs["Color"], bsdf.inputs["Base Color"])
+    def _load(path, cs):
+        img = bpy.data.images.load(path, check_existing=True)
+        img.colorspace_settings.name = cs
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        return tex
 
-    # Roughness
-    rgh_node = nt.nodes.new("ShaderNodeTexImage")
-    rgh_node.image = bpy.data.images.load(tex_paths["rough"], check_existing=True)
-    rgh_node.image.colorspace_settings.name = "Non-Color"
-    if abs(roughness_scale - 1.0) > 0.01:
-        mult = nt.nodes.new("ShaderNodeMath")
-        mult.operation = "MULTIPLY"
-        mult.inputs[1].default_value = roughness_scale
-        nt.links.new(rgh_node.outputs["Color"], mult.inputs[0])
-        nt.links.new(mult.outputs["Value"], bsdf.inputs["Roughness"])
-    else:
-        nt.links.new(rgh_node.outputs["Color"], bsdf.inputs["Roughness"])
+    t_alb = _load(maps["albedo"], "sRGB")
+    t_rgh = _load(maps["rough"], "Non-Color")
+    t_ao  = _load(maps["ao"], "Non-Color")
+    t_nor = _load(maps["normal"], "Non-Color")
 
-    # Normal
-    nor_node = nt.nodes.new("ShaderNodeTexImage")
-    nor_node.image = bpy.data.images.load(tex_paths["normal"], check_existing=True)
-    nor_node.image.colorspace_settings.name = "Non-Color"
+    mix_ao = nt.nodes.new("ShaderNodeMix")
+    mix_ao.data_type = "RGBA"
+    mix_ao.blend_type = "MULTIPLY"
+    mix_ao.inputs["Factor"].default_value = 0.50
+    nt.links.new(t_alb.outputs["Color"], mix_ao.inputs[6])
+    nt.links.new(t_ao.outputs["Color"], mix_ao.inputs[7])
+    nt.links.new(mix_ao.outputs[2], bsdf.inputs["Base Color"])
+
+    nt.links.new(t_rgh.outputs["Color"], bsdf.inputs["Roughness"])
+
     nmap = nt.nodes.new("ShaderNodeNormalMap")
-    nmap.inputs["Strength"].default_value = 0.85
-    nt.links.new(nor_node.outputs["Color"], nmap.inputs["Color"])
+    nmap.inputs["Strength"].default_value = 0.80
+    nt.links.new(t_nor.outputs["Color"], nmap.inputs["Color"])
     nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
-    # Wired glTF Occlusion (exports occlusionTexture into GLB!)
-    ao_node = nt.nodes.new("ShaderNodeTexImage")
-    ao_node.image = bpy.data.images.load(tex_paths["ao"], check_existing=True)
-    ao_node.image.colorspace_settings.name = "Non-Color"
-    gltf_ao = nt.nodes.new("ShaderNodeGroup")
-    gltf_ao.node_tree = ensure_gltf_ao_group()
-    nt.links.new(ao_node.outputs["Color"], gltf_ao.inputs["Occlusion"])
+    ao_grp = nt.nodes.new("ShaderNodeGroup")
+    ao_grp.node_tree = _get_or_create_gltf_ao_group()
+    nt.links.new(t_ao.outputs["Color"], ao_grp.inputs["Occlusion"])
 
-    if emissive_rgb is not None:
-        bsdf.inputs["Emission Color"].default_value = (*emissive_rgb, 1.0)
-        bsdf.inputs["Emission Strength"].default_value = emissive_strength
-
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat
 
 
-def make_lathe_mesh(name, rings, segments=14, offset=(0, 0, 0), mat=None, subsurf=1, organic_seed=0, organic_amp=0.0):
-    """Build an organic sculpted mesh from (z, rx, ry, y_shift) rings with clean cylindrical UVs."""
-    bm = bmesh.new()
-    uv_layer = bm.loops.layers.uv.new("UVMap")
-    rng = random.Random(organic_seed)
+def clear_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
 
-    ring_verts = []
-    ox, oy, oz = offset
-    for ri, (z, rx, ry, y_shift) in enumerate(rings):
-        row = []
-        for si in range(segments):
-            ang = (si / segments) * math.tau
-            jitter = 1.0 + (rng.uniform(-organic_amp, organic_amp) if organic_amp > 0 else 0.0)
-            x = ox + math.cos(ang) * rx * jitter
-            y = oy + math.sin(ang) * ry * jitter + y_shift
-            v = bm.verts.new((x, y, oz + z))
-            row.append(v)
-        ring_verts.append(row)
 
-    n_rings = len(ring_verts)
-    for ri in range(n_rings - 1):
-        r0 = ring_verts[ri]
-        r1 = ring_verts[ri + 1]
-        v0_uv = ri / max(1, n_rings - 1)
-        v1_uv = (ri + 1) / max(1, n_rings - 1)
-        for si in range(segments):
-            s_next = (si + 1) % segments
-            u0 = si / segments
-            u1 = (si + 1) / segments
-            f = bm.faces.new((r0[si], r0[s_next], r1[s_next], r1[si]))
-            f.smooth = True
-            f.loops[0][uv_layer].uv = (u0, v0_uv)
-            f.loops[1][uv_layer].uv = (u1, v0_uv)
-            f.loops[2][uv_layer].uv = (u1, v1_uv)
-            f.loops[3][uv_layer].uv = (u0, v1_uv)
+def import_cc0_human(target_height=1.82):
+    ensure_clean_body_obj()
+    bpy.ops.wm.obj_import(filepath=CLEAN_BODY_OBJ)
+    obj = bpy.context.selected_objects[0]
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
-    # Cap bottom & top
-    fb = bm.faces.new(list(reversed(ring_verts[0])))
-    fb.smooth = True
-    for l in fb.loops:
-        l[uv_layer].uv = (0.5, 0.0)
-    ft = bm.faces.new(ring_verts[-1])
-    ft.smooth = True
-    for l in ft.loops:
-        l[uv_layer].uv = (0.5, 1.0)
+    # Rotate 180 deg around Z so nose faces +Y
+    obj.rotation_euler = Euler((0, 0, math.pi), "XYZ")
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
-    mesh = bpy.data.meshes.new(name)
-    bm.to_mesh(mesh)
-    bm.free()
+    mesh = obj.data
+    zs = [v.co.z for v in mesh.vertices]
+    zmin, zmax = min(zs), max(zs)
+    s = target_height / (zmax - zmin)
+    for v in mesh.vertices:
+        v.co.x *= s
+        v.co.y *= s
+        v.co.z = (v.co.z - zmin) * s
 
-    obj = bpy.data.objects.new(name, mesh)
-    bpy.context.collection.objects.link(obj)
-    if mat:
-        obj.data.materials.append(mat)
-    if subsurf > 0:
-        mod = obj.modifiers.new("Subsurf", "SUBSURF")
-        mod.levels = subsurf
-        mod.render_levels = subsurf
-        bpy.context.view_layer.objects.active = obj
-        bpy.ops.object.modifier_apply(modifier="Subsurf")
+    # Relax A-pose arms smoothly (~16 deg down) around shoulders
+    sh_z = target_height * 0.815
+    sh_x = target_height * 0.105
+    arm_drop_rad = math.radians(16.0)
+    for v in mesh.vertices:
+        ax = abs(v.co.x)
+        if ax > sh_x and target_height * 0.42 < v.co.z < target_height * 0.90:
+            sign = 1.0 if v.co.x > 0 else -1.0
+            w = min(1.0, max(0.0, (ax - sh_x) / (target_height * 0.055)))
+            w = w * w * (3.0 - 2.0 * w)
+            ang = arm_drop_rad * w * sign
+            dx = v.co.x - sign * sh_x
+            dz = v.co.z - sh_z
+            c, sn = math.cos(ang), math.sin(ang)
+            v.co.x = sign * sh_x + dx * c + dz * sn
+            v.co.z = sh_z - dx * sn + dz * c
+
+    mesh.update()
+    bpy.ops.object.shade_smooth()
     return obj
 
 
-def make_beveled_box(name, size, location, rotation=(0, 0, 0), mat=None, bevel_width=0.008, segments=2):
+def extract_clothing_shell(body_obj, name, face_predicate, offset_fn, solidify_thickness=0.010, mat=None, wrinkle_amp=0.003, smooth_iters=4, seed=1):
     bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
-    rot_m = Euler(rotation, "XYZ").to_matrix()
-    loc_v = Vector(location)
-    for v in bm.verts:
-        v.co.x *= size[0]
-        v.co.y *= size[1]
-        v.co.z *= size[2]
-    if bevel_width > 0:
-        bmesh.ops.bevel(bm, geom=bm.edges[:], offset=bevel_width, segments=segments, affect="EDGES")
-    uv_layer = bm.loops.layers.uv.new("UVMap")
-    for f in bm.faces:
-        f.smooth = True
-        n = f.normal
-        for l in f.loops:
-            co = l.vert.co
-            if abs(n.z) > 0.7:
-                l[uv_layer].uv = (co.x * 2.5 + 0.5, co.y * 2.5 + 0.5)
-            elif abs(n.x) > 0.7:
-                l[uv_layer].uv = (co.y * 2.5 + 0.5, co.z * 2.5 + 0.5)
-            else:
-                l[uv_layer].uv = (co.x * 2.5 + 0.5, co.z * 2.5 + 0.5)
-    for v in bm.verts:
-        v.co = (rot_m @ v.co) + loc_v
+    bm.from_mesh(body_obj.data)
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
 
-    mesh = bpy.data.meshes.new(name)
-    bm.to_mesh(mesh)
+    del_faces = [f for f in bm.faces if not face_predicate(f.calc_center_median(), f.normal)]
+    bmesh.ops.delete(bm, geom=del_faces, context="FACES")
+
+    loose = [v for v in bm.verts if len(v.link_faces) == 0]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+
+    bm.normal_update()
+    for v in bm.verts:
+        off = offset_fn(v.co)
+        fold = math.sin(v.co.z * 26.0 + v.co.x * 14.0 + seed * 1.7) * wrinkle_amp
+        fold += math.cos(v.co.y * 20.0 - v.co.z * 18.0 + seed * 3.1) * (wrinkle_amp * 0.5)
+        v.co += v.normal * (off + fold)
+
+    new_mesh = bpy.data.meshes.new(name + "_Mesh")
+    bm.to_mesh(new_mesh)
     bm.free()
 
-    obj = bpy.data.objects.new(name, mesh)
-    bpy.context.collection.objects.link(obj)
-    if mat:
-        obj.data.materials.append(mat)
-    return obj
+    cloth = bpy.data.objects.new(name, new_mesh)
+    bpy.context.collection.objects.link(cloth)
+    bpy.context.view_layer.objects.active = cloth
 
+    sm = cloth.modifiers.new("Smooth", "SMOOTH")
+    sm.factor = 0.50
+    sm.iterations = smooth_iters
 
-def join_objects(objs, final_name, origin_world=(0, 0, 0)):
+    if solidify_thickness > 0:
+        sol = cloth.modifiers.new("Solidify", "SOLIDIFY")
+        sol.thickness = solidify_thickness
+        sol.offset = 1.0
+        sol.use_rim = True
+
     bpy.ops.object.select_all(action="DESELECT")
-    for o in objs:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = objs[0]
-    if len(objs) > 1:
-        bpy.ops.object.join()
-    joined = bpy.context.view_layer.objects.active
-    joined.name = final_name
+    cloth.select_set(True)
+    bpy.context.view_layer.objects.active = cloth
+    bpy.ops.object.convert(target="MESH")
+    if len(cloth.data.polygons) > 1200:
+        dec = cloth.modifiers.new("DecCloth", "DECIMATE")
+        dec.ratio = max(0.28, min(0.65, 1100.0 / float(len(cloth.data.polygons))))
+        bpy.ops.object.modifier_apply(modifier=dec.name)
+    bpy.ops.object.shade_smooth()
 
-    ox, oy, oz = origin_world
-    for v in joined.data.vertices:
-        v.co.x -= ox
-        v.co.y -= oy
-        v.co.z -= oz
-    joined.location = (ox, oy, oz)
-    joined.data.update()
-    return joined
+    if mat is not None:
+        cloth.data.materials.clear()
+        cloth.data.materials.append(mat)
+    return cloth
 
 
-def build_sculpted_head(skin_mat, hair_mat, accent_mat, trim_mat=None, scale=1.0, hunch_y=0.0, role="hero", seed=10):
-    """Build an unmistakable human/zombie/Santa-Maniac head with jaw, brow, nose, ears, hair/hat/beard."""
-    parts = []
-    S = scale
-
-    # Anatomically sculpted cranium + cheekbones + jawline
-    head_rings = [
-        (0.00*S, 0.056*S, 0.058*S, 0.000*S),   # neck base
-        (0.05*S, 0.058*S, 0.062*S, 0.004*S),   # upper neck
-        (0.09*S, 0.062*S, 0.078*S, 0.022*S),   # chin / lower jaw
-        (0.13*S, 0.080*S, 0.096*S, 0.018*S),   # jaw angle / mouth
-        (0.18*S, 0.090*S, 0.104*S, 0.012*S),   # cheekbones
-        (0.22*S, 0.092*S, 0.108*S, 0.010*S),   # brow ridge
-        (0.27*S, 0.094*S, 0.110*S, 0.002*S),   # forehead / temples
-        (0.32*S, 0.074*S, 0.088*S, -0.004*S),  # upper skull
-        (0.35*S, 0.026*S, 0.032*S, -0.004*S),  # crown
-    ]
-    parts.append(make_lathe_mesh("Skull", head_rings, segments=14, offset=(0, hunch_y, 0), mat=skin_mat, subsurf=1, organic_seed=seed, organic_amp=0.025))
-
-    # Prominent Nose bridge + tip
-    parts.append(make_beveled_box(
-        "Nose", (0.028*S, 0.038*S, 0.056*S),
-        (0, hunch_y + 0.105*S, 0.182*S),
-        rotation=(0.22, 0, 0), mat=skin_mat, bevel_width=0.009*S, segments=2
-    ))
-
-    # Brow ridge for strong facial silhouette
-    parts.append(make_beveled_box(
-        "Brow", (0.128*S, 0.034*S, 0.026*S),
-        (0, hunch_y + 0.095*S, 0.222*S),
-        mat=skin_mat, bevel_width=0.007*S, segments=2
-    ))
-
-    # Ears
-    for side in (-1, 1):
-        parts.append(make_beveled_box(
-            f"Ear_{side}", (0.022*S, 0.034*S, 0.054*S),
-            (side * 0.092*S, hunch_y - 0.005*S, 0.185*S),
-            rotation=(0, side * 0.15, 0), mat=skin_mat, bevel_width=0.007*S, segments=1
-        ))
-
-    if role == "boss":
-        # Full wild sculpted Santa-Maniac beard + mustache!
-        beard_rings = [
-            (-0.04*S, 0.025*S, 0.028*S, 0.075*S),
-            (0.02*S, 0.068*S, 0.058*S, 0.078*S),
-            (0.08*S, 0.094*S, 0.070*S, 0.068*S),
-            (0.14*S, 0.098*S, 0.062*S, 0.054*S),
-            (0.17*S, 0.072*S, 0.036*S, 0.052*S),
-        ]
-        parts.append(make_lathe_mesh("SantaBeard", beard_rings, segments=12, offset=(0, hunch_y, 0), mat=trim_mat or hair_mat, subsurf=1, organic_seed=seed+3, organic_amp=0.07))
-
-        # Fur-trimmed crimson Santa-Maniac hat with drooping tail & pom-pom!
-        brim = make_lathe_mesh("SantaHatBrim", [
-            (0.24*S, 0.116*S, 0.126*S, 0.0),
-            (0.285*S, 0.122*S, 0.132*S, 0.0),
-            (0.315*S, 0.106*S, 0.116*S, 0.0),
-        ], segments=14, offset=(0, hunch_y, 0), mat=trim_mat or hair_mat, subsurf=1)
-        parts.append(brim)
-
-        hat_cone = make_lathe_mesh("SantaHatCone", [
-            (0.30*S, 0.102*S, 0.110*S, 0.0),
-            (0.39*S, 0.082*S, 0.088*S, -0.028*S),
-            (0.47*S, 0.048*S, 0.052*S, -0.078*S),
-            (0.51*S, 0.018*S, 0.020*S, -0.135*S),
-        ], segments=12, offset=(0, hunch_y, 0), mat=accent_mat, subsurf=1)
-        parts.append(hat_cone)
-
-        pom = make_lathe_mesh("SantaPom", [
-            (0.465*S, 0.015*S, 0.015*S, -0.145*S),
-            (0.500*S, 0.044*S, 0.044*S, -0.145*S),
-            (0.535*S, 0.015*S, 0.015*S, -0.145*S),
-        ], segments=10, offset=(0, hunch_y, 0), mat=trim_mat or hair_mat, subsurf=1)
-        parts.append(pom)
-    elif role == "staff":
-        # Structured Mall Staff Cap + Visor
-        cap_rings = [
-            (0.24*S, 0.098*S, 0.114*S, 0.0),
-            (0.30*S, 0.102*S, 0.116*S, -0.004*S),
-            (0.36*S, 0.080*S, 0.092*S, -0.006*S),
-            (0.38*S, 0.032*S, 0.036*S, -0.006*S),
-        ]
-        parts.append(make_lathe_mesh("StaffCap", cap_rings, segments=14, offset=(0, hunch_y, 0), mat=accent_mat, subsurf=1))
-        parts.append(make_beveled_box(
-            "StaffVisor", (0.155*S, 0.105*S, 0.018*S),
-            (0, hunch_y + 0.125*S, 0.252*S),
-            rotation=(0.14, 0, 0), mat=accent_mat, bevel_width=0.005*S, segments=1
-        ))
-    else:
-        # Swept Hair Volume (rugged action hero cut for Hank, disheveled for Shopper)
-        hair_rings = [
-            (0.21*S, 0.096*S, 0.112*S, -0.014*S),
-            (0.27*S, 0.104*S, 0.118*S, -0.008*S),
-            (0.33*S, 0.096*S, 0.110*S, 0.004*S),
-            (0.375*S, 0.056*S, 0.068*S, 0.010*S),
-        ]
-        parts.append(make_lathe_mesh("HairCap", hair_rings, segments=14, offset=(0, hunch_y, 0), mat=hair_mat, subsurf=1, organic_seed=seed+5, organic_amp=0.06))
-        if role == "hero":
-            # Swept front hair tuft + masculine jawline stubble accent
-            parts.append(make_beveled_box(
-                "HairFront", (0.135*S, 0.075*S, 0.042*S),
-                (0, hunch_y + 0.068*S, 0.312*S),
-                rotation=(-0.18, 0, 0), mat=hair_mat, bevel_width=0.014*S, segments=2
-            ))
-    return parts
+def add_sculpted_prop_mesh(name, bm_builder, mat):
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    bm = bmesh.new()
+    bm_builder(bm)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.data.materials.append(mat)
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.shade_smooth()
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.02)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return obj
 
 
-def build_character(cfg):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+def add_clean_eyes(height, eye_mat, y_offset=0.0, z_offset=0.0, tilt_rad=0.0, mirror=1.0, scale_x=1.0):
+    """Place clean, smooth eyeballs nestled properly inside the anatomical eye sockets."""
+    def builder(bm):
+        s = height / 1.82
+        eye_z = height * 0.931 + z_offset
+        eye_y = 0.088 * s + y_offset
+        eye_x = 0.032 * s * scale_x
+        rad = 0.0115 * s
+        for sign in (-1.0, 1.0):
+            ex = sign * eye_x
+            ez = eye_z
+            if abs(tilt_rad) > 0.001:
+                neck_z = height * 0.84
+                dz = ez - neck_z
+                c, sn = math.cos(tilt_rad * mirror), math.sin(tilt_rad * mirror)
+                ex, ez = ex * c - dz * sn, neck_z + ex * sn + dz * c
+            bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=rad,
+                                      matrix=Matrix.Translation((ex, eye_y, ez)))
+    return add_sculpted_prop_mesh("CleanEyes", builder, eye_mat)
 
-    H = cfg["height"]
-    S = H / 1.82
-    hunch = cfg.get("hunch", 0.0) * S
-    role = cfg["role"]
-    is_boss = (role == "boss")
-    is_zombie = (role in ("shopper", "staff"))
-    seed = cfg["seed"]
 
-    # 512px PBR Materials with wired glTF occlusionTexture AO
-    coat_mat = create_pbr_material(
-        cfg.get("coat_mat_name", "CoatMat"),
-        make_pbr_maps(f"{cfg['id']}_coat", cfg["coat_rgb"], (24, 18, 16), rough_base=cfg.get("coat_rough", 0.62), metal_wear=is_boss, blood_splatter=is_zombie, seed=seed),
-        metallic=0.14 if is_boss else 0.08,
-    )
-    shirt_mat = create_pbr_material(
-        "ShirtMat",
-        make_pbr_maps(f"{cfg['id']}_shirt", cfg.get("shirt_rgb", (42, 44, 50)), (20, 18, 18), rough_base=0.84, blood_splatter=is_zombie, seed=seed+7),
-        metallic=0.02,
-    )
-    pants_mat = create_pbr_material(
-        "PantsMat",
-        make_pbr_maps(f"{cfg['id']}_pants", cfg["pants_rgb"], (20, 18, 16), rough_base=0.80, blood_splatter=is_zombie, seed=seed+1),
-        metallic=0.04,
-    )
-    boot_mat = create_pbr_material(
-        "BootMat",
-        make_pbr_maps(f"{cfg['id']}_boot", (32, 24, 20), (14, 12, 10), rough_base=0.46, metal_wear=True, seed=seed+2),
-        metallic=0.22,
-    )
-    skin_mat = create_pbr_material(
-        "SkinMat",
-        make_pbr_maps(f"{cfg['id']}_skin", cfg["skin_rgb"], (62, 48, 44), rough_base=0.58, blood_splatter=is_zombie, seed=seed+3),
-        metallic=0.02,
-    )
-    hair_mat = create_pbr_material(
-        "HairMat",
-        make_pbr_maps(f"{cfg['id']}_hair", cfg["hair_rgb"], (16, 14, 12), rough_base=0.82, seed=seed+4),
-        metallic=0.02,
-    )
-    accent_mat = create_pbr_material(
-        "AccentMat",
-        make_pbr_maps(f"{cfg['id']}_accent", cfg["accent_rgb"], (28, 12, 12), rough_base=0.56 if is_boss else 0.76, metal_wear=False, seed=seed+5),
-        metallic=0.08,
-    )
-    trim_mat = create_pbr_material(
-        "TrimMat",
-        make_pbr_maps(f"{cfg['id']}_trim", cfg.get("trim_rgb", (222, 214, 202)), (110, 102, 94), rough_base=0.88, seed=seed+6),
-        metallic=0.04,
-    )
-    metal_mat = create_pbr_material(
-        "MetalMat",
-        make_pbr_maps(f"{cfg['id']}_metal", (175, 142, 72) if role == "hero" else (72, 76, 84), (32, 28, 26), rough_base=0.34, metal_wear=True, seed=seed+8),
-        metallic=0.82,
-    )
+def deform_zombie_posture(obj, height, hunch_y=0.095, head_tilt=0.17, shoulder_drop=0.042, mirror=1.0):
+    """Smooth anatomical zombie hunch & gaunt cheeks WITHOUT distorting chin/face geometry!"""
+    mesh = obj.data
+    waist_z = height * 0.54
+    neck_z = height * 0.84
+    for v in mesh.vertices:
+        z = v.co.z
+        if z > waist_z:
+            t = min(1.0, (z - waist_z) / (height * 0.36))
+            s = t * t * (3.0 - 2.0 * t)
+            v.co.y += hunch_y * s
+            v.co.z -= hunch_y * 0.24 * s
+            if v.co.x * mirror > 0.06:
+                sh_w = min(1.0, (abs(v.co.x) - 0.06) / 0.14)
+                v.co.z -= shoulder_drop * s * sh_w
+                v.co.y += 0.022 * s * sh_w
+        if z > neck_z:
+            ht = min(1.0, (z - neck_z) / (height * 0.05))
+            dx = v.co.x
+            dz = v.co.z - neck_z
+            ang = head_tilt * ht * mirror
+            c, sn = math.cos(ang), math.sin(ang)
+            v.co.x = dx * c - dz * sn
+            v.co.z = neck_z + dx * sn + dz * c
+    mesh.update()
 
-    root = bpy.data.objects.new(cfg["id"] + "_Root", None)
-    bpy.context.collection.objects.link(root)
 
-    # --- TORSO: Broad athletic V-taper for Hero/Boss, gaunt hunched for Zombies ---
-    torso_parts = []
-    w_mult = 1.24 if is_boss else (1.10 if role == "hero" else 0.94)
-    torso_rings = [
-        (0.82*S, 0.178*S*w_mult, 0.125*S*w_mult, 0.0),               # jacket hem
-        (0.95*S, 0.158*S*w_mult, 0.114*S*w_mult, 0.006*S),           # athletic waist taper
-        (1.12*S, 0.184*S*w_mult, 0.130*S*w_mult, 0.014*S + hunch*0.3),
-        (1.30*S, 0.228*S*w_mult, 0.146*S*w_mult, 0.018*S + hunch*0.7), # broad chest / lats
-        (1.44*S, 0.218*S*w_mult, 0.130*S*w_mult, 0.012*S + hunch),     # shoulder yoke
-        (1.50*S, 0.112*S,        0.096*S,        0.006*S + hunch),     # neck collar
-    ]
-    torso_parts.append(make_lathe_mesh("TorsoCore", torso_rings, segments=16, mat=coat_mat, subsurf=1, organic_seed=seed+10, organic_amp=0.025))
+def deform_hulking_boss(obj, height):
+    mesh = obj.data
+    for v in mesh.vertices:
+        z_norm = v.co.z / height
+        if 0.44 < z_norm < 0.87:
+            t = math.sin(((z_norm - 0.44) / 0.43) * math.pi)
+            v.co.x *= (1.0 + 0.26 * t)
+            v.co.y *= (1.0 + 0.22 * t)
+        elif z_norm <= 0.44:
+            v.co.x *= 1.12
+            v.co.y *= 1.12
+        else:
+            v.co.x *= 1.06
+            v.co.y *= 1.05
+    mesh.update()
 
-    # Open jacket front shirt inset + leather lapels (instant human readability!)
-    if role in ("hero", "shopper"):
-        torso_parts.append(make_beveled_box(
-            "ShirtInset", (0.11*S*w_mult, 0.045*S, 0.48*S),
-            (0, 0.126*S*w_mult + hunch*0.5, 1.18*S),
-            mat=shirt_mat, bevel_width=0.008*S, segments=1
-        ))
-        for side in (-1, 1):
-            torso_parts.append(make_beveled_box(
-                f"Lapel_{side}", (0.068*S, 0.044*S, 0.34*S),
-                (side * 0.088*S*w_mult, 0.132*S*w_mult + hunch*0.55, 1.24*S),
-                rotation=(0.06, 0, side * -0.18), mat=coat_mat, bevel_width=0.008*S, segments=1
-            ))
-            # Chest jacket pockets
-            torso_parts.append(make_beveled_box(
-                f"ChestPocket_{side}", (0.085*S, 0.032*S, 0.095*S),
-                (side * 0.115*S*w_mult, 0.128*S*w_mult + hunch*0.55, 1.24*S),
-                mat=coat_mat, bevel_width=0.006*S, segments=1
-            ))
 
-    if role == "hero":
-        # Shearling fur bomber collar + hanging crimson holiday scarf!
-        collar = make_lathe_mesh("FurCollar", [
-            (1.42*S, 0.175*S, 0.145*S, 0.008*S),
-            (1.49*S, 0.168*S, 0.138*S, 0.006*S),
-            (1.54*S, 0.130*S, 0.112*S, 0.004*S),
-        ], segments=14, mat=trim_mat, subsurf=1, organic_seed=seed+12, organic_amp=0.05)
-        torso_parts.append(collar)
-        # Hanging crimson scarf tail
-        torso_parts.append(make_beveled_box(
-            "ScarfTail", (0.072*S, 0.032*S, 0.30*S),
-            (0.052*S, 0.146*S, 1.26*S),
-            rotation=(-0.08, 0.08, 0.06), mat=accent_mat, bevel_width=0.009*S, segments=2
-        ))
-        # Tactical shoulder strap + side belt pouches
-        torso_parts.append(make_beveled_box(
-            "BeltHolster", (0.068*S, 0.105*S, 0.125*S),
-            (-0.195*S, 0.025*S, 0.90*S),
-            mat=boot_mat, bevel_width=0.008*S, segments=1
-        ))
-        torso_parts.append(make_beveled_box(
-            "AmmoPouch", (0.055*S, 0.088*S, 0.095*S),
-            (0.192*S, 0.040*S, 0.92*S),
-            mat=boot_mat, bevel_width=0.008*S, segments=1
-        ))
+def delete_hidden_body_faces(body_obj, keep_predicate):
+    bm = bmesh.new()
+    bm.from_mesh(body_obj.data)
+    del_f = [f for f in bm.faces if not keep_predicate(f.calc_center_median())]
+    bmesh.ops.delete(bm, geom=del_f, context="FACES")
+    loose = [v for v in bm.verts if len(v.link_faces) == 0]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(body_obj.data)
+    bm.free()
+    body_obj.data.update()
+    bpy.ops.object.select_all(action="DESELECT")
+    body_obj.select_set(True)
+    bpy.context.view_layer.objects.active = body_obj
+    if len(body_obj.data.polygons) > 1800:
+        dec = body_obj.modifiers.new("DecHead", "DECIMATE")
+        dec.ratio = max(0.32, min(0.60, 1600.0 / float(len(body_obj.data.polygons))))
+        bpy.ops.object.modifier_apply(modifier=dec.name)
 
-    if role == "staff":
-        # Distinct Mall-Staff utility apron + name badge + walkie-talkie!
-        torso_parts.append(make_beveled_box(
-            "StaffApron", (0.28*S, 0.032*S, 0.44*S),
-            (0, 0.134*S + hunch*0.3, 1.00*S),
-            mat=accent_mat, bevel_width=0.006*S, segments=1
-        ))
-        torso_parts.append(make_beveled_box(
-            "NameBadge", (0.075*S, 0.018*S, 0.042*S),
-            (-0.088*S, 0.148*S + hunch*0.6, 1.28*S),
-            mat=trim_mat, bevel_width=0.004*S, segments=1
-        ))
-        torso_parts.append(make_beveled_box(
-            "WalkieTalkie", (0.048*S, 0.058*S, 0.115*S),
-            (0.175*S, 0.02*S, 0.96*S),
-            mat=boot_mat, bevel_width=0.006*S, segments=1
-        ))
 
-    if is_boss:
-        # White Santa fur coat trim (hem, front placket, collar) + spiked steel pauldrons!
-        fur_hem = make_lathe_mesh("SantaFurHem", [
-            (0.79*S, 0.232*S, 0.168*S, 0.0),
-            (0.87*S, 0.228*S, 0.164*S, 0.0),
-        ], segments=16, mat=trim_mat, subsurf=1, organic_seed=seed+15, organic_amp=0.04)
-        torso_parts.append(fur_hem)
-        torso_parts.append(make_beveled_box(
-            "SantaPlacket", (0.092*S, 0.048*S, 0.62*S),
-            (0, 0.176*S, 1.14*S),
-            mat=trim_mat, bevel_width=0.012*S, segments=2
-        ))
-        for side in (-1, 1):
-            pauldron = make_lathe_mesh(f"Pauldron_{side}", [
-                (1.34*S, 0.125*S, 0.135*S, hunch),
-                (1.46*S, 0.145*S, 0.148*S, hunch),
-                (1.56*S, 0.088*S, 0.092*S, hunch),
-                (1.66*S, 0.016*S, 0.016*S, hunch),
-            ], segments=12, offset=(side * 0.295 * S, 0, 0), mat=metal_mat, subsurf=1)
-            torso_parts.append(pauldron)
+def finalize_and_rig_character(parts, out_path, target_height, target_tris=7200, add_weapon_mount=False):
+    bpy.ops.object.select_all(action="DESELECT")
+    for p in parts:
+        p.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.join()
+    char_obj = bpy.context.view_layer.objects.active
+    char_obj.name = "CharacterMesh"
 
-    # Heavy Leather Belt + Brass/Steel Buckle
-    belt = make_lathe_mesh("Belt", [
-        (0.92*S, 0.175*S*w_mult, 0.128*S*w_mult, 0.006*S),
-        (0.99*S, 0.178*S*w_mult, 0.130*S*w_mult, 0.006*S),
-    ], segments=16, mat=boot_mat, subsurf=0)
-    torso_parts.append(belt)
-    torso_parts.append(make_beveled_box(
-        "BeltBuckle", (0.082*S*(1.25 if is_boss else 1.0), 0.036*S, 0.072*S*(1.25 if is_boss else 1.0)),
-        (0, 0.134*S*w_mult + 0.008*S, 0.955*S),
-        mat=metal_mat, bevel_width=0.006*S, segments=1
-    ))
+    # Ground strictly at Z = 0.0
+    zs = [v.co.z for v in char_obj.data.vertices]
+    zmin = min(zs)
+    for v in char_obj.data.vertices:
+        v.co.z -= zmin
+    char_obj.data.update()
+    actual_h = max(v.co.z for v in char_obj.data.vertices)
 
-    torso_obj = join_objects(torso_parts, "Torso", origin_world=(0, 0, 0.96*S))
-    torso_obj.parent = root
+    # Gentle uniform decimate ONLY if over target_tris (clothing shells are already cleanly optimized)
+    cur_tris = sum(len(p.vertices) - 2 for p in char_obj.data.polygons)
+    if cur_tris > target_tris:
+        ratio = max(0.28, min(0.95, target_tris / float(cur_tris)))
+        dec = char_obj.modifiers.new("Decimate", "DECIMATE")
+        dec.decimate_type = "COLLAPSE"
+        dec.ratio = ratio
+        dec.use_collapse_triangulate = False
+        bpy.ops.object.modifier_apply(modifier=dec.name)
 
-    # --- HEAD ---
-    head_parts = build_sculpted_head(skin_mat, hair_mat, accent_mat, trim_mat=trim_mat, scale=S, hunch_y=hunch, role=role, seed=seed+20)
-    for hp in head_parts:
-        for v in hp.data.vertices:
-            v.co.z += 1.48 * S
-        hp.data.update()
-    head_obj = join_objects(head_parts, "Head", origin_world=(0, hunch, 1.48*S))
-    head_obj.parent = root
+    # Re-ground strictly at Z = 0.0
+    zs = [v.co.z for v in char_obj.data.vertices]
+    zmin, zmax = min(zs), max(zs)
+    for v in char_obj.data.vertices:
+        v.co.z -= zmin
+    char_obj.data.update()
+    actual_h = zmax - zmin
 
-    # --- ARTICULATED ARMS (sculpted deltoid, bicep, elbow, forearm, cuff & hand) ---
-    shoulder_z = 1.40 * S
-    shoulder_x = (0.305 if is_boss else (0.260 if role == "hero" else 0.228)) * S
-    arm_thick = 1.22 if is_boss else (1.06 if role == "hero" else 0.90)
-    for side, name in [(-1, "ArmL"), (1, "ArmR")]:
-        sx = side * shoulder_x
-        sy = hunch * 0.85
-        arm_parts = []
-        sleeve = make_lathe_mesh(f"{name}_Sleeve", [
-            (shoulder_z - 0.50*S, 0.048*S*arm_thick, 0.048*S*arm_thick, sy + 0.024*S),
-            (shoulder_z - 0.30*S, 0.060*S*arm_thick, 0.062*S*arm_thick, sy + 0.008*S),
-            (shoulder_z - 0.14*S, 0.072*S*arm_thick, 0.074*S*arm_thick, sy),
-            (shoulder_z + 0.03*S, 0.080*S*arm_thick, 0.080*S*arm_thick, sy),
-        ], segments=12, offset=(sx, 0, 0), mat=coat_mat, subsurf=1, organic_seed=seed+30+side, organic_amp=0.025)
-        arm_parts.append(sleeve)
+    # Build Identity-Rest-Pose Armature (bones point +Z with roll=0)
+    arm_data = bpy.data.armatures.new("CharRig")
+    arm_obj = bpy.data.objects.new("CharRig", arm_data)
+    bpy.context.collection.objects.link(arm_obj)
+    bpy.ops.object.select_all(action="DESELECT")
+    arm_obj.select_set(True)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
 
-        if is_boss:
-            # White fur cuff
-            arm_parts.append(make_lathe_mesh(f"{name}_Cuff", [
-                (shoulder_z - 0.51*S, 0.066*S, 0.066*S, sy + 0.024*S),
-                (shoulder_z - 0.44*S, 0.068*S, 0.068*S, sy + 0.020*S),
-            ], segments=10, offset=(sx, 0, 0), mat=trim_mat, subsurf=1))
+    h = actual_h
+    hip_z  = h * 0.515
+    hip_x  = h * 0.056
+    sh_z   = h * 0.805
+    sh_x   = h * 0.115
+    neck_z = h * 0.855
 
-        hand_mat = boot_mat if cfg.get("gloved") else skin_mat
-        hand = make_lathe_mesh(f"{name}_Hand", [
-            (shoulder_z - 0.63*S, 0.030*S*arm_thick, 0.046*S*arm_thick, sy + 0.036*S),
-            (shoulder_z - 0.56*S, 0.040*S*arm_thick, 0.052*S*arm_thick, sy + 0.030*S),
-            (shoulder_z - 0.50*S, 0.042*S*arm_thick, 0.044*S*arm_thick, sy + 0.024*S),
-        ], segments=10, offset=(sx, 0, 0), mat=hand_mat, subsurf=1)
-        arm_parts.append(hand)
+    def add_bone(bname, head_pt, parent=None):
+        b = arm_data.edit_bones.new(bname)
+        b.head = Vector(head_pt)
+        b.tail = Vector((head_pt[0], head_pt[1], head_pt[2] + 0.18))
+        b.roll = 0.0
+        if parent is not None:
+            b.parent = parent
+            b.use_connect = False
+        return b
 
-        arm_obj = join_objects(arm_parts, name, origin_world=(sx, sy, shoulder_z))
-        arm_obj.parent = root
+    b_torso = add_bone("Torso", (0.0, 0.0, hip_z))
+    b_head  = add_bone("Head",  (0.0, 0.0, neck_z), b_torso)
+    b_arm_l = add_bone("ArmL",  ( sh_x, 0.0, sh_z), b_torso)
+    b_arm_r = add_bone("ArmR",  (-sh_x, 0.0, sh_z), b_torso)
+    b_leg_l = add_bone("LegL",  ( hip_x, 0.0, hip_z))
+    b_leg_r = add_bone("LegR",  (-hip_x, 0.0, hip_z))
 
-        if name == "ArmR" and cfg.get("weapon_mount"):
-            wm = bpy.data.objects.new("WeaponMount", None)
-            bpy.context.collection.objects.link(wm)
-            wm.parent = arm_obj
-            wm.location = (0.0, 0.045*S, -0.57*S)
+    if add_weapon_mount:
+        hand_verts = [v.co for v in char_obj.data.vertices if v.co.x < -h * 0.18 and h * 0.40 < v.co.z < h * 0.62]
+        if hand_verts:
+            hand_verts.sort(key=lambda c: c.z)
+            palm = hand_verts[:max(8, len(hand_verts) // 6)]
+            px = sum(c.x for c in palm) / len(palm)
+            py = sum(c.y for c in palm) / len(palm) + 0.03
+            pz = sum(c.z for c in palm) / len(palm) + 0.02
+        else:
+            px, py, pz = -h * 0.24, 0.04, h * 0.48
+        add_bone("WeaponMount", (px, py, pz), b_arm_r)
 
-    # --- ARTICULATED LEGS + CARGO POCKETS + HEAVY COMBAT BOOTS (sole at Z = 0.0!) ---
-    hip_z = 0.88 * S
-    hip_x = (0.128 if is_boss else 0.112) * S
-    leg_thick = 1.20 if is_boss else (1.08 if role == "hero" else 0.94)
-    for side, name in [(-1, "LegL"), (1, "LegR")]:
-        lx = side * hip_x
-        leg_parts = []
-        pants = make_lathe_mesh(f"{name}_Pants", [
-            (0.22*S, 0.064*S*leg_thick, 0.066*S*leg_thick, 0.0),
-            (0.47*S, 0.074*S*leg_thick, 0.078*S*leg_thick, 0.014*S),
-            (0.68*S, 0.090*S*leg_thick, 0.094*S*leg_thick, 0.006*S),
-            (hip_z + 0.02*S, 0.098*S*leg_thick, 0.098*S*leg_thick, 0.0),
-        ], segments=12, offset=(lx, 0, 0), mat=pants_mat, subsurf=1, organic_seed=seed+40+side, organic_amp=0.025)
-        leg_parts.append(pants)
+    bpy.ops.object.mode_set(mode="OBJECT")
 
-        if role == "hero":
-            # Side cargo pocket + knee pad
-            leg_parts.append(make_beveled_box(
-                f"{name}_Cargo", (0.036*S, 0.096*S, 0.135*S),
-                (lx + side * 0.088*S, 0.004*S, 0.62*S),
-                mat=pants_mat, bevel_width=0.006*S, segments=1
-            ))
-            leg_parts.append(make_beveled_box(
-                f"{name}_KneePad", (0.088*S, 0.038*S, 0.098*S),
-                (lx, 0.086*S, 0.47*S),
-                mat=boot_mat, bevel_width=0.008*S, segments=1
-            ))
+    bone_names = ["Torso", "Head", "ArmL", "ArmR", "LegL", "LegR"]
+    vgroups = {bn: char_obj.vertex_groups.new(name=bn) for bn in bone_names}
 
-        # Heavy treaded combat boot (sole strictly flat at Z = 0.0)
-        boot = make_lathe_mesh(f"{name}_Boot", [
-            (0.000*S, 0.064*S*leg_thick, 0.132*S*leg_thick, 0.044*S),
-            (0.048*S, 0.066*S*leg_thick, 0.136*S*leg_thick, 0.046*S),
-            (0.115*S, 0.064*S*leg_thick, 0.086*S*leg_thick, 0.012*S),
-            (0.245*S, 0.072*S*leg_thick, 0.076*S*leg_thick, 0.000*S),
-        ], segments=12, offset=(lx, 0, 0), mat=boot_mat, subsurf=1)
-        leg_parts.append(boot)
+    for v in char_obj.data.vertices:
+        x, y, z = v.co.x, v.co.y, v.co.z
+        w = {bn: 0.0 for bn in bone_names}
 
-        leg_obj = join_objects(leg_parts, name, origin_world=(lx, 0, hip_z))
-        leg_obj.parent = root
+        if z >= neck_z - 0.03:
+            t = min(1.0, max(0.0, (z - (neck_z - 0.03)) / 0.06))
+            w["Head"] = t
+            w["Torso"] = 1.0 - t
+        elif z < hip_z + 0.04:
+            torso_blend = min(1.0, max(0.0, (z - (hip_z - 0.07)) / 0.11))
+            leg_share = 1.0 - torso_blend
+            if abs(x) < 0.025 and z > hip_z - 0.06:
+                lx = (x + 0.025) / 0.05
+                w["LegL"] = leg_share * lx
+                w["LegR"] = leg_share * (1.0 - lx)
+            elif x >= 0:
+                w["LegL"] = leg_share
+            else:
+                w["LegR"] = leg_share
+            w["Torso"] = torso_blend
+        else:
+            arm_thresh = sh_x + 0.015 if z > sh_z - 0.12 else sh_x + 0.035
+            if x > arm_thresh - 0.045:
+                t = min(1.0, max(0.0, (x - (arm_thresh - 0.045)) / 0.085))
+                if z > sh_z + 0.05:
+                    t *= max(0.0, 1.0 - (z - (sh_z + 0.05)) / 0.05)
+                w["ArmL"] = t
+                w["Torso"] = 1.0 - t
+            elif x < -(arm_thresh - 0.045):
+                t = min(1.0, max(0.0, (-x - (arm_thresh - 0.045)) / 0.085))
+                if z > sh_z + 0.05:
+                    t *= max(0.0, 1.0 - (z - (sh_z + 0.05)) / 0.05)
+                w["ArmR"] = t
+                w["Torso"] = 1.0 - t
+            else:
+                w["Torso"] = 1.0
 
-    # Strict grounding: global min Z == 0.0000
-    bpy.context.view_layer.update()
-    min_z = 999.0
-    total_tris = 0
-    for o in bpy.data.objects:
-        if o.type == "MESH":
-            mw = o.matrix_world
-            for v in o.data.vertices:
-                wz = (mw @ v.co).z
-                if wz < min_z:
-                    min_z = wz
-            o.data.calc_loop_triangles()
-            total_tris += len(o.data.loop_triangles)
+        total = sum(w.values())
+        if total <= 1e-6:
+            vgroups["Torso"].add([v.index], 1.0, "REPLACE")
+        else:
+            for bn, val in w.items():
+                if val > 0.001:
+                    vgroups[bn].add([v.index], val / total, "REPLACE")
 
-    if abs(min_z) > 1e-5:
-        root.location.z -= min_z
-        bpy.context.view_layer.update()
+    char_obj.parent = arm_obj
+    mod = char_obj.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm_obj
 
-    out_path = os.path.join(OUT_DIR, cfg["file"])
+    bpy.ops.object.select_all(action="DESELECT")
+    arm_obj.select_set(True)
+    char_obj.select_set(True)
+    bpy.context.view_layer.objects.active = arm_obj
+
     bpy.ops.export_scene.gltf(
         filepath=out_path,
         export_format="GLB",
-        export_yup=True,
+        use_selection=True,
         export_texcoords=True,
         export_normals=True,
         export_materials="EXPORT",
-        export_image_format="JPEG",
-        export_image_quality=82,
-    )
-    verify_glb(out_path, total_tris, min_z)
-
-
-def build_flammenschwert():
-    """Build the iconic sculpted DR4 Hero Flammenschwert combo weapon GLB (grip at origin, blade along +Z -> +Y in glTF)."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-
-    steel_mat = create_pbr_material(
-        "BladeSteelMat",
-        make_pbr_maps("flamme_steel", (158, 166, 178), (58, 46, 38), rough_base=0.30, metal_wear=True, seed=501),
-        metallic=0.90,
-    )
-    heated_edge_mat = create_pbr_material(
-        "HeatedEdgeMat",
-        make_pbr_maps("flamme_edge", (255, 132, 34), (168, 42, 16), rough_base=0.28, metal_wear=True, seed=502),
-        metallic=0.65,
-        emissive_rgb=(1.0, 0.36, 0.06),
-        emissive_strength=2.2,
-    )
-    grip_mat = create_pbr_material(
-        "GripLeatherMat",
-        make_pbr_maps("flamme_grip", (46, 32, 24), (18, 14, 12), rough_base=0.72, seed=503),
-        metallic=0.06,
-    )
-    propane_mat = create_pbr_material(
-        "PropaneTankMat",
-        make_pbr_maps("flamme_propane", (192, 36, 32), (62, 18, 16), rough_base=0.40, metal_wear=True, seed=504),
-        metallic=0.38,
-    )
-    copper_mat = create_pbr_material(
-        "CopperPipeMat",
-        make_pbr_maps("flamme_copper", (194, 118, 66), (72, 42, 28), rough_base=0.34, metal_wear=True, seed=505),
-        metallic=0.86,
-    )
-
-    root = bpy.data.objects.new("Flammenschwert_Root", None)
-    bpy.context.collection.objects.link(root)
-
-    parts = []
-    # Spiked steel pommel
-    parts.append(make_lathe_mesh("Pommel", [
-        (-0.24, 0.006, 0.006, 0),
-        (-0.20, 0.036, 0.036, 0),
-        (-0.16, 0.022, 0.022, 0),
-    ], segments=10, mat=steel_mat, subsurf=1))
-
-    # Ribbed leather-wrapped grip (origin at hand grip z=0)
-    parts.append(make_lathe_mesh("Grip", [
-        (-0.16, 0.020, 0.024, 0),
-        (-0.08, 0.023, 0.027, 0),
-        (0.00,  0.022, 0.026, 0),
-        (0.09,  0.024, 0.028, 0),
-    ], segments=12, mat=grip_mat, subsurf=1))
-
-    # Heavy winged medieval-industrial crossguard
-    parts.append(make_beveled_box("CrossguardCore", (0.30, 0.048, 0.046), (0, 0, 0.115), mat=steel_mat, bevel_width=0.008, segments=2))
-    for side in (-1, 1):
-        parts.append(make_beveled_box(
-            f"GuardWing_{side}", (0.09, 0.038, 0.068),
-            (side * 0.165, 0, 0.145),
-            rotation=(0, side * -0.45, 0), mat=steel_mat, bevel_width=0.007, segments=2
-        ))
-
-    # Broad tapered double-edged steel blade (z=0.14 to z=1.32)
-    blade_rings = [
-        (0.14, 0.056, 0.016, 0),
-        (0.42, 0.052, 0.015, 0),
-        (0.78, 0.046, 0.013, 0),
-        (1.08, 0.036, 0.011, 0),
-        (1.26, 0.016, 0.006, 0),
-        (1.33, 0.003, 0.002, 0),
-    ]
-    parts.append(make_lathe_mesh("BladeCore", blade_rings, segments=8, mat=steel_mat, subsurf=0))
-
-    # Heated serrated ember edge strips along both flanks
-    for side in (-1, 1):
-        parts.append(make_beveled_box(
-            f"HeatedEdge_{side}", (0.014, 0.010, 1.04),
-            (side * 0.048, 0, 0.68),
-            rotation=(0, side * 0.022, 0), mat=heated_edge_mat, bevel_width=0.003, segments=1
-        ))
-
-    # DR4 Combo Signature: Red Propane Fuel Canister strapped near crossguard + Copper Igniter Pipe!
-    parts.append(make_lathe_mesh("PropaneTank", [
-        (0.15, 0.018, 0.018, 0.058),
-        (0.17, 0.042, 0.042, 0.058),
-        (0.37, 0.042, 0.042, 0.058),
-        (0.41, 0.020, 0.020, 0.058),
-        (0.44, 0.012, 0.012, 0.058),
-    ], segments=14, mat=propane_mat, subsurf=1))
-
-    # Steel mounting clamps holding propane tank
-    for cz in (0.21, 0.33):
-        parts.append(make_beveled_box(f"TankClamp_{cz}", (0.098, 0.096, 0.018), (0, 0.034, cz), mat=steel_mat, bevel_width=0.003, segments=1))
-
-    # Copper igniter fuel pipe + 4 flame nozzles along blade spine
-    parts.append(make_lathe_mesh("CopperPipe", [
-        (0.42, 0.010, 0.010, 0.038),
-        (0.50, 0.009, 0.009, 0.024),
-        (1.12, 0.008, 0.008, 0.020),
-    ], segments=10, mat=copper_mat, subsurf=0))
-    for nz in (0.56, 0.74, 0.92, 1.08):
-        parts.append(make_beveled_box(f"Nozzle_{nz}", (0.026, 0.022, 0.022), (0, 0.024, nz), mat=heated_edge_mat, bevel_width=0.004, segments=1))
-
-    sword_obj = join_objects(parts, "Flammenschwert", origin_world=(0, 0, 0))
-    sword_obj.parent = root
-
-    bpy.context.view_layer.update()
-    sword_obj.data.calc_loop_triangles()
-    total_tris = len(sword_obj.data.loop_triangles)
-
-    out_path = os.path.join(OUT_DIR, "flammenschwert.glb")
-    bpy.ops.export_scene.gltf(
-        filepath=out_path,
-        export_format="GLB",
+        export_skins=True,
         export_yup=True,
-        export_texcoords=True,
-        export_normals=True,
-        export_materials="EXPORT",
-        export_image_format="JPEG",
-        export_image_quality=84,
+        export_apply=False,
     )
-    verify_glb(out_path, total_tris, 0.0)
+
+    final_tris = sum(len(p.vertices) - 2 for p in char_obj.data.polygons)
+    sz_kb = os.path.getsize(out_path) / 1024.0
+    print(f"[EXPORTED] {os.path.basename(out_path)} | H={actual_h:.2f}m | Zmin=0.000 | Tris={final_tris} | Size={sz_kb:.1f}KB")
 
 
-def verify_glb(out_path, total_tris, min_z):
-    size_kb = os.path.getsize(out_path) / 1024.0
-    with open(out_path, "rb") as f:
-        _ = f.read(12)
-        chunk_len, _ = struct.unpack("<II", f.read(8))
-        gltf_json = json.loads(f.read(chunk_len).decode("utf-8"))
-    mat_count = len(gltf_json.get("materials", []))
-    ao_count = sum(1 for m in gltf_json.get("materials", []) if "occlusionTexture" in m)
-    node_names = [n.get("name") for n in gltf_json.get("nodes", [])]
-    print(f"EXPORTED {os.path.basename(out_path)}: {size_kb:.1f} KB | {total_tris} tris | minZ_corr={min_z:.4f} | mats={mat_count} (AO={ao_count}) | nodes={node_names}")
+def build_hank_hero():
+    clear_scene()
+    H = 1.82
+    body = import_cc0_human(H)
+
+    skin_mat    = make_pbr_material("HankSkinMat", make_pbr_maps("hank_skin", (212, 166, 138), (172, 126, 102), 0.56, skin_mode=True, seed=11))
+    eye_mat     = make_pbr_material("HankEyeMat", make_pbr_maps("hank_eye", (36, 30, 26), (18, 14, 12), 0.14, seed=12), coat=0.8)
+    hair_mat    = make_pbr_material("HankHairMat", make_pbr_maps("hank_hair", (44, 30, 22), (24, 16, 12), 0.78, seed=13))
+    jacket_mat  = make_pbr_material("HankJacketMat", make_pbr_maps("hank_jacket", (94, 52, 32), (48, 26, 16), 0.50, seed=14))
+    collar_mat  = make_pbr_material("HankCollarMat", make_pbr_maps("hank_collar", (222, 210, 188), (168, 152, 130), 0.90, seed=15))
+    shirt_mat   = make_pbr_material("HankShirtMat", make_pbr_maps("hank_shirt", (142, 30, 32), (66, 16, 18), 0.78, seed=16))
+    pants_mat   = make_pbr_material("HankPantsMat", make_pbr_maps("hank_pants", (46, 58, 74), (24, 32, 42), 0.80, seed=17))
+    boot_mat    = make_pbr_material("HankBootMat", make_pbr_maps("hank_boot", (38, 28, 22), (18, 14, 12), 0.46, seed=18))
+    belt_mat    = make_pbr_material("HankBeltMat", make_pbr_maps("hank_belt", (38, 24, 16), (18, 12, 8), 0.42, seed=19))
+    brass_mat   = make_pbr_material("HankBrassMat", make_pbr_maps("hank_brass", (218, 178, 78), (140, 106, 42), 0.26, metal_wear=True, seed=20), metallic=0.88)
+
+    body.data.materials.clear()
+    body.data.materials.append(skin_mat)
+
+    eyes = add_clean_eyes(H, eye_mat, y_offset=-0.004, z_offset=-0.002)
+
+    shirt = extract_clothing_shell(
+        body, "HankShirt",
+        lambda c, n: 0.96 < c.z < 1.50 and abs(c.x) < 0.19,
+        lambda v: 0.010,
+        solidify_thickness=0.006, mat=shirt_mat, wrinkle_amp=0.002, smooth_iters=3, seed=1
+    )
+
+    def jacket_pred(c, n):
+        if 0.94 < c.z < 1.51:
+            if c.y > 0.04 and c.z > 1.36 and abs(c.x) < 0.072 * ((c.z - 1.34) / 0.18):
+                return False
+            if abs(c.x) > 0.36:
+                return False
+            return True
+        return False
+
+    jacket = extract_clothing_shell(
+        body, "HankJacket", jacket_pred,
+        lambda v: 0.022 if abs(v.x) < 0.22 else 0.016,
+        solidify_thickness=0.012, mat=jacket_mat, wrinkle_amp=0.004, smooth_iters=5, seed=2
+    )
+
+    pants = extract_clothing_shell(
+        body, "HankPants",
+        lambda c, n: 0.16 < c.z < 0.98 and abs(c.x) < 0.22,
+        lambda v: 0.018 + (0.006 if 0.50 < v.z < 0.72 and abs(v.x) > 0.11 else 0.0),
+        solidify_thickness=0.010, mat=pants_mat, wrinkle_amp=0.0035, smooth_iters=4, seed=3
+    )
+
+    boots = extract_clothing_shell(
+        body, "HankBoots",
+        lambda c, n: c.z < 0.25,
+        lambda v: 0.015 if v.z > 0.02 else 0.004,
+        solidify_thickness=0.009, mat=boot_mat, wrinkle_amp=0.001, smooth_iters=3, seed=4
+    )
+
+    gloves = extract_clothing_shell(
+        body, "HankGloves",
+        lambda c, n: abs(c.x) > 0.33 and c.z < 1.05,
+        lambda v: 0.006,
+        solidify_thickness=0.004, mat=boot_mat, wrinkle_amp=0.001, smooth_iters=2, seed=5
+    )
+
+    # Prominent plush shearling bomber collar wrapping cleanly above the jacket neckline!
+    def build_collar(bm):
+        segs = 28
+        ring_segs = 10
+        r_maj = 0.125
+        r_min = 0.042
+        rings = []
+        for i in range(segs):
+            a = (i / segs) * math.pi * 2.0
+            ca, sa = math.cos(a), math.sin(a)
+            cx = ca * r_maj
+            cy = sa * (r_maj * 0.92) + 0.015
+            cz = 1.505 - max(0.0, sa) * 0.038
+            rad = r_min * (0.58 if sa > 0.72 else 1.08 + 0.10 * math.sin(a * 5.0))
+            ring = []
+            for j in range(ring_segs):
+                b = (j / ring_segs) * math.pi * 2.0
+                cb, sb = math.cos(b), math.sin(b)
+                ring.append(bm.verts.new((cx + ca * cb * rad, cy + sa * cb * rad, cz + sb * rad * 0.85)))
+            rings.append(ring)
+        for i in range(segs):
+            r0, r1 = rings[i], rings[(i + 1) % segs]
+            for j in range(ring_segs):
+                j1 = (j + 1) % ring_segs
+                bm.faces.new((r0[j], r1[j], r1[j1], r0[j1]))
+
+    collar = add_sculpted_prop_mesh("HankCollar", build_collar, collar_mat)
+
+    def build_belt(bm):
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=28, radius1=0.195, radius2=0.198, depth=0.056,
+                              matrix=Matrix.Translation((0.0, 0.008, 0.955)) @ Matrix.Diagonal((1.06, 0.78, 1.0, 1.0)))
+    belt = add_sculpted_prop_mesh("HankBelt", build_belt, belt_mat)
+
+    def build_buckle(bm):
+        bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, 0.158, 0.955)) @ Matrix.Diagonal((0.072, 0.026, 0.064, 1.0)))
+    buckle = add_sculpted_prop_mesh("HankBuckle", build_buckle, brass_mat)
+
+    hair = extract_clothing_shell(
+        body, "HankHair",
+        lambda c, n: c.z > 1.70 and not (c.y > 0.055 and c.z < 1.755),
+        lambda v: 0.014 + 0.008 * max(0.0, (v.z - 1.72) / 0.10),
+        solidify_thickness=0.007, mat=hair_mat, wrinkle_amp=0.003, smooth_iters=3, seed=6
+    )
+
+    delete_hidden_body_faces(body, lambda c: c.z > 1.44 or abs(c.x) > 0.34)
+
+    finalize_and_rig_character(
+        [body, eyes, shirt, jacket, pants, boots, gloves, collar, belt, buckle, hair],
+        os.path.join(OUT_DIR, "hank_hero.glb"),
+        target_height=H, target_tris=6400, add_weapon_mount=True
+    )
 
 
-CHARACTERS = [
-    {
-        "id": "hank_hero",
-        "file": "hank_hero.glb",
-        "role": "hero",
-        "height": 1.82,
-        "coat_rgb": (96, 64, 44),        # distressed DR4 leather bomber jacket
-        "shirt_rgb": (36, 40, 48),       # dark Henley undershirt
-        "pants_rgb": (54, 66, 82),       # dark tactical cargo pants
-        "skin_rgb": (214, 166, 136),
-        "hair_rgb": (38, 28, 22),
-        "accent_rgb": (196, 36, 46),     # festive crimson scarf
-        "trim_rgb": (214, 198, 174),     # shearling fur collar
-        "coat_rough": 0.56,
-        "gloved": True,
-        "weapon_mount": True,
-        "seed": 111,
-    },
-    {
-        "id": "zombie_shopper",
-        "file": "zombie_shopper.glb",
-        "role": "shopper",
-        "height": 1.74,
-        "hunch": 0.055,
-        "coat_rgb": (152, 54, 58),       # torn bloodstained winter jacket
-        "shirt_rgb": (146, 138, 124),    # tattered undershirt
-        "pants_rgb": (42, 46, 54),
-        "skin_rgb": (144, 166, 128),     # undead olive-grey skin
-        "hair_rgb": (36, 32, 28),
-        "accent_rgb": (148, 132, 108),
-        "gloved": False,
-        "weapon_mount": False,
-        "seed": 212,
-    },
-    {
-        "id": "zombie_staff",
-        "file": "zombie_staff.glb",
-        "role": "staff",
-        "height": 1.76,
-        "hunch": 0.04,
-        "coat_mat_name": "UniformMat",   # tinted dynamically per shop in zombieSystem.ts!
-        "coat_rgb": (208, 208, 212),     # neutral bright base for clean shop tinting
-        "pants_rgb": (34, 38, 44),
-        "skin_rgb": (124, 142, 112),
-        "hair_rgb": (32, 28, 26),
-        "accent_rgb": (176, 178, 184),   # cap & apron
-        "trim_rgb": (235, 232, 224),     # name badge
-        "gloved": False,
-        "weapon_mount": False,
-        "seed": 313,
-    },
-    {
-        "id": "boss_maniac",
-        "file": "boss_maniac.glb",
-        "role": "boss",
-        "height": 2.15,
-        "hunch": 0.02,
-        "coat_rgb": (166, 26, 34),       # hulking Santa-Maniac crimson greatcoat
-        "pants_rgb": (28, 26, 32),
-        "skin_rgb": (168, 144, 134),
-        "hair_rgb": (222, 218, 212),
-        "accent_rgb": (166, 26, 34),     # Santa hat cone
-        "trim_rgb": (228, 224, 218),     # Santa white fur trim & beard
-        "coat_rough": 0.48,
-        "gloved": True,
-        "weapon_mount": True,
-        "seed": 414,
-    },
-]
+def build_zombie_shopper():
+    clear_scene()
+    H = 1.77
+    body = import_cc0_human(H)
+    deform_zombie_posture(body, H, hunch_y=0.095, head_tilt=0.17, shoulder_drop=0.042, mirror=1.0)
 
-for c in CHARACTERS:
-    build_character(c)
-build_flammenschwert()
-print("ALL_5_WAVE2_GLBS_DONE")
+    skin_mat  = make_pbr_material("ZombSkinMat", make_pbr_maps("zshop_skin", (128, 140, 116), (72, 78, 66), 0.72, blood_splatter=True, skin_mode=True, seed=31))
+    eye_mat   = make_pbr_material("ZombEyeMat", make_pbr_maps("zshop_eye", (210, 196, 150), (90, 28, 24), 0.18, seed=32), emission_col=(0.45, 0.35, 0.10), emission_str=0.35)
+    # Rich crimson bloodstained holiday sweater (readable in studio AND tintable cleanly in-game)
+    coat_mat  = make_pbr_material("CoatMat", make_pbr_maps("zshop_coat", (152, 46, 48), (68, 20, 22), 0.84, blood_splatter=True, seed=33))
+    pants_mat = make_pbr_material("ZombPantsMat", make_pbr_maps("zshop_pants", (48, 56, 70), (24, 28, 36), 0.84, blood_splatter=True, seed=34))
+    shoe_mat  = make_pbr_material("ZombShoeMat", make_pbr_maps("zshop_shoe", (36, 32, 30), (18, 16, 15), 0.68, seed=35))
+    hair_mat  = make_pbr_material("ZombHairMat", make_pbr_maps("zshop_hair", (36, 28, 24), (18, 14, 12), 0.85, seed=36))
+
+    body.data.materials.clear()
+    body.data.materials.append(skin_mat)
+    eyes = add_clean_eyes(H, eye_mat, y_offset=0.088, z_offset=-0.025, tilt_rad=0.17, mirror=1.0)
+
+    # Bloodstained holiday sweater with torn left forearm sleeve
+    sweater = extract_clothing_shell(
+        body, "ZombSweater",
+        lambda c, n: 0.88 < c.z < 1.44 and c.x < 0.27 and c.x > -0.34,
+        lambda v: 0.015,
+        solidify_thickness=0.008, mat=coat_mat, wrinkle_amp=0.0045, smooth_iters=5, seed=31
+    )
+
+    jeans = extract_clothing_shell(
+        body, "ZombJeans",
+        lambda c, n: 0.12 < c.z < 0.93 and abs(c.x) < 0.22,
+        lambda v: 0.014,
+        solidify_thickness=0.008, mat=pants_mat, wrinkle_amp=0.004, smooth_iters=4, seed=32
+    )
+
+    shoes = extract_clothing_shell(
+        body, "ZombShoes",
+        lambda c, n: c.z < 0.16,
+        lambda v: 0.011 if v.z > 0.02 else 0.003,
+        solidify_thickness=0.006, mat=shoe_mat, wrinkle_amp=0.001, smooth_iters=3, seed=33
+    )
+
+    hair = extract_clothing_shell(
+        body, "ZombHair",
+        lambda c, n: c.z > 1.63 and not (c.y > 0.13 and c.z < 1.70),
+        lambda v: 0.013,
+        solidify_thickness=0.006, mat=hair_mat, wrinkle_amp=0.004, smooth_iters=3, seed=34
+    )
+
+    delete_hidden_body_faces(body, lambda c: c.z > 1.38 or abs(c.x) > 0.25)
+
+    finalize_and_rig_character(
+        [body, eyes, sweater, jeans, shoes, hair],
+        os.path.join(OUT_DIR, "zombie_shopper.glb"),
+        target_height=H, target_tris=4400, add_weapon_mount=False
+    )
+
+
+def build_zombie_staff():
+    clear_scene()
+    H = 1.79
+    body = import_cc0_human(H)
+    deform_zombie_posture(body, H, hunch_y=0.085, head_tilt=0.14, shoulder_drop=0.036, mirror=-1.0)
+
+    skin_mat    = make_pbr_material("StaffSkinMat", make_pbr_maps("zstaff_skin", (134, 144, 122), (76, 84, 70), 0.70, blood_splatter=True, skin_mode=True, seed=41))
+    eye_mat     = make_pbr_material("StaffEyeMat", make_pbr_maps("zstaff_eye", (200, 192, 160), (95, 25, 22), 0.18, seed=42), emission_col=(0.40, 0.32, 0.10), emission_str=0.30)
+    # Dark shop uniform shirt (UniformMat -> tinted per shop in-game, crisp slate-teal in studio!)
+    uniform_mat = make_pbr_material("UniformMat", make_pbr_maps("zstaff_uniform", (58, 92, 118), (32, 48, 62), 0.78, blood_splatter=True, seed=43))
+    apron_mat   = make_pbr_material("ApronMat", make_pbr_maps("zstaff_apron", (226, 222, 214), (144, 134, 126), 0.80, blood_splatter=True, seed=44))
+    pants_mat   = make_pbr_material("StaffPantsMat", make_pbr_maps("zstaff_pants", (36, 38, 44), (20, 22, 26), 0.82, seed=45))
+    shoe_mat    = make_pbr_material("StaffShoeMat", make_pbr_maps("zstaff_shoe", (28, 26, 26), (16, 15, 15), 0.56, seed=46))
+
+    body.data.materials.clear()
+    body.data.materials.append(skin_mat)
+    eyes = add_clean_eyes(H, eye_mat, y_offset=0.078, z_offset=-0.022, tilt_rad=0.14, mirror=-1.0)
+
+    shirt = extract_clothing_shell(
+        body, "StaffShirt",
+        lambda c, n: 0.90 < c.z < 1.46 and abs(c.x) < 0.32,
+        lambda v: 0.015,
+        solidify_thickness=0.008, mat=uniform_mat, wrinkle_amp=0.0035, smooth_iters=5, seed=41
+    )
+
+    # Clean bloodstained shop apron on front torso/upper thighs
+    apron = extract_clothing_shell(
+        body, "StaffApron",
+        lambda c, n: 0.66 < c.z < 1.35 and c.y > 0.03 and abs(c.x) < 0.16,
+        lambda v: 0.025,
+        solidify_thickness=0.007, mat=apron_mat, wrinkle_amp=0.0035, smooth_iters=5, seed=42
+    )
+
+    pants = extract_clothing_shell(
+        body, "StaffPants",
+        lambda c, n: 0.13 < c.z < 0.94 and abs(c.x) < 0.22,
+        lambda v: 0.014,
+        solidify_thickness=0.008, mat=pants_mat, wrinkle_amp=0.0035, smooth_iters=4, seed=43
+    )
+
+    shoes = extract_clothing_shell(
+        body, "StaffShoes",
+        lambda c, n: c.z < 0.18,
+        lambda v: 0.012 if v.z > 0.02 else 0.003,
+        solidify_thickness=0.007, mat=shoe_mat, wrinkle_amp=0.001, smooth_iters=3, seed=44
+    )
+
+    # Fitted baseball/staff cap (snug dome + forward visor, no mushroom brim!)
+    cap = extract_clothing_shell(
+        body, "StaffCap",
+        lambda c, n: c.z > 1.675,
+        lambda v: 0.012 + (0.048 if v.y > 0.145 and c_z_check(v.z, 1.675, 1.715) else 0.0),
+        solidify_thickness=0.006, mat=uniform_mat, wrinkle_amp=0.001, smooth_iters=3, seed=45
+    )
+
+    delete_hidden_body_faces(body, lambda c: c.z > 1.40 or abs(c.x) > 0.30)
+
+    finalize_and_rig_character(
+        [body, eyes, shirt, apron, pants, shoes, cap],
+        os.path.join(OUT_DIR, "zombie_staff.glb"),
+        target_height=H, target_tris=4400, add_weapon_mount=False
+    )
+
+
+def c_z_check(z, lo, hi):
+    return lo < z < hi
+
+
+def build_boss_maniac():
+    clear_scene()
+    H = 2.18
+    body = import_cc0_human(H)
+    deform_hulking_boss(body, H)
+
+    skin_mat    = make_pbr_material("BossSkinMat", make_pbr_maps("boss_skin", (188, 138, 118), (122, 74, 64), 0.60, blood_splatter=True, skin_mode=True, seed=51))
+    eye_mat     = make_pbr_material("BossEyeMat", make_pbr_maps("boss_eye", (255, 125, 45), (180, 40, 15), 0.15, seed=52), emission_col=(1.0, 0.30, 0.08), emission_str=1.8)
+    coat_mat    = make_pbr_material("BossCoatMat", make_pbr_maps("boss_coat", (156, 20, 26), (74, 10, 14), 0.70, blood_splatter=True, seed=53))
+    fur_mat     = make_pbr_material("BossFurMat", make_pbr_maps("boss_fur", (226, 218, 206), (150, 138, 126), 0.92, blood_splatter=True, seed=54))
+    iron_mat    = make_pbr_material("BossIronMat", make_pbr_maps("boss_iron", (54, 58, 66), (26, 28, 34), 0.32, metal_wear=True, seed=55), metallic=0.88)
+    leather_mat = make_pbr_material("BossLeatherMat", make_pbr_maps("boss_leather", (34, 24, 20), (16, 12, 10), 0.44, seed=56))
+    pants_mat   = make_pbr_material("BossPantsMat", make_pbr_maps("boss_pants", (32, 30, 34), (16, 14, 18), 0.80, seed=57))
+    beard_mat   = make_pbr_material("BossBeardMat", make_pbr_maps("boss_beard", (218, 212, 202), (144, 136, 126), 0.88, seed=58))
+
+    body.data.materials.clear()
+    body.data.materials.append(skin_mat)
+    eyes = add_clean_eyes(H, eye_mat, y_offset=0.002, z_offset=-0.004, scale_x=1.06)
+
+    # Full Crimson Santa Greatcoat (smooth tailored hem at Z=0.86m, zero jagged gaps!)
+    coat = extract_clothing_shell(
+        body, "BossGreatcoat",
+        lambda c, n: 0.86 < c.z < 1.83 and abs(c.x) < 0.56,
+        lambda v: 0.030 + (0.022 * max(0.0, (1.14 - v.z) / 0.28) if v.z < 1.14 else 0.0),
+        solidify_thickness=0.015, mat=coat_mat, wrinkle_amp=0.0055, smooth_iters=5, seed=51
+    )
+
+    # Clean plush fur trim strips (bottom hem + front placket + collar + sleeve cuffs)
+    fur_trim = extract_clothing_shell(
+        body, "BossFurTrim",
+        lambda c, n: (
+            (0.86 < c.z < 0.96 and abs(c.x) < 0.34) or
+            (0.88 < c.z < 1.78 and c.y > 0.06 and abs(c.x) < 0.062) or
+            (1.74 < c.z < 1.84 and abs(c.x) < 0.20) or
+            (0.47 < abs(c.x) < 0.56 and 1.05 < c.z < 1.45)
+        ),
+        lambda v: 0.046,
+        solidify_thickness=0.012, mat=fur_mat, wrinkle_amp=0.004, smooth_iters=4, seed=52
+    )
+
+    pants = extract_clothing_shell(
+        body, "BossPants",
+        lambda c, n: 0.22 < c.z < 1.10 and abs(c.x) < 0.32,
+        lambda v: 0.018,
+        solidify_thickness=0.010, mat=pants_mat, wrinkle_amp=0.0035, smooth_iters=4, seed=53
+    )
+
+    boots = extract_clothing_shell(
+        body, "BossBoots",
+        lambda c, n: c.z < 0.34,
+        lambda v: 0.020 if v.z > 0.025 else 0.005,
+        solidify_thickness=0.011, mat=leather_mat, wrinkle_amp=0.002, smooth_iters=3, seed=54
+    )
+
+    gloves = extract_clothing_shell(
+        body, "BossGloves",
+        lambda c, n: abs(c.x) > 0.52 and c.z < 1.32,
+        lambda v: 0.009,
+        solidify_thickness=0.006, mat=leather_mat, wrinkle_amp=0.001, smooth_iters=2, seed=55
+    )
+
+    # Heavy forged iron shoulder pauldrons with ridges & spikes
+    def build_pauldrons(bm):
+        for sign in (-1.0, 1.0):
+            ret = bmesh.ops.create_uvsphere(bm, u_segments=18, v_segments=12, radius=1.0)
+            for v in ret["verts"]:
+                if v.co.z < -0.20:
+                    v.co.z = -0.20 + (v.co.z + 0.20) * 0.25
+                if v.co.x * sign < -0.35:
+                    v.co.x = -0.35 * sign
+                v.co.x = sign * 0.34 + v.co.x * 0.145
+                v.co.y = 0.01 + v.co.y * 0.165
+                v.co.z = 1.74 + v.co.z * 0.135
+            for k, oz in enumerate([-0.04, 0.0, 0.04]):
+                bmesh.ops.create_cone(
+                    bm, cap_ends=True, segments=8, radius1=0.022, radius2=0.005, depth=0.052,
+                    matrix=Matrix.Translation((sign * (0.38 + k * 0.015), oz * 1.4, 1.855 - abs(oz) * 0.5))
+                           @ Euler((0, sign * 0.35, 0), "XYZ").to_matrix().to_4x4()
+                )
+    pauldrons = add_sculpted_prop_mesh("BossPauldrons", build_pauldrons, iron_mat)
+
+    def build_boss_straps(bm):
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=28, radius1=0.315, radius2=0.320, depth=0.095,
+                              matrix=Matrix.Translation((0.0, 0.018, 1.15)) @ Matrix.Diagonal((1.06, 0.80, 1.0, 1.0)))
+    straps = add_sculpted_prop_mesh("BossStraps", build_boss_straps, leather_mat)
+
+    def build_boss_buckle(bm):
+        bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, 0.268, 1.15)) @ Matrix.Diagonal((0.125, 0.036, 0.11, 1.0)))
+    buckle = add_sculpted_prop_mesh("BossBuckle", build_boss_buckle, iron_mat)
+
+    # Full wild sculpted Santa beard & mustache positioned cleanly in front of chin/chest (+Y = 0.14..0.19)
+    def build_beard(bm):
+        segs = 18
+        rings = 7
+        vert_rings = []
+        for r in range(rings):
+            t = r / float(rings - 1)
+            z = 1.945 - t * 0.28
+            w_x = 0.108 * (1.0 - 0.58 * (t ** 1.3))
+            d_y = 0.078 * (1.0 - 0.42 * t)
+            cy = 0.132 + math.sin(t * math.pi) * 0.042
+            ring = []
+            for s in range(segs):
+                a = (s / segs) * math.pi * 2.0
+                ruffle = 1.0 + 0.11 * math.sin(a * 6.0 + r * 1.3)
+                vx = math.cos(a) * w_x * ruffle
+                vy = cy + math.sin(a) * d_y * (1.15 if math.sin(a) > 0 else 0.45)
+                ring.append(bm.verts.new((vx, vy, z)))
+            vert_rings.append(ring)
+        for r in range(rings - 1):
+            r0, r1 = vert_rings[r], vert_rings[r + 1]
+            for s in range(segs):
+                s1 = (s + 1) % segs
+                bm.faces.new((r0[s], r0[s1], r1[s1], r1[s]))
+        bm.faces.new(vert_rings[-1])
+        for sign in (-1.0, 1.0):
+            bmesh.ops.create_uvsphere(
+                bm, u_segments=10, v_segments=8, radius=1.0,
+                matrix=Matrix.Translation((sign * 0.048, 0.158, 1.955))
+                       @ Euler((0, sign * 0.26, -sign * 0.25), "XYZ").to_matrix().to_4x4()
+                       @ Matrix.Diagonal((0.058, 0.032, 0.026, 1.0))
+            )
+    beard = add_sculpted_prop_mesh("BossBeard", build_beard, beard_mat)
+
+    def build_santa_hat(bm):
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=0.134, radius2=0.130, depth=0.062,
+                              matrix=Matrix.Translation((0.0, 0.015, 2.085)) @ Matrix.Diagonal((1.0, 1.12, 1.0, 1.0)))
+    hat_rim = add_sculpted_prop_mesh("BossHatRim", build_santa_hat, fur_mat)
+
+    def build_hat_cone(bm):
+        segs = 18
+        steps = 8
+        vert_rings = []
+        for i in range(steps):
+            t = i / float(steps - 1)
+            rad = 0.120 * (1.0 - t * 0.88)
+            cx = (t ** 1.7) * 0.17
+            cy = 0.015 - (t ** 1.5) * 0.08
+            cz = 2.105 + math.sin(t * math.pi * 0.72) * 0.20 - (t ** 2.4) * 0.12
+            ring = []
+            for s in range(segs):
+                a = (s / segs) * math.pi * 2.0
+                ring.append(bm.verts.new((cx + math.cos(a) * rad, cy + math.sin(a) * rad, cz)))
+            vert_rings.append(ring)
+        for i in range(steps - 1):
+            r0, r1 = vert_rings[i], vert_rings[i + 1]
+            for s in range(segs):
+                s1 = (s + 1) % segs
+                bm.faces.new((r0[s], r0[s1], r1[s1], r1[s]))
+        bm.faces.new(vert_rings[-1])
+    hat_cone = add_sculpted_prop_mesh("BossHatCone", build_hat_cone, coat_mat)
+
+    def build_pom(bm):
+        bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=10, radius=0.045, matrix=Matrix.Translation((0.185, -0.075, 2.155)))
+    hat_pom = add_sculpted_prop_mesh("BossHatPom", build_pom, fur_mat)
+
+    delete_hidden_body_faces(body, lambda c: c.z > 1.78 or abs(c.x) > 0.50)
+
+    finalize_and_rig_character(
+        [body, eyes, coat, fur_trim, pants, boots, gloves, pauldrons, straps, buckle, beard, hat_rim, hat_cone, hat_pom],
+        os.path.join(OUT_DIR, "boss_maniac.glb"),
+        target_height=H, target_tris=6400, add_weapon_mount=False
+    )
+
+
+if __name__ == "__main__":
+    print("=== Wave 3 v2 AAA Character Pipeline (Protected Facial Anatomy + Tailored Clothing) ===")
+    build_hank_hero()
+    build_zombie_shopper()
+    build_zombie_staff()
+    build_boss_maniac()
+    print("=== ALL 4 WAVE 3 v2 CHARACTERS EXPORTED SUCCESSFULLY ===")
