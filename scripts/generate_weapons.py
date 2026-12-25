@@ -673,18 +673,396 @@ def render_weapon_showcase(weapon_names):
     print("[RENDERS COMPLETE] Ready for PIL sheet composite.")
 
 
-if __name__ == "__main__":
-    print("=== Wave 5 Hero Combo-Weapon GLB Generator ===")
-    builders = [
-        ("candy_chainsaw", build_candy_chainsaw),
-        ("tesla_axe",      build_tesla_axe),
-        ("frost_halberd",  build_frost_halberd),
-        ("plasma_katana",  build_plasma_katana),
-        ("sledge_grenade", build_sledge_grenade),
-        ("volt_spear",     build_volt_spear),
+
+# === WAVE 10: 6 MORE HERO COMBO-WEAPON GLBs (13/20 TOTAL) ===
+
+def _ensure_evergreen_tex():
+    """Generate 512px pine-evergreen PBR maps if not already cached in TEX_DIR."""
+    import numpy as np
+    import zlib
+    paths = {k: os.path.join(TEX_DIR, f"w10_evergreen_{k}.png") for k in ("albedo", "rough", "ao", "normal")}
+    if all(os.path.exists(p) for p in paths.values()):
+        return paths
+    size = 512
+    rng = np.random.default_rng(10101)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    # Pine needle directional texture
+    h = 0.5 + 0.18 * np.sin((x * 26.0 + y * 14.0) * math.pi * 2.0) * np.cos((x * 11.0 - y * 19.0) * math.pi * 2.0)
+    h += rng.normal(0.0, 0.08, (size, size)).astype(np.float32)
+    h = np.clip(h, 0.0, 1.0)
+    alb = np.zeros((size, size, 3), dtype=np.float32)
+    alb[..., 0] = (24.0 + h * 30.0) / 255.0
+    alb[..., 1] = (68.0 + h * 54.0) / 255.0
+    alb[..., 2] = (34.0 + h * 26.0) / 255.0
+    rgh = np.clip(0.76 - h * 0.18, 0.35, 0.92)
+    ao  = np.clip(0.55 + h * 0.45, 0.35, 1.0)
+    gy, gx = np.gradient(h)
+    nx, ny, nz = -gx * 2.5, -gy * 2.5, np.ones_like(h)
+    nl = np.sqrt(nx*nx + ny*ny + nz*nz) + 1e-6
+    nor = np.stack([(nx/nl)*0.5+0.5, (ny/nl)*0.5+0.5, (nz/nl)*0.5+0.5], axis=-1)
+
+    def _write_png(path, arr):
+        if arr.ndim == 2:
+            arr = np.stack([arr, arr, arr], axis=-1)
+        u8 = np.clip(arr * 255.0, 0, 255).astype(np.uint8)
+        raw = b"".join(b"\x00" + u8[r].tobytes() for r in range(size))
+        def chunk(tag, data):
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+    _write_png(paths["albedo"], alb)
+    _write_png(paths["rough"], rgh)
+    _write_png(paths["ao"], ao)
+    _write_png(paths["normal"], nor)
+    return paths
+
+
+def make_evergreen_mat():
+    maps = _ensure_evergreen_tex()
+    mat = bpy.data.materials.new("EvergreenWreathMat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Metallic"].default_value = 0.05
+
+    def _load(p, cs):
+        img = bpy.data.images.load(p, check_existing=True)
+        img.colorspace_settings.name = cs
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = img
+        return t
+
+    t_alb = _load(maps["albedo"], "sRGB")
+    t_rgh = _load(maps["rough"], "Non-Color")
+    t_ao  = _load(maps["ao"], "Non-Color")
+    t_nor = _load(maps["normal"], "Non-Color")
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 0.5
+    nt.links.new(t_alb.outputs["Color"], mix.inputs[6])
+    nt.links.new(t_ao.outputs["Color"], mix.inputs[7])
+    nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
+    nt.links.new(t_rgh.outputs["Color"], bsdf.inputs["Roughness"])
+    nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nmap.inputs["Strength"].default_value = 0.85
+    nt.links.new(t_nor.outputs["Color"], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    ao_grp = nt.nodes.new("ShaderNodeGroup")
+    ao_grp.node_tree = _get_or_create_gltf_ao_group()
+    nt.links.new(t_ao.outputs["Color"], ao_grp.inputs["Occlusion"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+# === 7. HOLIDAY WREATH SAW (<= 1,100 tris) ===
+def build_holiday_wreath_saw():
+    clear_scene()
+    P = make_palette_mats()
+    evergreen = make_evergreen_mat()
+    mats = [P["dark_steel"], P["worn_steel"], evergreen, P["crimson"], P["brass"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Main grip at origin (0,0,0) + motor housing + shaft neck
+    add_cyl(bm, (0, 0, 0.0), 0.025, 0.025, 0.24, segs=8, mat_idx=0)
+    add_box(bm, (0, -0.07, -0.10), (0.04, 0.12, 0.03), mat_idx=0)
+    add_box(bm, (0, 0.02, 0.22), (0.16, 0.14, 0.24), mat_idx=0)  # motor block
+    add_cyl(bm, (0, 0.0, 0.50), 0.032, 0.028, 0.34, segs=8, mat_idx=0)  # drive shaft
+    add_cyl(bm, (0, 0.0, 0.72), 0.055, 0.055, 0.07, segs=10, rot=(math.pi/2, 0, 0), mat_idx=4)  # brass hub
+
+    # Circular sawblade disc in X-Z plane centered at (0, 0, 0.72)
+    add_cyl(bm, (0, 0, 0.72), 0.21, 0.21, 0.016, segs=16, rot=(math.pi/2, 0, 0), mat_idx=1)
+    # 12 coarse saw teeth around rim
+    for i in range(12):
+        ang = 2.0 * math.pi * i / 12.0
+        tx = math.cos(ang) * 0.232
+        tz = 0.72 + math.sin(ang) * 0.232
+        add_box(bm, (tx, 0, tz), (0.044, 0.012, 0.028), rot=(0, -ang + 0.35, 0), mat_idx=1)
+
+    # Festive evergreen wreath ring framing the blade + brass ornament bands
+    add_ring(bm, (0, 0, 0.72), 0.185, 0.036, segs=14, tube_segs=6, rot=(math.pi/2, 0, 0), mat_idx=2)
+    for i in range(6):
+        ang = 2.0 * math.pi * i / 6.0 + 0.25
+        bx = math.cos(ang) * 0.185
+        bz = 0.72 + math.sin(ang) * 0.185
+        add_cyl(bm, (bx, 0, bz), 0.024, 0.024, 0.078, segs=6, rot=(math.pi/2, 0, 0), mat_idx=4)
+
+    # Crimson festive ribbon bow at bottom of wreath (Z=0.52)
+    add_box(bm, (0, 0.038, 0.53), (0.06, 0.035, 0.05), mat_idx=3)
+    add_box(bm, (-0.075, 0.036, 0.545), (0.11, 0.024, 0.055), rot=(0, 0.28, 0), mat_idx=3)
+    add_box(bm, ( 0.075, 0.036, 0.545), (0.11, 0.024, 0.055), rot=(0, -0.28, 0), mat_idx=3)
+    add_box(bm, (-0.045, 0.034, 0.44), (0.042, 0.018, 0.14), rot=(0, 0.22, 0), mat_idx=3)
+    add_box(bm, ( 0.045, 0.034, 0.44), (0.042, 0.018, 0.14), rot=(0, -0.22, 0), mat_idx=3)
+
+    return finalize_weapon("holiday_wreath_saw", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 0.96),
+    })
+
+
+# === 8. THERMITE SCYTHE (<= 1,100 tris) ===
+def build_thermite_scythe():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["wood"], P["dark_steel"], P["brass"], P["crimson"], P["ember"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Long industrial wooden/steel shaft Z -0.22..1.48 + side ergonomic handle
+    add_cyl(bm, (0, 0, 0.63), 0.024, 0.022, 1.70, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.23), 0.029, 0.026, 0.06, segs=8, mat_idx=2)  # pommel cap
+    add_cyl(bm, (-0.09, 0, 0.52), 0.018, 0.018, 0.18, segs=6, rot=(0, math.pi/2, 0), mat_idx=1)  # side grip
+    add_cyl(bm, (0, 0, 1.44), 0.036, 0.038, 0.12, segs=8, mat_idx=2)  # heavy brass collar
+
+    # Continuous lofted curved industrial scythe blade sweeping toward +X (ZERO gaps!)
+    # Spine points (x, z), inner-edge offset (dx, dz), half-thickness y
+    spine = [
+        (0.00, 1.48,  0.00, -0.105, 0.013),
+        (0.14, 1.47, -0.01, -0.105, 0.012),
+        (0.28, 1.43, -0.03, -0.098, 0.011),
+        (0.41, 1.36, -0.05, -0.086, 0.010),
+        (0.52, 1.26, -0.06, -0.066, 0.008),
+        (0.61, 1.14, -0.05, -0.040, 0.006),
+        (0.66, 1.03, -0.01, -0.008, 0.003),
     ]
+    rings = []
+    for sx, sz, dx, dz, hy in spine:
+        # 4-vert diamond/wedge cross-section: back-top, mid-front, mid-back, glowing cutting edge
+        v_top  = bm.verts.new((sx, 0.0, sz))
+        v_f    = bm.verts.new((sx + dx * 0.55,  hy, sz + dz * 0.55))
+        v_edge = bm.verts.new((sx + dx,        0.0, sz + dz))
+        v_b    = bm.verts.new((sx + dx * 0.55, -hy, sz + dz * 0.55))
+        rings.append((v_top, v_f, v_edge, v_b))
+    for i in range(len(rings) - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        for j in range(4):
+            j1 = (j + 1) % 4
+            f = bm.faces.new((r0[j], r1[j], r1[j1], r0[j1]))
+            # Faces touching v_edge (j=1 and j=2) are glowing orange thermite edge!
+            f.material_index = 4 if j in (1, 2) else 1
+    bm.faces.new(rings[0]).material_index = 1
+    bm.faces.new(list(reversed(rings[-1]))).material_index = 4
+
+    # Strapped crimson thermite canister on upper shaft + brass clamps + feeder tube
+    add_cyl(bm, (-0.065, 0.03, 1.14), 0.046, 0.046, 0.24, segs=10, mat_idx=3)
+    add_cyl(bm, (-0.065, 0.03, 1.27), 0.032, 0.022, 0.04, segs=8, mat_idx=2)  # valve nozzle
+    add_box(bm, (-0.03, 0.015, 1.07), (0.11, 0.09, 0.024), mat_idx=2)  # lower strap
+    add_box(bm, (-0.03, 0.015, 1.21), (0.11, 0.09, 0.024), mat_idx=2)  # upper strap
+    add_cyl(bm, (0.01, 0.02, 1.35), 0.010, 0.010, 0.22, segs=6, rot=(0, 0.65, 0), mat_idx=4)  # glowing thermite feed
+
+    return finalize_weapon("thermite_scythe", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0.62, 0, 1.14),
+    })
+
+
+# === 9. ORNAMENT FLAIL (<= 1,100 tris) ===
+def build_ornament_flail():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["wood"], P["dark_steel"], P["brass"], P["crimson"], P["ember"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Reinforced steel-capped handle Z -0.14..0.54
+    add_cyl(bm, (0, 0, 0.20), 0.025, 0.027, 0.68, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.15), 0.034, 0.028, 0.06, segs=8, mat_idx=1)
+    add_cyl(bm, (0, 0, 0.54), 0.038, 0.034, 0.07, segs=8, mat_idx=2)
+
+    # 5 heavy interlocking steel chain links from Z 0.58 to 0.90
+    for i in range(5):
+        cz = 0.60 + i * 0.068
+        rot = (math.pi/2, 0, 0) if (i % 2 == 0) else (math.pi/2, 0, math.pi/2)
+        add_ring(bm, (0.008 * i, 0, cz), 0.032, 0.011, segs=8, tube_segs=5, rot=rot, mat_idx=1)
+
+    # Heavy spiked festive ornament bauble head centered at (0.04, 0, 1.05)
+    head_c = Vector((0.04, 0, 1.05))
+    # Crown cap & ring attaching bauble to chain
+    add_cyl(bm, (0.04, 0, 0.92), 0.052, 0.062, 0.055, segs=10, mat_idx=2)
+    # Faceted festive bauble sphere (icosphere subdivisions=2 -> 80 tris!)
+    res = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.135, matrix=Matrix.Translation(head_c))
+    sverts = set(res["verts"])
+    for f in bm.faces:
+        if all(v in sverts for v in f.verts):
+            f.material_index = 3  # crimson ornament body
+
+    # Brass decorative equatorial band + glowing explosive ring
+    add_ring(bm, head_c, 0.136, 0.016, segs=12, tube_segs=5, mat_idx=2)
+    add_ring(bm, (0.04, 0, 1.05), 0.140, 0.009, segs=12, tube_segs=5, rot=(math.pi/2, 0, 0), mat_idx=4)
+
+    # 8 heavy steel spikes protruding radially around the bauble
+    spike_dirs = [
+        (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0),
+        (0.7, 0.7, 0.25), (-0.7, 0.7, 0.25), (0.7, -0.7, -0.25), (0, 0, 1),
+    ]
+    for dx, dy, dz in spike_dirs:
+        v = Vector((dx, dy, dz)).normalized()
+        q = Vector((0, 0, 1)).rotation_difference(v)
+        pos = head_c + v * 0.165
+        add_cyl(bm, pos, 0.022, 0.003, 0.085, segs=6, rot=q.to_euler("XYZ"), mat_idx=1)
+
+    return finalize_weapon("ornament_flail", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0.04, 0, 1.24),
+    })
+
+
+# === 10. NAPALM MACE (<= 1,100 tris) ===
+def build_napalm_mace():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["wood"], P["dark_steel"], P["crimson"], P["brass"], P["ember"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Reinforced handle Z -0.16..1.02
+    add_cyl(bm, (0, 0, 0.43), 0.026, 0.028, 1.18, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.17), 0.036, 0.030, 0.07, segs=8, mat_idx=1)
+    add_cyl(bm, (0, 0, 0.96), 0.040, 0.044, 0.12, segs=8, mat_idx=3)
+
+    # Flanged steel mace core at Z 1.12 + 6 sharp vertical steel flanges + top spike
+    add_cyl(bm, (0, 0, 1.12), 0.072, 0.072, 0.24, segs=10, mat_idx=1)
+    for i in range(6):
+        ang = 2.0 * math.pi * i / 6.0
+        fx = math.cos(ang) * 0.095
+        fy = math.sin(ang) * 0.095
+        add_box(bm, (fx, fy, 1.12), (0.090, 0.018, 0.24), rot=(0, 0, ang), mat_idx=1)
+        # Glowing ember tip on each flange
+        ex = math.cos(ang) * 0.135
+        ey = math.sin(ang) * 0.135
+        add_box(bm, (ex, ey, 1.12), (0.022, 0.014, 0.18), rot=(0, 0, ang), mat_idx=4)
+    add_cyl(bm, (0, 0, 1.30), 0.032, 0.004, 0.14, segs=6, mat_idx=1)  # top finial spike
+
+    # Glowing igniter ring wrapping the mace head
+    add_ring(bm, (0, 0, 1.03), 0.115, 0.014, segs=12, tube_segs=5, mat_idx=4)
+
+    # Twin pressurized crimson fuel canisters strapped to upper shaft
+    for side in (-1.0, 1.0):
+        add_cyl(bm, (side * 0.068, 0.02, 0.66), 0.040, 0.040, 0.22, segs=8, mat_idx=2)
+        add_cyl(bm, (side * 0.068, 0.02, 0.78), 0.024, 0.016, 0.04, segs=6, mat_idx=3)
+        add_cyl(bm, (side * 0.048, 0.01, 0.90), 0.009, 0.009, 0.22, segs=6, rot=(0, -side * 0.18, 0), mat_idx=3)
+    add_box(bm, (0, 0.015, 0.60), (0.20, 0.075, 0.024), mat_idx=3)
+    add_box(bm, (0, 0.015, 0.72), (0.20, 0.075, 0.024), mat_idx=3)
+
+    return finalize_weapon("napalm_mace", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 1.37),
+    })
+
+
+# === 11. BLIZZARD STAFF (<= 1,100 tris) ===
+def build_blizzard_staff():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["wood"], P["brass"], P["dark_steel"], P["frost"]]  # 0,1,2,3
+    bm = bmesh.new()
+
+    # Tall ornate cryo-staff shaft Z -0.22..1.38 + decorative brass rings
+    add_cyl(bm, (0, 0, 0.58), 0.024, 0.022, 1.60, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.24), 0.030, 0.010, 0.08, segs=8, mat_idx=1)  # butt ferrule
+    for rz in (0.18, 0.68, 1.16, 1.34):
+        add_ring(bm, (0, 0, rz), 0.030, 0.010, segs=10, tube_segs=5, mat_idx=1)
+
+    # Ornate open brass crown halo + 3 curved brass holding claws at top (Z 1.36..1.66)
+    add_ring(bm, (0, 0, 1.54), 0.135, 0.014, segs=14, tube_segs=5, rot=(math.pi/2, 0, 0), mat_idx=1)
+    for i in range(3):
+        ang = 2.0 * math.pi * i / 3.0
+        cx, cy = math.cos(ang) * 0.08, math.sin(ang) * 0.08
+        add_box(bm, (cx * 0.6, cy * 0.6, 1.41), (0.024, 0.024, 0.12), rot=(math.sin(ang)*0.45, -math.cos(ang)*0.45, 0), mat_idx=1)
+        add_box(bm, (cx * 1.1, cy * 1.1, 1.53), (0.022, 0.022, 0.14), rot=(-math.sin(ang)*0.25, math.cos(ang)*0.25, 0), mat_idx=1)
+
+    # Jagged glowing ice-blue crystal cluster inside crown
+    add_cyl(bm, (0, 0, 1.56), 0.048, 0.004, 0.24, segs=6, mat_idx=3)  # main central crystal spire
+    add_cyl(bm, (0, 0, 1.42), 0.006, 0.048, 0.08, segs=6, mat_idx=3)  # lower crystal pyramid
+    for dx, dy, dz, rx, ry, h in (
+        ( 0.06,  0.02, 1.54,  0.15,  0.42, 0.15),
+        (-0.06,  0.02, 1.52,  0.12, -0.45, 0.14),
+        ( 0.00, -0.06, 1.53, -0.40,  0.08, 0.14),
+        ( 0.02,  0.06, 1.55,  0.38, -0.10, 0.13),
+    ):
+        add_cyl(bm, (dx, dy, dz), 0.024, 0.003, h, segs=6, rot=(rx, ry, 0), mat_idx=3)
+
+    # Side cryo-emitter canister & brass nozzle on upper shaft
+    add_cyl(bm, (0.055, 0, 1.12), 0.032, 0.032, 0.18, segs=8, mat_idx=2)
+    add_cyl(bm, (0.055, 0, 1.24), 0.018, 0.028, 0.06, segs=8, mat_idx=1)
+
+    return finalize_weapon("blizzard_staff", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 1.69),
+    })
+
+
+# === 12. CRYO HAMMER (<= 1,100 tris) ===
+def build_cryo_hammer():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["wood"], P["dark_steel"], P["worn_steel"], P["brass"], P["frost"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Heavy warhammer haft Z -0.18..1.28
+    add_cyl(bm, (0, 0, 0.54), 0.028, 0.026, 1.44, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.19), 0.038, 0.032, 0.07, segs=8, mat_idx=1)
+    add_cyl(bm, (0, 0, 1.02), 0.044, 0.044, 0.08, segs=8, mat_idx=3)  # brass collar
+
+    # Massive frost-encrusted steel warhammer head (X: 0.42 wide, Y: 0.16, Z: 0.18 at Z 1.18)
+    add_box(bm, (0, 0, 1.18), (0.36, 0.155, 0.175), mat_idx=1)
+    # Reinforced bevelled striking faces on +X and -X
+    add_box(bm, ( 0.20, 0, 1.18), (0.045, 0.175, 0.195), mat_idx=2)
+    add_box(bm, (-0.20, 0, 1.18), (0.045, 0.175, 0.195), mat_idx=2)
+    # Top frost-plate & jagged glowing ice-blue crystal cluster encrusted on hammer head
+    add_box(bm, (0, 0, 1.28), (0.28, 0.11, 0.045), mat_idx=4)
+    for cx, cy, cz, rx, ry, h in (
+        ( 0.00,  0.00, 1.36,  0.00,  0.00, 0.15),
+        ( 0.10,  0.03, 1.34,  0.15,  0.38, 0.13),
+        (-0.10, -0.03, 1.34, -0.15, -0.38, 0.13),
+        ( 0.14, -0.07, 1.22, -0.55,  0.40, 0.11),
+        (-0.14,  0.07, 1.22,  0.55, -0.40, 0.11),
+        ( 0.04,  0.09, 1.18,  0.85,  0.12, 0.10),
+    ):
+        add_cyl(bm, (cx, cy, cz), 0.026, 0.004, h, segs=6, rot=(rx, ry, 0), mat_idx=4)
+
+    # Pressurized coolant canister on upper shaft + twin angled coolant hoses feeding into hammer head
+    add_cyl(bm, (0, 0.068, 0.78), 0.044, 0.044, 0.22, segs=8, mat_idx=2)
+    add_cyl(bm, (0, 0.068, 0.90), 0.034, 0.034, 0.03, segs=8, mat_idx=4)  # glowing coolant gauge
+    add_box(bm, (0, 0.035, 0.72), (0.09, 0.10, 0.022), mat_idx=3)
+    add_box(bm, (0, 0.035, 0.84), (0.09, 0.10, 0.022), mat_idx=3)
+    for side in (-1.0, 1.0):
+        add_cyl(bm, (side * 0.055, 0.052, 1.01), 0.012, 0.012, 0.22, segs=6, rot=(-0.18, side * 0.42, 0), mat_idx=3)
+
+    return finalize_weapon("cryo_hammer", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0.22, 0, 1.18),
+    })
+
+
+if __name__ == "__main__":
+    import sys
+    wave10_only = "--wave10" in sys.argv
+    if wave10_only:
+        RENDER_DIR = "/tmp/wintermall_w10_renders"
+        os.makedirs(RENDER_DIR, exist_ok=True)
+        print("=== Wave 10 Hero Combo-Weapon GLB Generator (6 New Weapons -> 13/20 Total) ===")
+        builders = [
+            ("holiday_wreath_saw", build_holiday_wreath_saw),
+            ("thermite_scythe",    build_thermite_scythe),
+            ("ornament_flail",     build_ornament_flail),
+            ("napalm_mace",        build_napalm_mace),
+            ("blizzard_staff",     build_blizzard_staff),
+            ("cryo_hammer",        build_cryo_hammer),
+        ]
+    else:
+        print("=== Wave 5 Hero Combo-Weapon GLB Generator ===")
+        builders = [
+            ("candy_chainsaw", build_candy_chainsaw),
+            ("tesla_axe",      build_tesla_axe),
+            ("frost_halberd",  build_frost_halberd),
+            ("plasma_katana",  build_plasma_katana),
+            ("sledge_grenade", build_sledge_grenade),
+            ("volt_spear",     build_volt_spear),
+        ]
     for name, fn in builders:
         path, tris = fn()
         assert tris <= 1100, f"{name} exceeded 1100 tris ({tris})"
     render_weapon_showcase([n for n, _ in builders])
-    print("=== ALL 6 HERO WEAPON GLBs & SHOWCASE SHEET COMPLETE ===")
+    print("=== ALL 6 HERO WEAPON GLBs & RENDERS COMPLETE ===")

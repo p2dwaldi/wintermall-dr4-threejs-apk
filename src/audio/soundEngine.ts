@@ -117,6 +117,55 @@ export class SoundEngine {
     this.playUiTick(confirm);
   }
 
+  public playCrateSmash(): void {
+    if (!this.ctx || !this.sfxBus || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    osc.connect(g).connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  public playPickupChime(isHealth: boolean): void {
+    if (!this.ctx || !this.sfxBus || this.muted) return;
+    const now = this.ctx.currentTime;
+    const freqs = isHealth ? [523.25, 659.25, 783.99] : [587.33, 880.0];
+    freqs.forEach((f, idx) => {
+      if (!this.ctx || !this.sfxBus) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = "sine";
+      const t0 = now + idx * 0.06;
+      osc.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0.11, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+      osc.connect(g).connect(this.sfxBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
+
+  public playSteamBlast(): void {
+    if (!this.ctx || !this.sfxBus || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.35);
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+    osc.connect(g).connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.40);
+  }
+
   public playZombieGrowl(): void {
     if (!this.ctx || !this.sfxBus || this.muted) return;
     const now = this.ctx.currentTime;

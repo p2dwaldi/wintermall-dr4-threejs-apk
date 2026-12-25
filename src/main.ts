@@ -20,6 +20,7 @@ import { SoundEngine } from "./audio/soundEngine";
 import { SignedSaveSystem } from "./save/signedSaveSystem";
 import { RaidQuestSystem } from "./quests/raidQuestSystem";
 import { ComboJuiceSystem } from "./gameplay/comboJuiceSystem";
+import { MallLootSystem } from "./gameplay/mallLootSystem";
 import { MallUI } from "./ui/mallUI";
 
 const appEl = document.getElementById("app")!;
@@ -73,6 +74,7 @@ const audio = new SoundEngine();
 const saveSystem = new SignedSaveSystem();
 const quests = new RaidQuestSystem();
 const comboJuice = new ComboJuiceSystem();
+const lootSystem = new MallLootSystem(scene);
 
 let weaponIndex = 0;
 const durabilities: Record<string, number> = {};
@@ -419,6 +421,30 @@ let nextEventTimer = 28;
 let activeBossRef: ReturnType<ZombieSystem["update"]>["activeBoss"] = null;
 let showcaseCamLock: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
+
+function handleMeleeLootSmash(origin: THREE.Vector3, forward: THREE.Vector3, range: number, zoneNow: ZoneId): void {
+  const lootRes = lootSystem.applyMeleeHit(origin, forward, range, gore);
+  if (lootRes.smashedCrates > 0) {
+    audio.playCrateSmash();
+    player.addCameraPunch(0.14);
+    ui.spawnPopup(lootRes.smashedCrates > 1 ? `${lootRes.smashedCrates}× KISTEN ZERTRÜMMERT!` : "LOOT-KISTE GEKNACKT!", "#ffd27d");
+  }
+  for (const obj of lootRes.smashedObjectives) {
+    progress.ppScore += obj.rewardPP;
+    audio.playQuestComplete();
+    ui.spawnPopup(`${obj.label} +${obj.rewardPP} PP!`, "#ffd27d");
+    ui.showToast(`EVENT-ZIEL: ${obj.label} zerstört (+${obj.rewardPP} PP)!`, 2.4);
+  }
+  for (const blastPos of lootRes.steamBlasts) {
+    audio.playSteamBlast();
+    const bRes = zombies.blastZombiesInRadius(blastPos, 5.5, 140, gore);
+    ui.spawnPopup("DAMPF-EXPLOSION!", "#8ac4f2");
+    if (bRes.hits > 0 || bRes.kills > 0) {
+      processCombatResults(zoneNow, bRes.hits, bRes.kills, bRes.kills, bRes.bossKilled, COMBO_WEAPONS[weaponIndex], true);
+    }
+  }
+}
+
 function processCombatResults(
   zoneNow: ZoneId,
   hits: number,
@@ -589,6 +615,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
             durabilities[activeWeapon.id] = activeWeapon.maxDurability;
           }
         }
+        handleMeleeLootSmash(pRes.attackTrigger.origin, pRes.attackTrigger.forward, activeWeapon.range, zoneNow);
         processCombatResults(zoneNow, hitRes.hits, hitRes.kills, hitRes.elementalKills, hitRes.bossKilled, activeWeapon, pRes.attackTrigger.isHeavy);
       }
 
@@ -597,6 +624,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         audio.playMeleeSwing(true, "fire");
         const fwRes = zombies.applyFireWave(player.position, _fwd, activeWeapon, cheats.oneHitKill, cheats.maxGore, gore);
         ui.spawnPopup("FEUERWELLE!", "#ff7b29");
+        handleMeleeLootSmash(player.position, _fwd, activeWeapon.range + 1.4, zoneNow);
         processCombatResults(zoneNow, fwRes.hits, fwRes.kills, fwRes.elementalKills, fwRes.bossKilled, { ...activeWeapon, element: "fire" }, true);
       }
 
@@ -632,6 +660,8 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         player.hitFlashTimer = 0.25;
         audio.playZombieGrowl();
       }
+
+
 
       // Combo-Bank decay timer
       comboJuice.update(simDt, progress, (ev) => ui.spawnPopup(ev.text, ev.color));
@@ -725,6 +755,21 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     durabilities,
   });
 
+  if (ui.mode === "playing") {
+    const pickRes = lootSystem.update(simDt, player.position);
+    if (pickRes.hpHealed > 0) {
+      player.hp = Math.min(player.maxHp, player.hp + pickRes.hpHealed);
+      audio.playPickupChime(true);
+    }
+    if (pickRes.ppGained > 0) {
+      progress.ppScore += pickRes.ppGained;
+      audio.playPickupChime(false);
+    }
+    for (const lbl of pickRes.labels) {
+      ui.spawnPopup(lbl.text, lbl.color);
+    }
+  }
+
   postPipeline.updateVelocity(camera.position, player.cameraYaw, player.cameraPitch, baseDt, actionBlurBoost);
   postPipeline.render();
 }
@@ -744,6 +789,15 @@ declare global {
       waitReady: () => Promise<boolean>;
       getStats: () => TelemetrySnapshot;
       setMode: (mode: "start" | "playing" | "pause" | "map" | "raids" | "gm" | "workbench") => boolean;
+      testLootCrateSmash: () => {
+        crateSmashed: boolean;
+        pickupDropped: boolean;
+        hpBefore: number;
+        hpAfter: number;
+        ppBefore: number;
+        ppAfter: number;
+        collectedOk: boolean;
+      };
       testWorkbench: () => {
         promptVisible: boolean;
         openedOk: boolean;
@@ -766,7 +820,7 @@ declare global {
         chainLightningWorked: boolean;
         hasBlackKnightModel: boolean;
       };
-      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8") => TelemetrySnapshot;
+      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8" | "stampede_rainer_w10" | "atrium_tobi_w10" | "crate_smash_w10" | "s23_action_w10") => TelemetrySnapshot;
       auditScene: () => {
         transmissionCount: number;
         weaponCount: number;
@@ -791,7 +845,7 @@ const __ALLOW_QA_HOOK__ =
 if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady]);
-    return hOk && zOk && wCount === 7 && pCount === 25;
+    return hOk && zOk && wCount === 13 && pCount === 25;
   },
   getStats: () => {
     const info = renderer.info;
@@ -819,6 +873,25 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
         Number(player.position.z.toFixed(2)),
       ],
     };
+  },  testLootCrateSmash: () => {
+    showcaseCamLock = null;
+    ui.setMode("playing");
+    const targetCrate = lootSystem.crates.find((c) => c.zone === "atrium" && c.lootKind !== "pp_bundle") ?? lootSystem.crates[0];
+    targetCrate.alive = true;
+    player.hp = Math.max(20, player.maxHp - 40);
+    const hpBefore = player.hp;
+    const ppBefore = progress.ppScore;
+    player.teleport(new THREE.Vector3(targetCrate.pos.x, 0, targetCrate.pos.z + 1.15), Math.PI);
+    const fwd = new THREE.Vector3(0, 0, -1);
+    handleMeleeLootSmash(player.position, fwd, 2.8, "atrium");
+    const crateSmashed = !targetCrate.alive;
+    const pickupDropped = lootSystem.pickups.some((p) => p.active);
+    player.teleport(new THREE.Vector3(targetCrate.pos.x, 0, targetCrate.pos.z), Math.PI);
+    stepFrame(0.016, true);
+    const hpAfter = player.hp;
+    const ppAfter = progress.ppScore;
+    const collectedOk = hpAfter > hpBefore || ppAfter > ppBefore;
+    return { crateSmashed, pickupDropped, hpBefore, hpAfter, ppBefore, ppAfter, collectedOk };
   },
   testWorkbench: () => {
     showcaseCamLock = null;
@@ -970,6 +1043,72 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       ui.setMode("workbench");
       showcaseCamLock = { pos: new THREE.Vector3(wb.pos[0] + 3.2, 2.4, wb.pos[2] - 3.2), look: new THREE.Vector3(wb.pos[0], 1.2, wb.pos[2]) };
       stepFrame(0.016, true);
+    } else if (angle === "stampede_rainer_w10") {
+      ui.setMode("playing");
+      const scytheIdx = COMBO_WEAPONS.findIndex((w) => w.id === "thermite_scythe");
+      weaponIndex = scytheIdx >= 0 ? scytheIdx : 0;
+      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+      player.teleport(new THREE.Vector3(33.2, 0, -0.8), Math.PI * 0.42);
+      player.attackDuration = 0.34;
+      player.attackTimer = 0.16;
+      player.attackIsHeavy = true;
+      const rainer = zombies.spawnZombie("retail_clerk", "shopping_gallery", new THREE.Vector3(36.2, 0, -1.6), "Filialleiter «Rabatt-Rainer»");
+      if (rainer) rainer.mesh.rotation.y = -Math.PI * 0.55;
+      ui.showPaTicker("MALL-PA: 90 % Räumungsverkauf in der Shopping Gallery — Filialleiter Rabatt-Rainer dreht völlig durch!", 12.0);
+      gore.spawnHitBurst(new THREE.Vector3(35.0, 1.3, -1.2), new THREE.Vector3(0.6, 0.3, -0.2), "fire", false, false);
+      showcaseCamLock = { pos: new THREE.Vector3(29.8, 2.35, 3.6), look: new THREE.Vector3(35.6, 1.35, -1.8) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
+    } else if (angle === "atrium_tobi_w10") {
+      ui.setMode("playing");
+      const staffIdx = COMBO_WEAPONS.findIndex((w) => w.id === "blizzard_staff");
+      weaponIndex = staffIdx >= 0 ? staffIdx : 0;
+      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+      player.teleport(new THREE.Vector3(2.2, 0, 7.6), Math.PI * 0.85);
+      const tobi = zombies.spawnZombie("santa_elf", "atrium", new THREE.Vector3(4.0, 0, 3.2), "Ober-Elf «Spielzeug-Tüftler Tobi»");
+      if (tobi) tobi.mesh.rotation.y = Math.PI * 0.15;
+      lootSystem.spawnPickupAt(new THREE.Vector3(1.6, 0, 5.4), "food_gluehwein");
+      ui.showPaTicker("MALL-PA: Toy-Emporium-Hinterhalt! Ober-Elf Spielzeug-Tüftler Tobi bewacht die Goldene Geschenk-Kiste!", 12.0);
+      showcaseCamLock = { pos: new THREE.Vector3(-1.8, 2.45, 11.4), look: new THREE.Vector3(3.6, 1.35, 4.4) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
+    } else if (angle === "crate_smash_w10") {
+      ui.setMode("playing");
+      const sawIdx = COMBO_WEAPONS.findIndex((w) => w.id === "holiday_wreath_saw");
+      weaponIndex = sawIdx >= 0 ? sawIdx : 0;
+      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+      const c = lootSystem.crates[0];
+      c.alive = true;
+      player.teleport(new THREE.Vector3(c.pos.x - 1.2, 0, c.pos.z + 1.0), Math.PI * 0.72);
+      player.attackDuration = 0.34;
+      player.attackTimer = 0.18;
+      player.attackIsHeavy = true;
+      handleMeleeLootSmash(player.position, new THREE.Vector3(0.7, 0, -0.7), 3.0, "atrium");
+      ui.spawnPopup("+30 HP (GLÜHWEIN-BECHER)", "#4dff9e");
+      ui.spawnPopup("+120 PP SCHROTT-BÜNDEL", "#ffd27d");
+      gore.spawnHitBurst(new THREE.Vector3(c.pos.x + 0.3, 0.9, c.pos.z - 0.3), new THREE.Vector3(0.4, 0.5, -0.5), "fire", true, false);
+      showcaseCamLock = { pos: new THREE.Vector3(c.pos.x - 4.4, 2.35, c.pos.z + 4.4), look: new THREE.Vector3(c.pos.x, 1.0, c.pos.z) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
+    } else if (angle === "s23_action_w10") {
+      ui.setMode("playing");
+      const hamIdx = COMBO_WEAPONS.findIndex((w) => w.id === "cryo_hammer");
+      weaponIndex = hamIdx >= 0 ? hamIdx : 0;
+      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+      player.teleport(new THREE.Vector3(6.8, 0, 11.2), -Math.PI * 0.85);
+      player.attackDuration = 0.34;
+      player.attackTimer = 0.18;
+      player.attackIsHeavy = true;
+      const z1 = zombies.entities.find((z) => z.alive && !z.isBoss) ?? zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(5.2, 0, 8.8));
+      if (z1) { z1.position.set(5.2, 0, 8.8); z1.mesh.position.copy(z1.position); z1.freezeTimer = 3.0; }
+      gore.spawnHitBurst(new THREE.Vector3(5.5, 1.25, 9.2), new THREE.Vector3(-0.4, 0.35, -0.8), "ice", true, false);
+      comboJuice.streakCount = 16;
+      comboJuice.streakTimer = 3.5;
+      comboJuice.activeTierLabel = "EIS-KASKADE (1.75×)";
+      comboJuice.activeTierColor = "#8ac4f2";
+      showcaseCamLock = { pos: new THREE.Vector3(10.6, 2.6, 15.2), look: new THREE.Vector3(2.8, 1.6, 4.0) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
     } else if (angle === "s23_action_w8") {
       ui.setMode("playing");
       weaponIndex = 0;

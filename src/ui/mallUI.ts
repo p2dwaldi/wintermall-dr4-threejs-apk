@@ -67,6 +67,8 @@ export class MallUI {
   private gmTeleportIndex = 0;
   private toastText = "";
   private toastTimer = 0;
+  private paTickerTimer = 0;
+  private paTickerEl!: HTMLDivElement;
   private lastOverlaySignature = "";
 
   // Zero-GC HUD DOM references (mounted ONCE in constructor!)
@@ -265,6 +267,18 @@ export class MallUI {
         text-shadow: 0 2px 8px rgba(0,0,0,0.9); opacity: 0; will-change: transform, opacity;
         transition: transform 0.9s ease-out, opacity 0.9s ease-out;
       }
+      .wm-pa-ticker {
+        align-self: center; display: none; align-items: center; gap: 8px;
+        background: linear-gradient(90deg, rgba(168, 28, 36, 0.88), rgba(18, 22, 34, 0.92), rgba(168, 28, 36, 0.88));
+        border: 1px solid rgba(255, 210, 125, 0.65); border-radius: 999px;
+        padding: 4px 14px; font-size: 12px; font-weight: 800; color: #fff6dc;
+        letter-spacing: 0.03em; max-width: min(680px, 86vw);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.55);
+      }
+      @media (max-height: 460px) {
+        .wm-pa-ticker { padding: 2px 10px; font-size: 10px; max-width: 72vw; }
+      }
       .wm-medal {
         position: absolute; top: 66px; left: 50%; transform: translateX(-50%);
         background: linear-gradient(90deg, rgba(29, 94, 58, 0.94), rgba(168, 28, 36, 0.94));
@@ -358,6 +372,7 @@ export class MallUI {
           </div>
         </div>
 
+        <div id="wm-pa-ticker" class="wm-pa-ticker"></div>
         <div id="wm-boss-wrap" class="wm-card" style="display:none;align-self:center;min-width:min(360px,78vw);border-color:#ff5b5b;">
           <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:900;color:#ff9494;">
             <span id="wm-boss-name">MANIAC</span>
@@ -409,6 +424,7 @@ export class MallUI {
     this.hudFloorPill = this.hudEl.querySelector("#wm-floor-pill")!;
     this.hudQuestTitle = this.hudEl.querySelector("#wm-q-title")!;
     this.hudQuestProg = this.hudEl.querySelector("#wm-q-prog")!;
+    this.paTickerEl = this.hudEl.querySelector("#wm-pa-ticker")!;
     this.hudBossWrap = this.hudEl.querySelector("#wm-boss-wrap")!;
     this.hudBossName = this.hudEl.querySelector("#wm-boss-name")!;
     this.hudBossHpText = this.hudEl.querySelector("#wm-boss-hp")!;
@@ -479,7 +495,13 @@ export class MallUI {
     this.toastEl.style.display = "none";
   }
 
-  public showToast(text: string, duration = 2.6): void {
+  public showPaTicker(text: string, duration = 8.5): void {
+    this.paTickerEl.textContent = "📢 " + text;
+    this.paTickerEl.style.display = "inline-flex";
+    this.paTickerTimer = duration;
+  }
+
+  public showToast(text: string, duration = 2.0): void {
     this.toastText = text;
     this.toastTimer = duration;
     this.toastEl.textContent = text;
@@ -740,6 +762,12 @@ export class MallUI {
     nearWorkbench: string | null;
     durabilities: Record<string, number>;
   }): void {
+    if (this.paTickerTimer > 0) {
+      this.paTickerTimer -= params.dt;
+      if (this.paTickerTimer <= 0 || this.mode !== "playing") {
+        this.paTickerEl.style.display = "none";
+      }
+    }
     if (this.toastTimer > 0) {
       this.toastTimer -= params.dt;
       if (this.toastTimer <= 0) this.toastEl.style.display = "none";

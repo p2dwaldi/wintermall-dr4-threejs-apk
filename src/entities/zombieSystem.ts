@@ -82,7 +82,7 @@ export class ZombieSystem {
   private readonly group = new THREE.Group();
   private readonly contactShadows: THREE.InstancedMesh;
   private readonly maxEntities = 64;
-  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino", THREE.Group>> = {};
+  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi", THREE.Group>> = {};
   private readonly burnVfxPool: { emitter: VolumetricFireEmitter; ownerId: number | null }[] = [];
   private readonly _hitPos = new THREE.Vector3();
   private readonly _impactDir = new THREE.Vector3();
@@ -125,7 +125,7 @@ export class ZombieSystem {
     this.spawnInitialMallPopulation();
 
     const loader = new GLTFLoader();
-    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino", url: string) =>
+    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi", url: string) =>
       new Promise<boolean>((resolve) => {
         loader.load(
           url,
@@ -153,6 +153,8 @@ export class ZombieSystem {
       loadOne("black_knight", "./models/boss_black_knight.glb"),
       loadOne("evo_stalker", "./models/zombie_evo_stalker.glb"),
       loadOne("boss_chef_gino", "./models/boss_chef_gino.glb"),
+      loadOne("boss_rabatt_rainer", "./models/boss_rabatt_rainer.glb"),
+      loadOne("boss_tueftler_tobi", "./models/boss_tueftler_tobi.glb"),
     ]).then((results) => {
       // Upgrade already-spawned zombies seamlessly to sculpted Blender GLBs
       for (const z of this.entities) {
@@ -163,9 +165,11 @@ export class ZombieSystem {
     });
   }
 
-  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" {
+  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" {
     if (archetype === "boss_black_knight") return "black_knight";
     if (archetype === "food_chef" && isBoss) return "boss_chef_gino";
+    if (archetype === "retail_clerk" && isBoss) return "boss_rabatt_rainer";
+    if (archetype === "santa_elf" && isBoss) return "boss_tueftler_tobi";
     if (archetype === "evo") return "evo_stalker";
     if (isBoss) return "boss";
     if (
@@ -198,7 +202,7 @@ export class ZombieSystem {
     clone.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        mesh.castShadow = z.isBoss;
+        mesh.castShadow = false;
         mesh.receiveShadow = true;
         ensureUV2(mesh.geometry);
         // Clone materials so each zombie can flash red / burn / freeze / tint uniform independently
@@ -812,7 +816,7 @@ export class ZombieSystem {
       const inRenderRange = dist < 32 || (z.isBoss && dist < 44);
       z.mesh.visible = inRenderRange;
       if (!inRenderRange) continue;
-      const regCap = playerPos.y > 3.0 ? 3 : 5;
+      const regCap = playerPos.y > 3.0 ? 3 : 4;
       const visibleNow = z.isBoss ? dist < 30 : (dist < 16.5 && visibleRegularCount < regCap);
       if (visibleNow && !z.isBoss) visibleRegularCount++;
       z.mesh.visible = visibleNow;
@@ -832,7 +836,7 @@ export class ZombieSystem {
         }
         continue;
       }
-      const castNow = dist < 10;
+      const castNow = false;
       z.mesh.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = castNow;
       });
@@ -917,6 +921,9 @@ export class ZombieSystem {
 
       z.mesh.visible = dist < 36.0;
       z.mesh.position.copy(z.position);
+      const cullDist = z.isBoss ? 34 : 24;
+      const dSqCull = (z.position.x - playerPos.x) ** 2 + (z.position.z - playerPos.z) ** 2;
+      z.mesh.visible = dSqCull <= cullDist * cullDist;
       z.mesh.rotation.y = z.yaw;
       z.mesh.rotation.z = z.staggerTimer > 0 ? 0.22 : Math.sin(z.walkPhase) * 0.06;
 
@@ -985,5 +992,44 @@ export class ZombieSystem {
     this.contactShadows.instanceMatrix.needsUpdate = true;
 
     return { hits: 0, kills, bossKilled, elementalKills, playerDamageTaken, activeBoss };
+  }
+
+  /** Steam-valve radial blast that damages & knocks back zombies in radius. */
+  public blastZombiesInRadius(
+    center: THREE.Vector3,
+    radius: number,
+    damage: number,
+    gore?: DR4GoreSystem
+  ): { hits: number; kills: number; bossKilled: string | null } {
+    let hits = 0;
+    let kills = 0;
+    let bossKilled: string | null = null;
+    for (const z of this.entities) {
+      if (!z.alive) continue;
+      if (Math.abs(z.position.y - center.y) > 2.2) continue;
+      const dx = z.position.x - center.x;
+      const dz = z.position.z - center.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > radius) continue;
+      hits++;
+      z.hp -= damage;
+      z.hitFlashTimer = 0.25;
+      const nx = dist > 0.01 ? dx / dist : 1;
+      const nz = dist > 0.01 ? dz / dist : 0;
+      z.knockVx = nx * 9.5;
+      z.knockVz = nz * 9.5;
+      if (gore) {
+        this._hitPos.set(z.position.x, z.position.y + 1.1, z.position.z);
+        this._impactDir.set(nx, 0.3, nz);
+        gore.spawnHitBurst(this._hitPos, this._impactDir, "fire", z.hp <= 0, false);
+      }
+      if (z.hp <= 0) {
+        z.alive = false;
+        z.mesh.visible = false;
+        kills++;
+        if (z.isBoss) bossKilled = z.displayName;
+      }
+    }
+    return { hits, kills, bossKilled };
   }
 }

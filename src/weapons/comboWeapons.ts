@@ -342,6 +342,12 @@ const HERO_WEAPON_URLS: Record<string, string> = {
   plasma_katana: "./models/weapons/plasma_katana.glb",
   sledge_grenade: "./models/weapons/sledge_grenade.glb",
   volt_spear: "./models/weapons/volt_spear.glb",
+  holiday_wreath_saw: "./models/weapons/holiday_wreath_saw.glb",
+  thermite_scythe: "./models/weapons/thermite_scythe.glb",
+  ornament_flail: "./models/weapons/ornament_flail.glb",
+  napalm_mace: "./models/weapons/napalm_mace.glb",
+  blizzard_staff: "./models/weapons/blizzard_staff.glb",
+  cryo_hammer: "./models/weapons/cryo_hammer.glb",
 };
 
 const heroWeaponTemplates = new Map<string, THREE.Group>();
