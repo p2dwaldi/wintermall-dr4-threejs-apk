@@ -27,7 +27,28 @@ interface RampDef {
   dirSign: 1 | -1; // direction along tangent from EG to OG1
 }
 
-const STAIR_RAMPS: RampDef[] = [
+export interface ShopDef {
+  id: string;
+  title: string;
+  bg: string;
+  fg: string;
+  accent: string;
+  angle: number;
+  zone: ZoneId;
+}
+
+export const MALL_SHOPS: ShopDef[] = [
+  { id: "sports",   title: "WILLAMETTE SPORTS", bg: "#102845", fg: "#ffd27d", accent: "#a81c24", angle: Math.PI / 8 + (0 * Math.PI) / 4, zone: "shopping_gallery" },
+  { id: "toys",     title: "TOY EMPORIUM",      bg: "#3b1218", fg: "#ffd27d", accent: "#a81c24", angle: Math.PI / 8 + (1 * Math.PI) / 4, zone: "santa_plaza" },
+  { id: "food",     title: "FOOD COURT",        bg: "#3d220c", fg: "#ffd27d", accent: "#1d5e3a", angle: Math.PI / 8 + (2 * Math.PI) / 4, zone: "food_court" },
+  { id: "fashion",  title: "NORDIC FASHION",    bg: "#162033", fg: "#f4efe6", accent: "#ffd27d", angle: Math.PI / 8 + (3 * Math.PI) / 4, zone: "shopping_gallery" },
+  { id: "tech",     title: "TECHZONE",          bg: "#10261e", fg: "#ffd27d", accent: "#1d5e3a", angle: Math.PI / 8 + (4 * Math.PI) / 4, zone: "security_shelter" },
+  { id: "pharmacy", title: "HOLIDAY PHARMACY",  bg: "#0e3020", fg: "#f4efe6", accent: "#1d5e3a", angle: Math.PI / 8 + (5 * Math.PI) / 4, zone: "security_shelter" },
+  { id: "deli",     title: "BUTCHER & DELI",    bg: "#3a0e12", fg: "#ffd27d", accent: "#a81c24", angle: Math.PI / 8 + (6 * Math.PI) / 4, zone: "food_court" },
+  { id: "hardware", title: "WINTER HARDWARE",   bg: "#2b2012", fg: "#ffd27d", accent: "#a81c24", angle: Math.PI / 8 + (7 * Math.PI) / 4, zone: "medieval_wing" },
+];
+
+export const STAIR_RAMPS: RampDef[] = [
   { angle: (3 * Math.PI) / 4 - Math.PI / 2, rMin: 18.2, rMax: 23.8, arcHalf: 0.34, dirSign: 1 }, // South-East (+45 deg)
   { angle: -(3 * Math.PI) / 4, rMin: 18.2, rMax: 23.8, arcHalf: 0.34, dirSign: 1 } // North-West (-135 deg)
 ];
@@ -39,20 +60,26 @@ export class CircularMallWorld {
   private lightShafts: THREE.Mesh[] = [];
   private treeStar!: THREE.Mesh;
   private fairyMesh!: THREE.InstancedMesh;
+  private readonly isMobile: boolean;
   private snowMesh?: THREE.InstancedMesh;
-  private snowPositions: { x: number; y: number; z: number; speed: number }[] = [];
+  private snowPositions: { x: number; y: number; z: number; speed: number; phase: number }[] = [];
+  private readonly _snowMat = new THREE.Matrix4();
+  private readonly _snowPos = new THREE.Vector3();
+  private readonly _snowQuat = new THREE.Quaternion();
+  private readonly _snowScale = new THREE.Vector3(1, 1, 1);
   private contactShadowInstances: { x: number; y: number; z: number; sx: number; sz: number }[] = [];
 
   constructor(scene: THREE.Scene, isMobile: boolean) {
+    this.isMobile = isMobile;
     this.group.name = "CircularMallWorld";
     scene.add(this.group);
 
-    // Atmospheric depth: subtle cool-warm festive exponential fog
-    scene.fog = new THREE.FogExp2(0x0a0d18, 0.0122);
-    scene.background = new THREE.Color(0x060811);
+    // Wave 4 DR4 Christmas-Horror Atmosphere: deep midnight slate fog (#161D2B, density 0.012)
+    scene.fog = new THREE.FogExp2(0x161d2b, 0.012);
+    scene.background = new THREE.Color(0x121620);
 
-    // Hemisphere ambient fill (cool skylight above, warm terrazzo bounce below)
-    const hemi = new THREE.HemisphereLight(0x3a5694, 0x2c1a12, 0.34);
+    // Lower Hemisphere ambient fill by ~38% (0.34 -> 0.21) so OG1 balcony shadows drop into rich midnight #121620 / #1B2638
+    const hemi = new THREE.HemisphereLight(0x1b2638, 0x121620, 0.21);
     this.group.add(hemi);
 
     // Main skylight DirectionalLight with tight PCFSoftShadowMap frustum
@@ -125,7 +152,7 @@ export class CircularMallWorld {
       envMapIntensity: opts.envMapIntensity ?? 1.15,
       side: opts.side ?? THREE.FrontSide
     };
-    const mat = opts.clearcoat !== undefined
+    const mat = (!this.isMobile && opts.clearcoat !== undefined)
       ? new THREE.MeshPhysicalMaterial({
           ...base,
           clearcoat: opts.clearcoat,
@@ -133,7 +160,7 @@ export class CircularMallWorld {
         })
       : new THREE.MeshStandardMaterial(base);
     if (preset === "terrazzo" || preset === "medievalStone" || preset === "concreteShelter" || preset === "snowPlaster") {
-      applySPOMRelief(mat, preset === "terrazzo" ? 0.026 : 0.038, 6);
+      applySPOMRelief(mat, preset === "terrazzo" ? 0.026 : 0.038, this.isMobile ? 3 : 6, this.isMobile);
     }
     return mat;
   }
@@ -301,7 +328,18 @@ export class CircularMallWorld {
     }
     this.group.add(ribInst);
 
-    // 2 Grand Staircases / Escalators connecting EG (y=0) to OG1 (y=5.5)
+    // 2 Grand Staircases / Escalators connecting EG (y=0) to OG1 (y=5.5) with glowing gold step edges & EG<->OG1 portals
+    const goldEdgeMat = new THREE.MeshStandardMaterial({
+      color: 0xffd27d,
+      emissive: 0xffb84d,
+      emissiveIntensity: 1.5,
+      roughness: 0.25,
+      metalness: 0.7,
+    });
+    const stepEdgeGeo = new THREE.BoxGeometry(5.1, 0.06, 0.12);
+    const stepEdgeInst = new THREE.InstancedMesh(stepEdgeGeo, goldEdgeMat, STAIR_RAMPS.length * 18);
+    let edgeIdx = 0;
+
     for (const ramp of STAIR_RAMPS) {
       const steps = 18;
       const midR = (ramp.rMin + ramp.rMax) * 0.5;
@@ -317,24 +355,40 @@ export class CircularMallWorld {
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         stepInst.setMatrixAt(s, dummy.matrix);
+
+        dummy.position.set(Math.cos(a) * midR, y + 0.07, Math.sin(a) * midR);
+        dummy.updateMatrix();
+        stepEdgeInst.setMatrixAt(edgeIdx++, dummy.matrix);
       }
       stepInst.receiveShadow = true;
       this.group.add(stepInst);
-    }
 
-    // Hanging Black Friday Sale Banners around the OG1 ring (16 single-sided front+back instances = 1 DrawCall, ZERO mirrored text!)
+      for (const end of [
+        { a: ramp.angle - ramp.arcHalf - 0.04, y: 1.9 },
+        { a: ramp.angle + ramp.arcHalf + 0.04, y: OG1_HEIGHT + 1.9 },
+      ]) {
+        const archGeo = new THREE.TorusGeometry(2.3, 0.11, 6, 18, Math.PI);
+        const arch = new THREE.Mesh(archGeo, goldEdgeMat);
+        arch.position.set(Math.cos(end.a) * midR, end.y, Math.sin(end.a) * midR);
+        arch.rotation.y = -end.a;
+        this.group.add(arch);
+      }
+    }
+    this.group.add(stepEdgeInst);
+
+    // Raise & slim the 8 Hanging Black Friday Sale Banners (y=9.4, 2.2x2.8m) so OG1 balcony sightline is 100% unobstructed
     const bannerMat = this.makePBRMat("festiveBanner", 1, 1, {
       roughness: 0.78,
       side: THREE.FrontSide,
       envMapIntensity: 0.95
     });
-    const bannerGeo = ensureUV2(new THREE.PlaneGeometry(3.2, 4.2));
+    const bannerGeo = ensureUV2(new THREE.PlaneGeometry(2.2, 2.8));
     const bannerInst = new THREE.InstancedMesh(bannerGeo, bannerMat, 16);
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI * 2) / 8 + Math.PI / 8;
       const bx = Math.cos(a) * (BALCONY_INNER_RADIUS - 0.35);
       const bz = Math.sin(a) * (BALCONY_INNER_RADIUS - 0.35);
-      const by = OG1_HEIGHT + 2.6;
+      const by = 9.4;
       // Front face (readable from atrium center)
       dummy.position.set(bx - Math.cos(a) * 0.015, by, bz - Math.sin(a) * 0.015);
       dummy.rotation.set(0, -a - Math.PI / 2, 0);
@@ -512,9 +566,9 @@ export class CircularMallWorld {
   private buildVolumetricLightShafts(): void {
     // Subtle translucent volumetric light shafts streaming from central skylight dome
     const shaftMat = new THREE.MeshBasicMaterial({
-      color: 0xcce2ff,
+      color: 0x9ecbff,
       transparent: true,
-      opacity: 0.042,
+      opacity: 0.055,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide
@@ -784,14 +838,21 @@ export class CircularMallWorld {
     nightDome.position.y = 14.5;
     this.group.add(nightDome);
 
-    const snowCount = 90;
-    const snowGeo = new THREE.BoxGeometry(0.05, 0.36, 0.05);
-    const snowMat = new THREE.MeshBasicMaterial({ color: 0xdcecff, transparent: true, opacity: 0.62 });
+    // Instanced falling snowflakes strictly inside central atrium skylight shaft (r <= 14.5)
+    const snowCount = 96;
+    const snowGeo = new THREE.OctahedronGeometry(0.048, 0);
+    const snowMat = new THREE.MeshBasicMaterial({ color: 0xdceeff, transparent: true, opacity: 0.72 });
     this.snowMesh = new THREE.InstancedMesh(snowGeo, snowMat, snowCount);
     for (let i = 0; i < snowCount; i++) {
       const ang = (i * 2.39996) % (Math.PI * 2);
-      const rad = 2.0 + ((i * 7.3) % 20.5);
-      const sp = { x: Math.cos(ang) * rad, y: 15.5 + (i % 12) * 1.1, z: Math.sin(ang) * rad, speed: 2.2 + (i % 4) * 0.7 };
+      const rad = 1.8 + ((i * 5.7) % 12.6);
+      const sp = {
+        x: Math.cos(ang) * rad,
+        y: 0.6 + ((i * 1.73) % 14.2),
+        z: Math.sin(ang) * rad,
+        speed: 1.35 + (i % 4) * 0.42,
+        phase: i * 0.73,
+      };
       this.snowPositions.push(sp);
       _p.set(sp.x, sp.y, sp.z);
       _q.identity();
@@ -808,8 +869,8 @@ export class CircularMallWorld {
     const garlandMesh = new THREE.InstancedMesh(garlandGeo, garlandMat, garlandCount);
     for (let i = 0; i < garlandCount; i++) {
       const a = (i / garlandCount) * Math.PI * 2;
-      const drape = Math.sin(a * 18) * 0.24;
-      _p.set(Math.cos(a) * (BALCONY_INNER_RADIUS + 0.12), OG1_HEIGHT + 0.85 - Math.abs(drape), Math.sin(a) * (BALCONY_INNER_RADIUS + 0.12));
+      const drape = Math.sin(a * 18) * 0.16;
+      _p.set(Math.cos(a) * (BALCONY_INNER_RADIUS + 0.12), 5.25 - Math.abs(drape), Math.sin(a) * (BALCONY_INNER_RADIUS + 0.12));
       _q.identity();
       _s.setScalar(0.85 + (i % 3) * 0.22);
       _m.compose(_p, _q, _s);
@@ -980,8 +1041,8 @@ export class CircularMallWorld {
       metalness: 0.15,
     });
     const neonGeo = new THREE.BoxGeometry(5.0, 0.22, 0.16);
-    const neonCrimson = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
-    const neonEmerald = new THREE.MeshBasicMaterial({ color: 0x2ee88a });
+    const neonCrimson = new THREE.MeshBasicMaterial({ color: 0xa81c24 });
+    const neonEmerald = new THREE.MeshBasicMaterial({ color: 0x1d5e3a });
 
     const winMesh = new THREE.InstancedMesh(winGeo, winMat, wingList.length * 4);
     const neonMeshA = new THREE.InstancedMesh(neonGeo, neonCrimson, wingList.length * 2);
@@ -1084,19 +1145,11 @@ export class CircularMallWorld {
 
     // K. Vivid Illuminated Shop Fascia Signs for all 8 Named Shops (1 Shared Atlas = 1 DrawCall!)
     this.buildIlluminatedShopFasciaSigns();
+    this.buildEGWingPortalSigns();
   }
 
   private buildIlluminatedShopFasciaSigns(): void {
-    const shops = [
-      { title: "WILLAMETTE SPORTS", bg: "#102845", fg: "#5cd6ff", accent: "#ff5a36" },
-      { title: "TOY EMPORIUM",      bg: "#4a1026", fg: "#ffd84d", accent: "#ff477e" },
-      { title: "FOOD COURT",        bg: "#4a2408", fg: "#ffbf47", accent: "#ff6b35" },
-      { title: "NORDIC FASHION",    bg: "#1b1f38", fg: "#e8eefc", accent: "#74b9ff" },
-      { title: "TECHZONE",          bg: "#09262e", fg: "#3ef0d0", accent: "#00b894" },
-      { title: "HOLIDAY PHARMACY",  bg: "#0e3824", fg: "#7dffb3", accent: "#ff4d6d" },
-      { title: "BUTCHER & DELI",    bg: "#420c10", fg: "#ffd1c4", accent: "#e63946" },
-      { title: "WINTER HARDWARE",   bg: "#2e2414", fg: "#ffcb57", accent: "#f39c12" },
-    ];
+    const shops = MALL_SHOPS;
 
     const canvas = document.createElement("canvas");
     canvas.width = 1024;
@@ -1202,6 +1255,82 @@ export class CircularMallWorld {
     this.group.add(inst);
   }
 
+
+  private buildEGWingPortalSigns(): void {
+    const wings = WINGS.filter(w => w.id !== "atrium");
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 512;
+    const ctx = canvas.getContext("2d");
+    const rowH = Math.floor(512 / wings.length);
+    if (ctx) {
+      wings.forEach((w, i) => {
+        const y0 = i * rowH;
+        ctx.fillStyle = "#18141c";
+        ctx.fillRect(0, y0, 1024, rowH);
+        ctx.strokeStyle = "#ffd27d";
+        ctx.lineWidth = 6;
+        ctx.strokeRect(8, y0 + 8, 1008, rowH - 16);
+        ctx.fillStyle = "#ffd27d";
+        ctx.font = "900 44px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(w.name.toUpperCase() + "  ▸", 512, y0 + rowH * 0.52);
+      });
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const signW = 6.2;
+    const signH = 0.92;
+    const radius = 25.2;
+    const signY = 4.1;
+
+    wings.forEach((w, i) => {
+      const a = w.angleRad;
+      const cx = Math.cos(a) * radius;
+      const cz = Math.sin(a) * radius;
+      const nx = -Math.cos(a);
+      const nz = -Math.sin(a);
+      const tx = -Math.sin(a);
+      const tz = Math.cos(a);
+      const hw = signW * 0.5;
+      const hh = signH * 0.5;
+      const base = i * 4;
+      positions.push(
+        cx - tx * hw, signY - hh, cz - tz * hw,
+        cx + tx * hw, signY - hh, cz + tz * hw,
+        cx + tx * hw, signY + hh, cz + tz * hw,
+        cx - tx * hw, signY + hh, cz - tz * hw
+      );
+      for (let k = 0; k < 4; k++) normals.push(nx, 0, nz);
+      const vTop = 1.0 - (i * rowH) / 512;
+      const vBot = 1.0 - ((i + 1) * rowH) / 512;
+      uvs.push(0, vBot, 1, vBot, 1, vTop, 0, vTop);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    });
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: tex,
+      emissive: 0xffffff,
+      emissiveIntensity: 1.05,
+      roughness: 0.35,
+      metalness: 0.15,
+    });
+    this.group.add(new THREE.Mesh(geo, mat));
+  }
+
   public update(elapsed: number, playerPos: THREE.Vector3): void {
     // Keep tight DirectionalLight shadow frustum centered on player for crisp shadows
     this.dirLight.target.position.set(playerPos.x, 0, playerPos.z);
@@ -1209,16 +1338,16 @@ export class CircularMallWorld {
     this.dirLight.target.updateMatrixWorld();
 
     if (this.snowMesh && this.snowPositions.length > 0) {
-      const sm = new THREE.Matrix4();
-      const sp = new THREE.Vector3();
-      const sq = new THREE.Quaternion();
-      const ss = new THREE.Vector3(1, 1, 1);
       for (let i = 0; i < this.snowPositions.length; i++) {
         const p = this.snowPositions[i];
-        const y = 15.2 + ((p.y - 15.2 - elapsed * p.speed) % 12 + 12) % 12;
-        sp.set(p.x + Math.sin(elapsed * 0.7 + i) * 0.35, y, p.z);
-        sm.compose(sp, sq, ss);
-        this.snowMesh.setMatrixAt(i, sm);
+        const y = 0.5 + (((p.y - elapsed * p.speed) % 14.3) + 14.3) % 14.3;
+        this._snowPos.set(
+          p.x + Math.sin(elapsed * 0.75 + p.phase) * 0.38,
+          y,
+          p.z + Math.cos(elapsed * 0.62 + p.phase) * 0.32
+        );
+        this._snowMat.compose(this._snowPos, this._snowQuat, this._snowScale);
+        this.snowMesh.setMatrixAt(i, this._snowMat);
       }
       this.snowMesh.instanceMatrix.needsUpdate = true;
     }

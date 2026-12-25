@@ -8,16 +8,22 @@ import * as THREE from "three";
 export function applySPOMRelief(
   mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
   heightScale = 0.032,
-  steps = 6
+  steps = 6,
+  isMobile = false
 ): void {
+  const effSteps = isMobile ? Math.min(3, steps) : steps;
+  const fadeNear = isMobile ? 8.0 : 14.0;
+  const fadeFar = isMobile ? 18.0 : 34.0;
   const prevCompile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => `spom_v2_${heightScale.toFixed(3)}_${steps}`;
+  mat.customProgramCacheKey = () => `spom_v3_${heightScale.toFixed(3)}_${effSteps}_${isMobile ? "m" : "d"}`;
 
   mat.onBeforeCompile = (shader, renderer) => {
     if (prevCompile) prevCompile(shader, renderer);
 
     shader.uniforms.uSpomScale = { value: heightScale };
-    shader.uniforms.uSpomSteps = { value: steps };
+    shader.uniforms.uSpomSteps = { value: effSteps };
+    shader.uniforms.uSpomFadeNear = { value: fadeNear };
+    shader.uniforms.uSpomFadeFar = { value: fadeFar };
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -39,6 +45,8 @@ export function applySPOMRelief(
         `#include <common>
         uniform float uSpomScale;
         uniform float uSpomSteps;
+        uniform float uSpomFadeNear;
+        uniform float uSpomFadeFar;
         varying vec3 vSpomViewDir;
         varying float vSpomDist;
         float spomSelfShadow = 1.0;`
@@ -47,7 +55,7 @@ export function applySPOMRelief(
         "#include <map_fragment>",
         `#ifdef USE_MAP
           vec2 spomUv = vMapUv;
-          float distFade = 1.0 - smoothstep(14.0, 34.0, vSpomDist);
+          float distFade = 1.0 - smoothstep(uSpomFadeNear, uSpomFadeFar, vSpomDist);
           #ifdef USE_AOMAP
             if (distFade > 0.02) {
               vec3 V = normalize(vSpomViewDir);

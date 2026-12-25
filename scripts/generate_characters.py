@@ -323,25 +323,126 @@ def add_sculpted_prop_mesh(name, bm_builder, mat):
     return obj
 
 
-def add_clean_eyes(height, eye_mat, y_offset=0.0, z_offset=0.0, tilt_rad=0.0, mirror=1.0, scale_x=1.0):
-    """Place clean, smooth eyeballs nestled properly inside the anatomical eye sockets."""
-    def builder(bm):
-        s = height / 1.82
-        eye_z = height * 0.931 + z_offset
-        eye_y = 0.088 * s + y_offset
-        eye_x = 0.032 * s * scale_x
-        rad = 0.0115 * s
+def _sample_face_y(body_obj, target_x, target_z, fallback_y):
+    best_y = -999.0
+    for v in body_obj.data.vertices:
+        if abs(v.co.x - target_x) < 0.022 and abs(v.co.z - target_z) < 0.020 and v.co.y > 0.03:
+            if v.co.y > best_y:
+                best_y = v.co.y
+    return best_y if best_y > 0.03 else fallback_y
+
+
+def add_detailed_face_features(
+    body_obj,
+    height,
+    sclera_mat,
+    iris_mat,
+    pupil_mat,
+    brow_mat,
+    lip_mat,
+    y_offset=0.0,
+    z_offset=0.0,
+    tilt_rad=0.0,
+    mirror=1.0,
+    scale_x=1.0,
+    include_mouth=True,
+):
+    """Build anatomical eyeballs (sclera + distinct iris + crisp pupil), eyelids, eyebrows & lips."""
+    s = height / 1.82
+    eye_z = height * 0.931 + z_offset
+    eye_x = 0.033 * s * scale_x
+    surf_y = _sample_face_y(body_obj, eye_x, eye_z, 0.098 * s + y_offset)
+    eye_y = surf_y - 0.003 * s
+    rad = 0.0132 * s
+    neck_z = height * 0.84
+
+    def xform_pt(x, y, z):
+        if abs(tilt_rad) > 0.001:
+            dz = z - neck_z
+            c, sn = math.cos(tilt_rad * mirror), math.sin(tilt_rad * mirror)
+            return (x * c - dz * sn, y, neck_z + x * sn + dz * c)
+        return (x, y, z)
+
+    def build_sclera(bm):
         for sign in (-1.0, 1.0):
-            ex = sign * eye_x
-            ez = eye_z
-            if abs(tilt_rad) > 0.001:
-                neck_z = height * 0.84
-                dz = ez - neck_z
-                c, sn = math.cos(tilt_rad * mirror), math.sin(tilt_rad * mirror)
-                ex, ez = ex * c - dz * sn, neck_z + ex * sn + dz * c
+            px, py, pz = xform_pt(sign * eye_x, eye_y, eye_z)
             bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=rad,
-                                      matrix=Matrix.Translation((ex, eye_y, ez)))
-    return add_sculpted_prop_mesh("CleanEyes", builder, eye_mat)
+                                      matrix=Matrix.Translation((px, py, pz)))
+
+    def build_iris(bm):
+        iris_r = rad * 0.62
+        for sign in (-1.0, 1.0):
+            px, py, pz = xform_pt(sign * eye_x, eye_y + rad * 0.80, eye_z)
+            m = Matrix.Translation((px, py, pz)) @ Matrix.Diagonal((1.0, 0.42, 1.0, 1.0))
+            bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=6, radius=iris_r, matrix=m)
+
+    def build_pupil(bm):
+        pup_r = rad * 0.34
+        for sign in (-1.0, 1.0):
+            px, py, pz = xform_pt(sign * eye_x, eye_y + rad * 1.06, eye_z)
+            m = Matrix.Translation((px, py, pz)) @ Matrix.Diagonal((1.0, 0.38, 1.0, 1.0))
+            bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=6, radius=pup_r, matrix=m)
+
+    def build_brows_lids(bm):
+        for sign in (-1.0, 1.0):
+            # Upper eyelid rim
+            for k in range(-2, 3):
+                t = k / 2.0
+                lx = sign * eye_x + t * rad * 1.12
+                lz = eye_z + rad * (0.85 - 0.32 * t * t)
+                ly = eye_y + rad * (0.68 - 0.16 * t * t)
+                px, py, pz = xform_pt(lx, ly, lz)
+                bmesh.ops.create_cube(
+                    bm, size=1.0,
+                    matrix=Matrix.Translation((px, py, pz)) @ Matrix.Diagonal((0.0065 * s, 0.0050 * s, 0.0038 * s, 1.0))
+                )
+            # Lower eyelid rim
+            for k in range(-2, 3):
+                t = k / 2.0
+                lx = sign * eye_x + t * rad * 0.98
+                lz = eye_z - rad * (0.78 - 0.25 * t * t)
+                ly = eye_y + rad * (0.58 - 0.14 * t * t)
+                px, py, pz = xform_pt(lx, ly, lz)
+                bmesh.ops.create_cube(
+                    bm, size=1.0,
+                    matrix=Matrix.Translation((px, py, pz)) @ Matrix.Diagonal((0.0060 * s, 0.0044 * s, 0.0032 * s, 1.0))
+                )
+            # Sculpted eyebrow arch
+            for k in range(-2, 3):
+                t = k / 2.0
+                bx = sign * (eye_x + t * 0.015 * s)
+                bz = eye_z + (0.020 - 0.0035 * t * t) * s
+                by = eye_y + (0.014 - 0.0028 * t * t) * s
+                px, py, pz = xform_pt(bx, by, bz)
+                bmesh.ops.create_cube(
+                    bm, size=1.0,
+                    matrix=Matrix.Translation((px, py, pz)) @ Matrix.Diagonal((0.0092 * s, 0.0055 * s, 0.0052 * s, 1.0))
+                )
+
+    parts = [
+        add_sculpted_prop_mesh("EyeSclera", build_sclera, sclera_mat),
+        add_sculpted_prop_mesh("EyeIris", build_iris, iris_mat),
+        add_sculpted_prop_mesh("EyePupil", build_pupil, pupil_mat),
+        add_sculpted_prop_mesh("BrowsLids", build_brows_lids, brow_mat),
+    ]
+
+    if include_mouth:
+        def build_lips(bm):
+            mz = eye_z - 0.068 * s
+            my = _sample_face_y(body_obj, 0.0, mz, eye_y + 0.006 * s) + 0.002 * s
+            for k in range(-2, 3):
+                t = k / 2.0
+                lx = t * 0.022 * s
+                # Upper & lower lip ridge
+                for dz_off, sc_z in ((0.0032 * s, 0.0042 * s), (-0.0038 * s, 0.0046 * s)):
+                    px, py, pz = xform_pt(lx, my - 0.0035 * t * t * s, mz + dz_off)
+                    bmesh.ops.create_cube(
+                        bm, size=1.0,
+                        matrix=Matrix.Translation((px, py, pz)) @ Matrix.Diagonal((0.011 * s, 0.0065 * s, sc_z, 1.0))
+                    )
+        parts.append(add_sculpted_prop_mesh("MouthLips", build_lips, lip_mat))
+
+    return parts
 
 
 def deform_zombie_posture(obj, height, hunch_y=0.095, head_tilt=0.17, shoulder_drop=0.042, mirror=1.0):
@@ -408,7 +509,7 @@ def delete_hidden_body_faces(body_obj, keep_predicate):
         bpy.ops.object.modifier_apply(modifier=dec.name)
 
 
-def finalize_and_rig_character(parts, out_path, target_height, target_tris=7200, add_weapon_mount=False):
+def finalize_and_rig_character(parts, out_path, target_height, target_tris=7200, add_weapon_mount=False, protected_parts=None):
     bpy.ops.object.select_all(action="DESELECT")
     for p in parts:
         p.select_set(True)
@@ -434,6 +535,19 @@ def finalize_and_rig_character(parts, out_path, target_height, target_tris=7200,
         dec.ratio = ratio
         dec.use_collapse_triangulate = False
         bpy.ops.object.modifier_apply(modifier=dec.name)
+
+    if protected_parts:
+        for pp in protected_parts:
+            for v in pp.data.vertices:
+                v.co.z -= zmin
+            pp.data.update()
+        bpy.ops.object.select_all(action="DESELECT")
+        char_obj.select_set(True)
+        for pp in protected_parts:
+            pp.select_set(True)
+        bpy.context.view_layer.objects.active = char_obj
+        bpy.ops.object.join()
+        char_obj = bpy.context.view_layer.objects.active
 
     # Re-ground strictly at Z = 0.0
     zs = [v.co.z for v in char_obj.data.vertices]
@@ -557,6 +671,8 @@ def finalize_and_rig_character(parts, out_path, target_height, target_tris=7200,
         export_skins=True,
         export_yup=True,
         export_apply=False,
+        export_image_format="JPEG",
+        export_jpeg_quality=84,
     )
 
     final_tris = sum(len(p.vertices) - 2 for p in char_obj.data.polygons)
@@ -570,7 +686,10 @@ def build_hank_hero():
     body = import_cc0_human(H)
 
     skin_mat    = make_pbr_material("HankSkinMat", make_pbr_maps("hank_skin", (212, 166, 138), (172, 126, 102), 0.56, skin_mode=True, seed=11))
-    eye_mat     = make_pbr_material("HankEyeMat", make_pbr_maps("hank_eye", (36, 30, 26), (18, 14, 12), 0.14, seed=12), coat=0.8)
+    sclera_mat  = make_pbr_material("HankScleraMat", make_pbr_maps("hank_sclera", (236, 232, 224), (195, 184, 176), 0.16, seed=12), coat=0.7)
+    iris_mat    = make_pbr_material("HankIrisMat", make_pbr_maps("hank_iris", (54, 108, 138), (28, 62, 82), 0.12, seed=112), coat=0.8)
+    pupil_mat   = make_pbr_material("HankPupilMat", make_pbr_maps("hank_pupil", (10, 10, 12), (4, 4, 6), 0.08, seed=113), coat=0.9)
+    lip_mat     = make_pbr_material("HankLipMat", make_pbr_maps("hank_lip", (166, 108, 96), (124, 78, 70), 0.48, skin_mode=True, seed=114))
     hair_mat    = make_pbr_material("HankHairMat", make_pbr_maps("hank_hair", (44, 30, 22), (24, 16, 12), 0.78, seed=13))
     jacket_mat  = make_pbr_material("HankJacketMat", make_pbr_maps("hank_jacket", (94, 52, 32), (48, 26, 16), 0.50, seed=14))
     collar_mat  = make_pbr_material("HankCollarMat", make_pbr_maps("hank_collar", (222, 210, 188), (168, 152, 130), 0.90, seed=15))
@@ -583,7 +702,7 @@ def build_hank_hero():
     body.data.materials.clear()
     body.data.materials.append(skin_mat)
 
-    eyes = add_clean_eyes(H, eye_mat, y_offset=-0.004, z_offset=-0.002)
+    face_parts = add_detailed_face_features(body, H, sclera_mat, iris_mat, pupil_mat, hair_mat, lip_mat, y_offset=-0.004, z_offset=-0.002)
 
     shirt = extract_clothing_shell(
         body, "HankShirt",
@@ -675,7 +794,7 @@ def build_hank_hero():
     delete_hidden_body_faces(body, lambda c: c.z > 1.44 or abs(c.x) > 0.34)
 
     finalize_and_rig_character(
-        [body, eyes, shirt, jacket, pants, boots, gloves, collar, belt, buckle, hair],
+        [body, *face_parts, shirt, jacket, pants, boots, gloves, collar, belt, buckle, hair],
         os.path.join(OUT_DIR, "hank_hero.glb"),
         target_height=H, target_tris=6400, add_weapon_mount=True
     )
@@ -688,7 +807,10 @@ def build_zombie_shopper():
     deform_zombie_posture(body, H, hunch_y=0.095, head_tilt=0.17, shoulder_drop=0.042, mirror=1.0)
 
     skin_mat  = make_pbr_material("ZombSkinMat", make_pbr_maps("zshop_skin", (128, 140, 116), (72, 78, 66), 0.72, blood_splatter=True, skin_mode=True, seed=31))
-    eye_mat   = make_pbr_material("ZombEyeMat", make_pbr_maps("zshop_eye", (210, 196, 150), (90, 28, 24), 0.18, seed=32), emission_col=(0.45, 0.35, 0.10), emission_str=0.35)
+    sclera_mat = make_pbr_material("ZombScleraMat", make_pbr_maps("zshop_sclera", (208, 194, 158), (138, 62, 54), 0.20, seed=32))
+    iris_mat   = make_pbr_material("ZombIrisMat", make_pbr_maps("zshop_iris", (168, 128, 52), (96, 48, 22), 0.16, seed=132), emission_col=(0.55, 0.38, 0.10), emission_str=0.35)
+    pupil_mat  = make_pbr_material("ZombPupilMat", make_pbr_maps("zshop_pupil", (14, 10, 10), (6, 4, 4), 0.10, seed=133))
+    lip_mat    = make_pbr_material("ZombLipMat", make_pbr_maps("zshop_lip", (102, 54, 56), (62, 24, 26), 0.56, blood_splatter=True, skin_mode=True, seed=134))
     # Rich crimson bloodstained holiday sweater (readable in studio AND tintable cleanly in-game)
     coat_mat  = make_pbr_material("CoatMat", make_pbr_maps("zshop_coat", (152, 46, 48), (68, 20, 22), 0.84, blood_splatter=True, seed=33))
     pants_mat = make_pbr_material("ZombPantsMat", make_pbr_maps("zshop_pants", (48, 56, 70), (24, 28, 36), 0.84, blood_splatter=True, seed=34))
@@ -697,7 +819,7 @@ def build_zombie_shopper():
 
     body.data.materials.clear()
     body.data.materials.append(skin_mat)
-    eyes = add_clean_eyes(H, eye_mat, y_offset=0.088, z_offset=-0.025, tilt_rad=0.17, mirror=1.0)
+    face_parts = add_detailed_face_features(body, H, sclera_mat, iris_mat, pupil_mat, hair_mat, lip_mat, y_offset=0.088, z_offset=-0.025, tilt_rad=0.17, mirror=1.0)
 
     # Bloodstained holiday sweater with torn left forearm sleeve
     sweater = extract_clothing_shell(
@@ -731,7 +853,7 @@ def build_zombie_shopper():
     delete_hidden_body_faces(body, lambda c: c.z > 1.38 or abs(c.x) > 0.25)
 
     finalize_and_rig_character(
-        [body, eyes, sweater, jeans, shoes, hair],
+        [body, *face_parts, sweater, jeans, shoes, hair],
         os.path.join(OUT_DIR, "zombie_shopper.glb"),
         target_height=H, target_tris=4400, add_weapon_mount=False
     )
@@ -744,7 +866,11 @@ def build_zombie_staff():
     deform_zombie_posture(body, H, hunch_y=0.085, head_tilt=0.14, shoulder_drop=0.036, mirror=-1.0)
 
     skin_mat    = make_pbr_material("StaffSkinMat", make_pbr_maps("zstaff_skin", (134, 144, 122), (76, 84, 70), 0.70, blood_splatter=True, skin_mode=True, seed=41))
-    eye_mat     = make_pbr_material("StaffEyeMat", make_pbr_maps("zstaff_eye", (200, 192, 160), (95, 25, 22), 0.18, seed=42), emission_col=(0.40, 0.32, 0.10), emission_str=0.30)
+    sclera_mat  = make_pbr_material("StaffScleraMat", make_pbr_maps("zstaff_sclera", (202, 190, 164), (132, 58, 48), 0.20, seed=42))
+    iris_mat    = make_pbr_material("StaffIrisMat", make_pbr_maps("zstaff_iris", (148, 152, 92), (76, 82, 42), 0.16, seed=142), emission_col=(0.40, 0.36, 0.14), emission_str=0.28)
+    pupil_mat   = make_pbr_material("StaffPupilMat", make_pbr_maps("zstaff_pupil", (12, 10, 10), (4, 4, 4), 0.10, seed=143))
+    brow_mat    = make_pbr_material("StaffBrowMat", make_pbr_maps("zstaff_brow", (46, 38, 32), (24, 20, 18), 0.85, seed=144))
+    lip_mat     = make_pbr_material("StaffLipMat", make_pbr_maps("zstaff_lip", (96, 56, 58), (58, 26, 28), 0.56, blood_splatter=True, skin_mode=True, seed=145))
     # Dark shop uniform shirt (UniformMat -> tinted per shop in-game, crisp slate-teal in studio!)
     uniform_mat = make_pbr_material("UniformMat", make_pbr_maps("zstaff_uniform", (58, 92, 118), (32, 48, 62), 0.78, blood_splatter=True, seed=43))
     apron_mat   = make_pbr_material("ApronMat", make_pbr_maps("zstaff_apron", (226, 222, 214), (144, 134, 126), 0.80, blood_splatter=True, seed=44))
@@ -753,7 +879,7 @@ def build_zombie_staff():
 
     body.data.materials.clear()
     body.data.materials.append(skin_mat)
-    eyes = add_clean_eyes(H, eye_mat, y_offset=0.078, z_offset=-0.022, tilt_rad=0.14, mirror=-1.0)
+    face_parts = add_detailed_face_features(body, H, sclera_mat, iris_mat, pupil_mat, brow_mat, lip_mat, y_offset=0.078, z_offset=-0.022, tilt_rad=0.14, mirror=-1.0)
 
     shirt = extract_clothing_shell(
         body, "StaffShirt",
@@ -795,7 +921,7 @@ def build_zombie_staff():
     delete_hidden_body_faces(body, lambda c: c.z > 1.40 or abs(c.x) > 0.30)
 
     finalize_and_rig_character(
-        [body, eyes, shirt, apron, pants, shoes, cap],
+        [body, *face_parts, shirt, apron, pants, shoes, cap],
         os.path.join(OUT_DIR, "zombie_staff.glb"),
         target_height=H, target_tris=4400, add_weapon_mount=False
     )
@@ -812,7 +938,9 @@ def build_boss_maniac():
     deform_hulking_boss(body, H)
 
     skin_mat    = make_pbr_material("BossSkinMat", make_pbr_maps("boss_skin", (188, 138, 118), (122, 74, 64), 0.60, blood_splatter=True, skin_mode=True, seed=51))
-    eye_mat     = make_pbr_material("BossEyeMat", make_pbr_maps("boss_eye", (255, 125, 45), (180, 40, 15), 0.15, seed=52), emission_col=(1.0, 0.30, 0.08), emission_str=1.8)
+    sclera_mat  = make_pbr_material("BossScleraMat", make_pbr_maps("boss_sclera", (184, 146, 126), (112, 42, 34), 0.20, seed=52))
+    iris_mat    = make_pbr_material("BossIrisMat", make_pbr_maps("boss_iris", (255, 130, 38), (190, 42, 12), 0.14, seed=152), emission_col=(1.0, 0.32, 0.08), emission_str=1.9)
+    pupil_mat   = make_pbr_material("BossPupilMat", make_pbr_maps("boss_pupil", (16, 6, 4), (6, 2, 2), 0.08, seed=153))
     coat_mat    = make_pbr_material("BossCoatMat", make_pbr_maps("boss_coat", (156, 20, 26), (74, 10, 14), 0.70, blood_splatter=True, seed=53))
     fur_mat     = make_pbr_material("BossFurMat", make_pbr_maps("boss_fur", (226, 218, 206), (150, 138, 126), 0.92, blood_splatter=True, seed=54))
     iron_mat    = make_pbr_material("BossIronMat", make_pbr_maps("boss_iron", (54, 58, 66), (26, 28, 34), 0.32, metal_wear=True, seed=55), metallic=0.88)
@@ -822,7 +950,7 @@ def build_boss_maniac():
 
     body.data.materials.clear()
     body.data.materials.append(skin_mat)
-    eyes = add_clean_eyes(H, eye_mat, y_offset=0.002, z_offset=-0.004, scale_x=1.06)
+    face_parts = add_detailed_face_features(body, H, sclera_mat, iris_mat, pupil_mat, beard_mat, skin_mat, y_offset=0.002, z_offset=-0.004, scale_x=1.06, include_mouth=False)
 
     # Full Crimson Santa Greatcoat (smooth tailored hem at Z=0.86m, zero jagged gaps!)
     coat = extract_clothing_shell(
@@ -964,11 +1092,179 @@ def build_boss_maniac():
     delete_hidden_body_faces(body, lambda c: c.z > 1.78 or abs(c.x) > 0.50)
 
     finalize_and_rig_character(
-        [body, eyes, coat, fur_trim, pants, boots, gloves, pauldrons, straps, buckle, beard, hat_rim, hat_cone, hat_pom],
+        [body, *face_parts, coat, fur_trim, pants, boots, gloves, pauldrons, straps, buckle, beard, hat_rim, hat_cone, hat_pom],
         os.path.join(OUT_DIR, "boss_maniac.glb"),
         target_height=H, target_tris=6400, add_weapon_mount=False
     )
 
+
+
+
+def build_boss_black_knight():
+    clear_scene()
+    H = 2.22
+    body = import_cc0_human(H)
+    deform_hulking_boss(body, H)
+
+    steel_mat   = make_pbr_material("KnightSteelMat", make_pbr_maps("knight_steel", (42, 46, 56), (18, 20, 26), 0.28, metal_wear=True, blood_splatter=True, seed=61), metallic=0.92, coat=0.25)
+    trim_mat    = make_pbr_material("KnightTrimMat", make_pbr_maps("knight_trim", (158, 124, 58), (76, 56, 26), 0.34, metal_wear=True, seed=62), metallic=0.88)
+    mail_mat    = make_pbr_material("KnightMailMat", make_pbr_maps("knight_mail", (32, 34, 40), (14, 15, 18), 0.46, metal_wear=True, seed=63), metallic=0.72)
+    cape_mat    = make_pbr_material("KnightCapeMat", make_pbr_maps("knight_cape", (118, 16, 22), (46, 8, 12), 0.82, blood_splatter=True, seed=64))
+    plume_mat   = make_pbr_material("KnightPlumeMat", make_pbr_maps("knight_plume", (184, 24, 30), (88, 10, 14), 0.78, seed=65))
+    visor_mat   = make_pbr_material("KnightVisorGlow", make_pbr_maps("knight_visor", (255, 64, 32), (180, 20, 12), 0.14, seed=66), emission_col=(1.0, 0.18, 0.08), emission_str=2.6)
+
+    body.data.materials.clear()
+    body.data.materials.append(mail_mat)
+
+    # Gothic Steel Breastplate & Cuirass
+    cuirass = extract_clothing_shell(
+        body, "KnightCuirass",
+        lambda c, n: 1.06 < c.z < 1.84 and abs(c.x) < 0.40,
+        lambda v: 0.028 + (0.012 if v.y > 0.05 else 0.004),
+        solidify_thickness=0.014, mat=steel_mat, wrinkle_amp=0.0015, smooth_iters=3, seed=61
+    )
+
+    # Layered Steel Tassets / Faulds
+    faulds = extract_clothing_shell(
+        body, "KnightFaulds",
+        lambda c, n: 0.84 < c.z < 1.12 and abs(c.x) < 0.36,
+        lambda v: 0.036 + max(0.0, (1.12 - v.z) * 0.06),
+        solidify_thickness=0.012, mat=steel_mat, wrinkle_amp=0.001, smooth_iters=3, seed=62
+    )
+
+    # Arm Vambraces & Gauntlets
+    gauntlets = extract_clothing_shell(
+        body, "KnightGauntlets",
+        lambda c, n: abs(c.x) > 0.36 and 0.98 < c.z < 1.66,
+        lambda v: 0.018,
+        solidify_thickness=0.010, mat=steel_mat, wrinkle_amp=0.001, smooth_iters=2, seed=63
+    )
+
+    # Armored Greaves & Sabatons (grounded Z=0.0)
+    greaves = extract_clothing_shell(
+        body, "KnightGreaves",
+        lambda c, n: c.z < 0.92 and abs(c.x) < 0.34,
+        lambda v: 0.020 if v.z > 0.025 else 0.005,
+        solidify_thickness=0.011, mat=steel_mat, wrinkle_amp=0.001, smooth_iters=2, seed=64
+    )
+
+    # Gothic Winged Pauldrons with Spikes
+    def build_knight_pauldrons(bm):
+        for sign in (-1.0, 1.0):
+            ret = bmesh.ops.create_uvsphere(bm, u_segments=18, v_segments=12, radius=1.0)
+            for v in ret["verts"]:
+                if v.co.z < -0.25:
+                    v.co.z = -0.25 + (v.co.z + 0.25) * 0.2
+                v.co.x = sign * 0.37 + v.co.x * 0.165
+                v.co.y = 0.01 + v.co.y * 0.185
+                v.co.z = 1.76 + v.co.z * 0.15
+            # Gothic ridge flange
+            bmesh.ops.create_cube(
+                bm, size=1.0,
+                matrix=Matrix.Translation((sign * 0.42, 0.01, 1.91))
+                       @ Euler((0, sign * 0.42, 0), "XYZ").to_matrix().to_4x4()
+                       @ Matrix.Diagonal((0.032, 0.24, 0.11, 1.0))
+            )
+    pauldrons = add_sculpted_prop_mesh("KnightPauldrons", build_knight_pauldrons, steel_mat)
+
+    # Gilded Gothic Trim Belt & Chest Crest
+    def build_trim(bm):
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=26, radius1=0.325, radius2=0.330, depth=0.08,
+                              matrix=Matrix.Translation((0.0, 0.015, 1.13)) @ Matrix.Diagonal((1.05, 0.80, 1.0, 1.0)))
+        bmesh.ops.create_cube(bm, size=1.0,
+                              matrix=Matrix.Translation((0.0, 0.235, 1.56)) @ Matrix.Diagonal((0.14, 0.035, 0.20, 1.0)))
+    trim = add_sculpted_prop_mesh("KnightTrim", build_trim, trim_mat)
+
+    # Visored Gothic Greathelm (encloses head cleanly)
+    def build_helmet(bm):
+        # Crown dome
+        ret = bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=14, radius=1.0)
+        for v in ret["verts"]:
+            v.co.x *= 0.132
+            v.co.y *= 0.158
+            v.co.z = 2.04 + v.co.z * 0.165
+        # Pointed gothic visor snout (+Y)
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=6, radius1=0.115, radius2=0.025, depth=0.115,
+            matrix=Matrix.Translation((0.0, 0.125, 2.01)) @ Euler((-math.pi / 2.0, 0, 0), "XYZ").to_matrix().to_4x4()
+        )
+        # Gorget collar
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=20, radius1=0.165, radius2=0.138, depth=0.10,
+            matrix=Matrix.Translation((0.0, 0.01, 1.86))
+        )
+    helmet = add_sculpted_prop_mesh("KnightHelmet", build_helmet, steel_mat)
+
+    # Glowing Crimson Visor Slit
+    def build_visor_slit(bm):
+        for sign in (-1.0, 1.0):
+            bmesh.ops.create_cube(
+                bm, size=1.0,
+                matrix=Matrix.Translation((sign * 0.038, 0.158, 2.035))
+                       @ Euler((0, 0, -sign * 0.24), "XYZ").to_matrix().to_4x4()
+                       @ Matrix.Diagonal((0.056, 0.022, 0.015, 1.0))
+            )
+    visor_slit = add_sculpted_prop_mesh("KnightVisorSlit", build_visor_slit, visor_mat)
+
+    # Flowing Crimson Helmet Plume
+    def build_plume(bm):
+        segs = 10
+        rings = 9
+        vert_rings = []
+        for r in range(rings):
+            t = r / float(rings - 1)
+            y_c = 0.03 - t * 0.34
+            z_c = 2.21 + math.sin(t * math.pi * 0.85) * 0.10 - t * t * 0.24
+            rx = 0.026 * (1.0 - t * 0.45) + 0.012
+            rz = 0.048 * (1.0 - t * 0.50) + 0.014
+            ring = []
+            for s_i in range(segs):
+                a = 2.0 * math.pi * s_i / segs
+                ring.append(bm.verts.new((math.cos(a) * rx, y_c, z_c + math.sin(a) * rz)))
+            vert_rings.append(ring)
+        for r in range(rings - 1):
+            r0, r1 = vert_rings[r], vert_rings[r + 1]
+            for s_i in range(segs):
+                s1 = (s_i + 1) % segs
+                bm.faces.new((r0[s_i], r0[s1], r1[s1], r1[s_i]))
+        bm.faces.new(vert_rings[0])
+        bm.faces.new(vert_rings[-1])
+    plume = add_sculpted_prop_mesh("KnightPlume", build_plume, plume_mat)
+
+    # Tattered Crimson-Black Cape draped down -Y back
+    def build_cape(bm):
+        cols = 10
+        rows = 10
+        grid = []
+        for r in range(rows):
+            tr = r / float(rows - 1)
+            z = 1.80 - tr * 1.48
+            half_w = 0.28 + tr * 0.22
+            y_back = -0.17 - tr * 0.20 - math.sin(tr * math.pi) * 0.04
+            row = []
+            for c_i in range(cols):
+                tc = (c_i / float(cols - 1)) * 2.0 - 1.0
+                x = tc * half_w
+                # Tattered hem waves at bottom
+                z_tat = z + (math.sin(c_i * 2.3) * 0.075 * tr * tr)
+                y_wave = y_back + math.cos(tc * 3.1 + tr * 2.2) * 0.025 * tr
+                row.append(bm.verts.new((x, y_wave, z_tat)))
+            grid.append(row)
+        for r in range(rows - 1):
+            for c_i in range(cols - 1):
+                bm.faces.new((grid[r][c_i], grid[r][c_i + 1], grid[r + 1][c_i + 1], grid[r + 1][c_i]))
+        # Give cape subtle thickness
+        bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=0.008)
+    cape = add_sculpted_prop_mesh("KnightCape", build_cape, cape_mat)
+
+    delete_hidden_body_faces(body, lambda c: abs(c.x) > 0.56)
+
+    finalize_and_rig_character(
+        [body, cuirass, faulds, gauntlets, greaves, pauldrons, trim, helmet, visor_slit, plume, cape],
+        os.path.join(OUT_DIR, "boss_black_knight.glb"),
+        target_height=H,
+        target_tris=7600,
+    )
 
 if __name__ == "__main__":
     print("=== Wave 3 v2 AAA Character Pipeline (Protected Facial Anatomy + Tailored Clothing) ===")
@@ -976,4 +1272,5 @@ if __name__ == "__main__":
     build_zombie_shopper()
     build_zombie_staff()
     build_boss_maniac()
+    build_boss_black_knight()
     print("=== ALL 4 WAVE 3 v2 CHARACTERS EXPORTED SUCCESSFULLY ===")

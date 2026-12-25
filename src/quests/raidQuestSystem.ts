@@ -1,4 +1,44 @@
-import type { RaidQuest, ZoneId } from "../types";
+import type { DynamicMallEvent, RaidQuest, ZoneId } from "../types";
+
+const DYNAMIC_EVENTS_TEMPLATE: Omit<DynamicMallEvent, "active" | "completed" | "triggeredAt">[] = [
+  {
+    id: "evt_blackest_friday_stampede",
+    title: "BLACKEST-FRIDAY-STAMPEDE: 90 %-RÄUMUNGSVERKAUF!",
+    zone: "shopping_gallery",
+    floor: "EG",
+    bossName: "Filialleiter «Rabatt-Rainer»",
+    bossArchetype: "retail_clerk",
+    paAnnouncement: "MALL-PA: Achtung Kundschaft! 90 % Räumungsverkauf in der Shopping Gallery — Filialleiter Rabatt-Rainer dreht völlig durch!",
+    radioCallout: "FUNK: Hank, in der Ost-Galerie bricht gerade eine Stampede los! Ausschalten bevor sie das Atrium fluten!",
+    pos: [38, 0, 0],
+    rewardPP: 1400,
+  },
+  {
+    id: "evt_food_court_oven",
+    title: "FOOD-COURT-KETTENREAKTION: HEISSER OFEN!",
+    zone: "food_court",
+    floor: "EG",
+    bossName: "Chefkoch «Flammen-Gino»",
+    bossArchetype: "food_chef",
+    iceWeakness: true,
+    paAnnouncement: "MALL-PA: Feueralarm im West-Food-Court! Chefkoch Flammen-Gino grillt alles — Tipp: Eis-Waffen wirken 1.6× stärker!",
+    radioCallout: "FUNK: Der Ofen im Food Court explodiert gleich! Schnapp dir eine Eis-Kombiwaffe gegen Flammen-Gino!",
+    pos: [-38, 0, 0],
+    rewardPP: 1600,
+  },
+  {
+    id: "evt_toy_emporium_ambush",
+    title: "TOY-EMPORIUM-HINTERHALT & OG1-GESCHENKREGEN",
+    zone: "santa_plaza",
+    floor: "OG1",
+    bossName: "Ober-Elf «Spielzeug-Tüftler Tobi»",
+    bossArchetype: "santa_elf",
+    paAnnouncement: "MALL-PA: Sonderaktion auf OG1 beim Toy Emporium! Ober-Elf Spielzeug-Tüftler Tobi wirft explosive Geschenke ins Atrium!",
+    radioCallout: "FUNK: Hoch über die Rolltreppe auf OG1 — Tobi terrorisiert die Galerie von oben!",
+    pos: [0, 5.5, -21],
+    rewardPP: 1800,
+  },
+];
 
 const INITIAL_QUESTS: Omit<RaidQuest, "progress" | "completed">[] = [
   {
@@ -86,9 +126,39 @@ const INITIAL_QUESTS: Omit<RaidQuest, "progress" | "completed">[] = [
 
 export class RaidQuestSystem {
   private quests: RaidQuest[];
+  private events: DynamicMallEvent[];
 
   constructor() {
     this.quests = INITIAL_QUESTS.map(q => ({ ...q, progress: 0, completed: false }));
+    this.events = DYNAMIC_EVENTS_TEMPLATE.map(e => ({ ...e, active: false, completed: false, triggeredAt: 0 }));
+  }
+
+  public getDynamicEvents(): DynamicMallEvent[] {
+    return this.events;
+  }
+
+  public getActiveEvent(): DynamicMallEvent | null {
+    return this.events.find(e => e.active && !e.completed) ?? null;
+  }
+
+  public triggerNextEvent(elapsedSec: number): DynamicMallEvent | null {
+    if (this.getActiveEvent()) return null;
+    const next = this.events.find(e => !e.completed && !e.active);
+    if (!next) return null;
+    next.active = true;
+    next.triggeredAt = elapsedSec;
+    return next;
+  }
+
+  public completeEventByBossName(bossName: string): DynamicMallEvent | null {
+    const active = this.getActiveEvent();
+    if (!active) return null;
+    if (bossName.includes(active.bossName) || active.bossName.includes(bossName)) {
+      active.active = false;
+      active.completed = true;
+      return active;
+    }
+    return null;
   }
 
   public getQuests(): RaidQuest[] {

@@ -119,9 +119,9 @@ type TexturePreset =
 
 
 const POLYHAVEN_MAP: Partial<Record<TexturePreset, { prefix: string; tint?: string }>> = {
-  terrazzo: { prefix: "/textures/terrazzo" },
-  snowPlaster: { prefix: "/textures/wall" },
-  darkWood: { prefix: "/textures/wood" },
+  terrazzo: { prefix: "./textures/terrazzo" },
+  snowPlaster: { prefix: "./textures/wall" },
+  darkWood: { prefix: "./textures/wood" },
 };
 const _texLoader = new THREE.TextureLoader();
 
@@ -159,20 +159,41 @@ function overlayPolyHavenImage(targetTex: THREE.CanvasTexture, url: string, dark
   );
 }
 
-const cache = new Map<string, PBRTextureSet>();
+const baseCache = new Map<TexturePreset, PBRTextureSet>();
+const repeatCache = new Map<string, PBRTextureSet>();
 
-/**
- * Generates and caches a 512x512 procedural PBR texture set (Albedo, Normal, Roughness, AO)
- * so every single material in the mall has real micro-surface detail, roughness variation & AO.
- */
+function cloneSetWithRepeat(base: PBRTextureSet, rx: number, ry: number): PBRTextureSet {
+  const cloneTex = (t: THREE.CanvasTexture): THREE.CanvasTexture => {
+    const c = t.clone() as THREE.CanvasTexture;
+    c.wrapS = THREE.RepeatWrapping;
+    c.wrapT = THREE.RepeatWrapping;
+    c.repeat.set(rx, ry);
+    c.colorSpace = t.colorSpace;
+    c.needsUpdate = true;
+    return c;
+  };
+  return {
+    map: cloneTex(base.map),
+    normalMap: cloneTex(base.normalMap),
+    roughnessMap: cloneTex(base.roughnessMap),
+    aoMap: cloneTex(base.aoMap),
+  };
+}
+
 export function getPBRTextures(
   preset: TexturePreset,
   repeatX = 1,
   repeatY = 1
 ): PBRTextureSet {
   const key = `${preset}_${repeatX}_${repeatY}`;
-  const existing = cache.get(key);
-  if (existing) return existing;
+  const hit = repeatCache.get(key);
+  if (hit) return hit;
+  const baseHit = baseCache.get(preset);
+  if (baseHit) {
+    const cloned = cloneSetWithRepeat(baseHit, repeatX, repeatY);
+    repeatCache.set(key, cloned);
+    return cloned;
+  }
 
   const size = 512;
   const albedoC = document.createElement("canvas");
@@ -395,13 +416,29 @@ export function getPBRTextures(
 
   const normalC = heightToNormalCanvas(height, size, preset === "medievalStone" ? 2.6 : 1.5);
 
-  const set: PBRTextureSet = {
-    map: makeCanvasTexture(albedoC, true, repeatX, repeatY),
-    normalMap: makeCanvasTexture(normalC, false, repeatX, repeatY),
-    roughnessMap: makeCanvasTexture(roughC, false, repeatX, repeatY),
-    aoMap: makeCanvasTexture(aoC, false, repeatX, repeatY)
+  if (preset === "terrazzo") {
+    const rImg2 = rCtx.getImageData(0, 0, size, size);
+    const rd = rImg2.data;
+    for (let py = 0; py < size; py++) {
+      for (let px = 0; px < size; px++) {
+        const idx = (py * size + px) * 4;
+        const puddle = Math.sin(px * 0.025) * Math.cos(py * 0.029) + Math.sin((px + py) * 0.017) * 0.6;
+        const rVal = puddle > 0.68 ? Math.round(0.16 * 255) : Math.round(0.58 * 255);
+        rd[idx] = rd[idx + 1] = rd[idx + 2] = rVal;
+      }
+    }
+    rCtx.putImageData(rImg2, 0, 0);
+  }
+
+  const baseSet: PBRTextureSet = {
+    map: makeCanvasTexture(albedoC, true, 1, 1),
+    normalMap: makeCanvasTexture(normalC, false, 1, 1),
+    roughnessMap: makeCanvasTexture(roughC, false, 1, 1),
+    aoMap: makeCanvasTexture(aoC, false, 1, 1)
   };
-  cache.set(key, set);
+  baseCache.set(preset, baseSet);
+  const set = (repeatX === 1 && repeatY === 1) ? baseSet : cloneSetWithRepeat(baseSet, repeatX, repeatY);
+  repeatCache.set(key, set);
   return set;
 }
 

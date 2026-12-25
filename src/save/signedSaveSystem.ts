@@ -1,6 +1,6 @@
 import type { SaveSlotData, SignedSaveEnvelope } from "../types";
 
-const SAVE_VERSION = 2;
+export const SAVE_VERSION = 2;
 const HMAC_SECRET = "WM-DR4-v2.0::CircularMall::KeyedSHA256::SandroWalder-Portable-2File-Integrity";
 
 function canonicalStringify(value: unknown): string {
@@ -24,9 +24,47 @@ function bytesToHex(buf: ArrayBuffer): string {
   return out;
 }
 
+export function validateSavePayload(d: unknown): { ok: true; data: SaveSlotData } | { ok: false; error: string } {
+  if (!d || typeof d !== "object" || Array.isArray(d)) {
+    return { ok: false, error: "INVALID_PAYLOAD" };
+  }
+  const s = d as Partial<SaveSlotData>;
+  if (s.version !== SAVE_VERSION) {
+    return { ok: false, error: "UNSUPPORTED_SAVE_VERSION" };
+  }
+  if (typeof s.playerId !== "string" || s.playerId.length < 1) {
+    return { ok: false, error: "INVALID_PLAYER_ID" };
+  }
+  if (
+    !Array.isArray(s.playerPos) ||
+    s.playerPos.length !== 3 ||
+    !s.playerPos.every((v) => typeof v === "number" && Number.isFinite(v))
+  ) {
+    return { ok: false, error: "INVALID_PLAYER_POS" };
+  }
+  if (
+    typeof s.hp !== "number" || !Number.isFinite(s.hp) ||
+    typeof s.maxHp !== "number" || !Number.isFinite(s.maxHp) ||
+    s.maxHp < 1 || s.hp < 0 || s.hp > s.maxHp * 2
+  ) {
+    return { ok: false, error: "INVALID_HP_VALUES" };
+  }
+  if (
+    !s.raidProgress ||
+    typeof s.raidProgress !== "object" ||
+    Array.isArray(s.raidProgress)
+  ) {
+    return { ok: false, error: "INVALID_RAID_PROGRESS" };
+  }
+  if (!s.progress || typeof s.progress !== "object" || !Number.isFinite(s.progress.ppScore)) {
+    return { ok: false, error: "INVALID_PROGRESS" };
+  }
+  return { ok: true, data: s as SaveSlotData };
+}
+
 /**
  * Portable 2-file (Autosave + Manual) keyed-SHA-256 tamper-proof save system per player.
- * Uses Web Crypto HMAC-SHA-256 so any modified field or signature is cleanly rejected.
+ * Uses Web Crypto HMAC-SHA-256 + strict schema/version/NaN validation.
  */
 export class SignedSaveSystem {
   private keyPromise: Promise<CryptoKey> | null = null;
@@ -67,7 +105,6 @@ export class SignedSaveSystem {
       return false;
     }
     const expected = await this.sign(envelope.data);
-    // Constant-time string comparison
     const a = expected.signature;
     const b = envelope.signature.toLowerCase();
     if (a.length !== b.length) return false;
@@ -78,7 +115,7 @@ export class SignedSaveSystem {
     return diff === 0;
   }
 
-  public async saveSlot(data: SaveSlotData): Promise<SignedSaveEnvelope> {
+  public async saveSlot(data: SaveSlotData): Promise<{ env: SignedSaveEnvelope; ok: boolean }> {
     const normalized: SaveSlotData = {
       ...data,
       version: SAVE_VERSION,
@@ -87,10 +124,10 @@ export class SignedSaveSystem {
     const env = await this.sign(normalized);
     try {
       localStorage.setItem(this.storageKey(data.playerId, data.slotType), JSON.stringify(env));
+      return { env, ok: true };
     } catch {
-      // Ignore storage quota errors in restricted sandboxes
+      return { env, ok: false };
     }
-    return env;
   }
 
   public async loadSlot(
@@ -129,10 +166,14 @@ export class SignedSaveSystem {
     if (!valid) {
       return { ok: false, error: "TAMPERED_OR_INVALID_SIGNATURE" };
     }
-    if (expectedPlayerId && parsed.data.playerId !== expectedPlayerId) {
+    const checked = validateSavePayload(parsed.data);
+    if (!checked.ok) {
+      return checked;
+    }
+    if (expectedPlayerId && checked.data.playerId !== expectedPlayerId) {
       return { ok: false, error: "PLAYER_ID_MISMATCH" };
     }
-    return { ok: true, data: parsed.data };
+    return { ok: true, data: checked.data };
   }
 
   public hasSlot(playerId: string, slotType: "autosave" | "manual"): boolean {

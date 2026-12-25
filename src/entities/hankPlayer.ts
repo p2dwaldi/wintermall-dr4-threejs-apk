@@ -37,6 +37,14 @@ export class HankPlayer {
   public dodgeTimer = 0;
   public dodgeCooldown = 0;
   public hitFlashTimer = 0;
+  private bufferedAttack: { heavy: boolean; timer: number } | null = null;
+  private cameraPunch = 0;
+  private dodgeDirX = 0;
+  private dodgeDirZ = 1;
+
+  public addCameraPunch(strength: number): void {
+    this.cameraPunch = Math.min(0.42, Math.max(this.cameraPunch, strength));
+  }
   public walkCycle = 0;
 
   private readonly bodyGroup = new THREE.Group();
@@ -210,7 +218,7 @@ export class HankPlayer {
     const loader = new GLTFLoader();
     this.readyPromise = new Promise<boolean>((resolve) => {
       loader.load(
-        "/models/hank_hero.glb",
+        "./models/hank_hero.glb",
         (gltf) => {
           const model = gltf.scene;
           // Blender +Y nose exports to glTF -Z; rotate PI around Y so Hank faces +Z local forward
@@ -255,6 +263,19 @@ export class HankPlayer {
 
   public equipWeapon(weapon: WeaponDef): void {
     if (this.currentWeaponMesh) {
+      const fire = this.currentWeaponMesh.userData.volumetricFire as { dispose?: () => void } | undefined;
+      if (fire?.dispose) fire.dispose();
+      this.currentWeaponMesh.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh && obj.userData.owned) {
+          const m = obj as THREE.Mesh;
+          m.geometry?.dispose();
+          if (Array.isArray(m.material)) {
+            m.material.forEach(mat => mat.dispose());
+          } else {
+            m.material?.dispose();
+          }
+        }
+      });
       this.weaponSocket.remove(this.currentWeaponMesh);
     }
     this.currentWeaponMesh = buildWeaponMesh(weapon);
@@ -353,10 +374,37 @@ export class HankPlayer {
     if (this.hitFlashTimer > 0) this.hitFlashTimer -= dt;
     if (this.landingSquash > 0) this.landingSquash = Math.max(0, this.landingSquash - dt * 5.2);
 
-    // Dodge Roll with crisp i-frames
+    if (this.cameraPunch > 0) this.cameraPunch = Math.max(0, this.cameraPunch - dt * 4.8);
+
+    // 0.22s 3-hit combo input buffer
+    if (this.bufferedAttack) {
+      this.bufferedAttack.timer -= dt;
+      if (this.bufferedAttack.timer <= 0) this.bufferedAttack = null;
+    }
+    if (this.attackTimer > 0 && (input.lightAttackPressed || input.heavyAttackPressed)) {
+      this.bufferedAttack = { heavy: input.heavyAttackPressed, timer: 0.22 };
+    }
+
+    // Stick-directed Dodge Roll with crisp i-frames
     if (input.dodgePressed && this.dodgeTimer <= 0 && this.dodgeCooldown <= 0) {
       this.dodgeTimer = 0.36;
       this.dodgeCooldown = 0.62;
+      const fX = Math.sin(this.cameraYaw);
+      const fZ = Math.cos(this.cameraYaw);
+      const rX = -fZ;
+      const rZ = fX;
+      const moveMag = Math.hypot(input.moveX, input.moveY);
+      if (moveMag > 0.15) {
+        const dx = fX * -input.moveY + rX * input.moveX;
+        const dz = fZ * -input.moveY + rZ * input.moveX;
+        const len = Math.max(0.001, Math.hypot(dx, dz));
+        this.dodgeDirX = dx / len;
+        this.dodgeDirZ = dz / len;
+        this.yaw = Math.atan2(this.dodgeDirX, this.dodgeDirZ);
+      } else {
+        this.dodgeDirX = Math.sin(this.yaw);
+        this.dodgeDirZ = Math.cos(this.yaw);
+      }
     }
 
     // Melee Attack Trigger (Light X / Heavy Y) + forward lunge momentum
@@ -509,6 +557,12 @@ export class HankPlayer {
     );
 
     world.resolveCollision(this._desiredCam, 0.55);
+    if (this.cameraPunch > 0.005) {
+      const px = Math.sin(this.elapsedTime * 55) * this.cameraPunch * 0.35;
+      const py = Math.cos(this.elapsedTime * 48) * this.cameraPunch * 0.25;
+      this._desiredCam.x += px;
+      this._desiredCam.y += py;
+    }
     camera.position.copy(this._desiredCam);
     camera.lookAt(this._targetLook.x, this._targetLook.y + 0.15, this._targetLook.z);
 

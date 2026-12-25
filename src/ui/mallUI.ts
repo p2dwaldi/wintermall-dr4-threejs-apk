@@ -1,4 +1,5 @@
 import type {
+  DynamicMallEvent,
   FloorId,
   GMCheatsState,
   InputState,
@@ -7,32 +8,36 @@ import type {
   WeaponDef,
   ZoneId,
 } from "../types";
-import { WINGS } from "../world/CircularMallWorld";
-import { BRAND_FREE_CONTROLS } from "../input/controllerInput";
 import type { ZombieEntity } from "../entities/zombieSystem";
+import { BRAND_FREE_CONTROLS } from "../input/controllerInput";
+import { ATRIUM_RADIUS, MALL_SHOPS, STAIR_RAMPS, WINGS } from "../world/CircularMallWorld";
 
 export type UIMode = "start" | "playing" | "pause" | "map" | "raids" | "gm";
 
 export interface MallUICallbacks {
-  onStartNewGame: () => void;
-  onLoadSlot: (slot: "autosave" | "manual") => void;
+  onStartNew: () => void;
+  onContinue: () => void;
   onSaveManual: () => void;
-  onToggleMute: () => boolean;
-  onUIScaleChange: (scale: 100 | 125 | 150) => void;
-  onGMCheatToggle: (key: keyof GMCheatsState) => void;
-  onGMSpawnWeapon: () => void;
+  onLoadManual: () => void;
+  onExportSlot: (slot: "autosave" | "manual") => void;
+  onImportSlot: (slot: "autosave" | "manual") => void;
+  onScaleChange: (scale: 100 | 125 | 150) => void;
+  onToggleAudio: () => void;
+  onOpenGM: () => void;
   onGMTeleport: (zone: ZoneId, floor: FloorId) => void;
   onGMSpawnWave: () => void;
   onGMSpawnBoss: () => void;
-  onGMCycleLighting: () => string;
+  onGMGiveWeapon: (index: number) => void;
+  onGMHeal: () => void;
+  onGMToggleCheat: (key: keyof GMCheatsState) => void;
+  onGMCycleLighting: () => void;
+  onSelectWeapon: (index: number) => void;
 }
 
 const GM_AUTHORIZED_PLAYER = "sandro_walder";
-const SCALES: (100 | 125 | 150)[] = [100, 125, 150];
 
 /**
- * 100% Zero-Touch, Brand-Free Controller-Navigable Christmas Mall UI.
- * GM Cheats submenu is strictly locked to playerId === "sandro_walder".
+ * 100% Zero-Touch, Zero-Vibration, Brand-Free, Zero-GC Controller UI for S23 Ultra (915x412) & Desktop.
  */
 export class MallUI {
   private readonly root: HTMLElement;
@@ -40,102 +45,204 @@ export class MallUI {
 
   public mode: UIMode = "start";
   public uiScale: 100 | 125 | 150 = 100;
-  public playerId = GM_AUTHORIZED_PLAYER;
+  // STRICT GM-LOCK: default player is NOT sandro_walder (must be explicitly authenticated/selected)
+  public playerId = "guest_player";
   public mapFloor: FloorId = "EG";
-  public lightingLabel = "Warm Festive";
+  public lightingLabel = "Midnight Horror";
 
   private menuIndex = 0;
   private gmTeleportIndex = 0;
   private toastText = "";
   private toastTimer = 0;
+  private lastOverlaySignature = "";
 
+  // Zero-GC HUD DOM references (mounted ONCE in constructor!)
   private readonly hudEl: HTMLDivElement;
   private readonly overlayEl: HTMLDivElement;
   private readonly wheelEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
-  private readonly styleEl: HTMLStyleElement;
+  private readonly popupLayer: HTMLDivElement;
+  private readonly medalEl: HTMLDivElement;
+  private readonly gamepadBadgeEl: HTMLDivElement;
 
-  private lastOverlaySignature = "";
-  private minimapCanvas: HTMLCanvasElement | null = null;
+  // Cached HUD sub-nodes
+  private hudHpFill!: HTMLDivElement;
+  private hudHpText!: HTMLSpanElement;
+  private hudLvlText!: HTMLSpanElement;
+  private hudPpText!: HTMLSpanElement;
+  private hudZoneText!: HTMLSpanElement;
+  private hudFloorPill!: HTMLSpanElement;
+  private hudQuestTitle!: HTMLDivElement;
+  private hudQuestProg!: HTMLDivElement;
+  private hudBossWrap!: HTMLDivElement;
+  private hudBossName!: HTMLSpanElement;
+  private hudBossHpText!: HTMLSpanElement;
+  private hudBossFill!: HTMLDivElement;
+  private hudEventWrap!: HTMLDivElement;
+  private hudEventText!: HTMLSpanElement;
+  private hudWeaponName!: HTMLDivElement;
+  private hudWeaponElem!: HTMLSpanElement;
+  private hudDurFill!: HTMLDivElement;
+  private hudDurText!: HTMLSpanElement;
+  private hudChargeWrap!: HTMLDivElement;
+  private hudChargeFill!: HTMLDivElement;
+  private hudComboWrap!: HTMLDivElement;
+  private hudComboCount!: HTMLSpanElement;
+  private hudComboTier!: HTMLSpanElement;
+  private hudComboTimerFill!: HTMLDivElement;
+  private minimapCanvas!: HTMLCanvasElement;
 
-  constructor(root: HTMLElement, callbacks: MallUICallbacks) {
+  // Dirty-check cache so textContent is NEVER touched unless value changed
+  private prevHpStr = "";
+  private prevLvlStr = "";
+  private prevPpStr = "";
+  private prevZoneStr = "";
+  private prevFloorStr = "";
+  private prevQuestTitle = "";
+  private prevQuestProg = "";
+  private prevWeaponName = "";
+  private prevWeaponElem = "";
+  private prevDurStr = "";
+  private prevBossName = "";
+  private prevBossHp = "";
+  private prevEventStr = "";
+  private prevComboCount = -1;
+  private prevComboTier = "";
+  private prevGamepadState = true;
+  private lastMinimapMs = 0;
+
+  // 12-node preallocated DOM popup pool (Zero-GC!)
+  private readonly popupPool: HTMLDivElement[] = [];
+  private popupCursor = 0;
+  private medalTimer = 0;
+
+  // Radial Slow-Mo Weapon Wheel state
+  private wheelOpen = false;
+  private wheelSelectedIdx = 0;
+  private wheelSlots: HTMLDivElement[] = [];
+  private wheelCenterLabel!: HTMLDivElement;
+  private wheelBuiltForCount = 0;
+
+  constructor(root: HTMLElement, cb: MallUICallbacks) {
     this.root = root;
-    this.cb = callbacks;
+    this.cb = cb;
 
-    this.styleEl = document.createElement("style");
-    this.styleEl.textContent = `
-      #ui-root { --ui-scale: 1; font-size: calc(14px * var(--ui-scale)); }
-      .wm-hud { position: absolute; inset: 0; pointer-events: none; padding: 18px 22px; display: flex; flex-direction: column; justify-content: space-between; }
-      .wm-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-      .wm-row-bottom { align-items: flex-end; }
+    const style = document.createElement("style");
+    style.textContent = `
+      .wm-hud {
+        position: absolute; inset: 0; pointer-events: none;
+        display: flex; flex-direction: column; justify-content: space-between;
+        padding: 10px 14px; font-size: 13px;
+      }
+      .wm-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
       .wm-card {
-        background: linear-gradient(145deg, rgba(16, 12, 18, 0.84), rgba(28, 18, 22, 0.78));
-        border: 1px solid rgba(245, 197, 66, 0.38);
-        border-radius: 10px;
-        padding: 10px 14px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-        backdrop-filter: blur(6px);
+        background: rgba(12, 14, 22, 0.80);
+        border: 1px solid rgba(255, 210, 125, 0.32);
+        border-radius: 10px; padding: 7px 11px;
+        box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+        backdrop-filter: blur(5px);
       }
-      .wm-bar-track { width: 100%; height: 10px; background: rgba(255,255,255,0.12); border-radius: 6px; overflow: hidden; margin-top: 4px; }
-      .wm-bar-fill { height: 100%; transition: width 80ms linear; }
+      .wm-bar {
+        height: 8px; border-radius: 5px; background: rgba(255,255,255,0.14);
+        overflow: hidden; margin-top: 4px;
+      }
+      .wm-bar-fill {
+        height: 100%; width: 100%; transform-origin: left center;
+        will-change: transform;
+      }
       .wm-badge {
-        display: inline-block; padding: 2px 7px; border-radius: 5px;
-        font-size: 0.78em; font-weight: 700; letter-spacing: 0.04em;
-        background: rgba(245, 197, 66, 0.2); border: 1px solid rgba(245, 197, 66, 0.55); color: #ffe39b;
-      }
-      .wm-key {
-        display: inline-block; padding: 1px 6px; border-radius: 4px;
-        font-size: 0.76em; font-weight: 700; background: rgba(255,255,255,0.14);
-        border: 1px solid rgba(255,255,255,0.3); color: #fff; margin-right: 4px;
+        display: inline-block; padding: 2px 7px; border-radius: 6px;
+        font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+        background: rgba(255, 210, 125, 0.16); color: #ffd27d;
+        border: 1px solid rgba(255, 210, 125, 0.38);
       }
       .wm-overlay {
-        position: absolute; inset: 0; pointer-events: none;
-        display: flex; align-items: center; justify-content: center;
-        background: radial-gradient(circle at 50% 35%, rgba(28, 14, 18, 0.58), rgba(8, 7, 12, 0.86));
+        position: absolute; inset: 0; display: none;
+        align-items: center; justify-content: center;
+        background: radial-gradient(circle at center, rgba(16, 18, 28, 0.72), rgba(7, 9, 14, 0.92));
+        backdrop-filter: blur(7px); padding: 12px;
       }
       .wm-panel {
-        width: min(680px, 88vw); max-height: 86vh; overflow: hidden;
-        background: linear-gradient(160deg, rgba(20, 14, 18, 0.94), rgba(14, 12, 20, 0.95));
-        border: 1.5px solid rgba(245, 197, 66, 0.55);
-        border-radius: 14px; padding: 22px 26px;
-        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.7);
+        width: min(700px, 94vw); max-height: 90dvh; overflow-y: auto;
+        background: linear-gradient(160deg, rgba(20, 22, 34, 0.97), rgba(11, 13, 21, 0.97));
+        border: 1.5px solid rgba(255, 210, 125, 0.42);
+        border-radius: 14px; padding: 16px 20px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.72);
       }
       .wm-title {
-        font-size: 1.85em; font-weight: 900; letter-spacing: 0.04em;
-        background: linear-gradient(90deg, #ffe8a3, #f5c542, #ff6b6b);
-        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        font-size: 22px; font-weight: 900; letter-spacing: 0.04em;
+        color: #ffd27d; text-transform: uppercase;
       }
-      .wm-subtitle { font-size: 0.88em; color: #d8cfc4; margin-top: 3px; margin-bottom: 14px; }
-      .wm-menu-list { display: flex; flex-direction: column; gap: 7px; margin: 12px 0; }
-      .wm-menu-item {
+      .wm-subtitle { color: #c7d0e0; font-size: 12px; margin-top: 3px; }
+      .wm-menu-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+      .wm-item {
         display: flex; justify-content: space-between; align-items: center;
-        padding: 9px 14px; border-radius: 8px;
-        background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1);
-        color: #efe7dc; font-weight: 600;
+        padding: 8px 12px; border-radius: 8px;
+        background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08);
+        color: #e8eef9; font-weight: 600; font-size: 13px;
       }
-      .wm-menu-item.active {
-        background: linear-gradient(90deg, rgba(196, 30, 58, 0.45), rgba(245, 197, 66, 0.25));
-        border-color: #f5c542; color: #ffffff; transform: translateX(4px);
+      .wm-item.active {
+        background: linear-gradient(90deg, rgba(168, 28, 36, 0.60), rgba(255, 210, 125, 0.24));
+        border-color: #ffd27d; color: #fff8e8;
       }
-      .wm-controls-grid {
-        display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 14px;
-        margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.12);
-        font-size: 0.82em; color: #d6cdc2;
+      .wm-hint {
+        margin-top: 10px; font-size: 12px; color: #b7c2d6;
+        display: flex; flex-wrap: wrap; gap: 8px 14px;
       }
       .wm-toast {
-        position: absolute; top: 76px; left: 50%; transform: translateX(-50%);
-        background: rgba(18, 14, 20, 0.92); border: 1px solid #f5c542;
-        color: #ffe8a3; padding: 8px 18px; border-radius: 999px;
-        font-weight: 700; letter-spacing: 0.03em; display: none;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+        position: absolute; top: 14%; left: 50%; transform: translateX(-50%);
+        background: rgba(16, 18, 28, 0.94); color: #ffd27d;
+        border: 1.5px solid #ffd27d; border-radius: 10px;
+        padding: 8px 16px; font-weight: 800; font-size: 13px;
+        display: none; z-index: 45; max-width: 86vw; text-align: center;
+        box-shadow: 0 10px 28px rgba(0,0,0,0.65);
       }
       .wm-wheel {
-        position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-        background: rgba(14, 12, 18, 0.9); border: 1.5px solid #f5c542;
-        border-radius: 14px; padding: 14px 18px; min-width: 340px; display: none;
+        position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+        width: 280px; height: 280px; border-radius: 50%;
+        background: radial-gradient(circle, rgba(16, 18, 28, 0.92) 32%, rgba(16, 18, 28, 0.72) 100%);
+        border: 2px solid rgba(255, 210, 125, 0.62);
+        display: none; z-index: 42;
+      }
+      .wm-wheel-slot {
+        position: absolute; width: 108px; padding: 4px 6px; border-radius: 8px;
+        background: rgba(14, 16, 26, 0.9); border: 1px solid rgba(255,255,255,0.16);
+        text-align: center; font-size: 11px; font-weight: 700; color: #dce3f0;
+        transform: translate(-50%, -50%);
+      }
+      .wm-wheel-slot.sel {
+        background: rgba(168, 28, 36, 0.85); border-color: #ffd27d; color: #fff8e8;
+        box-shadow: 0 0 14px rgba(255, 210, 125, 0.55);
+      }
+      .wm-pop-layer {
+        position: absolute; inset: 0; pointer-events: none; z-index: 36; overflow: hidden;
+      }
+      .wm-pop {
+        position: absolute; left: 50%; top: 38%; font-weight: 900; font-size: 15px;
+        text-shadow: 0 2px 8px rgba(0,0,0,0.9); opacity: 0; will-change: transform, opacity;
+        transition: transform 0.9s ease-out, opacity 0.9s ease-out;
+      }
+      .wm-medal {
+        position: absolute; top: 66px; left: 50%; transform: translateX(-50%);
+        background: linear-gradient(90deg, rgba(29, 94, 58, 0.94), rgba(168, 28, 36, 0.94));
+        border: 2px solid #ffd27d; border-radius: 10px; padding: 7px 18px;
+        color: #fff6dc; font-weight: 900; font-size: 13px; display: none; z-index: 46;
+        box-shadow: 0 10px 26px rgba(0,0,0,0.65);
+      }
+      .wm-gp-badge {
+        position: absolute; bottom: 52px; left: 14px;
+        background: rgba(168, 28, 36, 0.82); border: 1px solid #ffd27d;
+        border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 700;
+        color: #fff4da; display: none; z-index: 35;
+      }
+      @media (max-height: 460px) {
+        .wm-hud { padding: 6px 10px; font-size: 12px; }
+        .wm-card { padding: 5px 8px; }
+        .wm-panel { padding: 11px 14px; }
+        .wm-title { font-size: 18px; }
       }
     `;
-    document.head.appendChild(this.styleEl);
+    document.head.appendChild(style);
 
     this.hudEl = document.createElement("div");
     this.hudEl.className = "wm-hud";
@@ -145,12 +252,148 @@ export class MallUI {
     this.wheelEl.className = "wm-wheel";
     this.toastEl = document.createElement("div");
     this.toastEl.className = "wm-toast";
+    this.popupLayer = document.createElement("div");
+    this.popupLayer.className = "wm-pop-layer";
+    this.medalEl = document.createElement("div");
+    this.medalEl.className = "wm-medal";
+    this.gamepadBadgeEl = document.createElement("div");
+    this.gamepadBadgeEl.className = "wm-gp-badge";
+    this.gamepadBadgeEl.textContent = "Kein Controller verbunden — Tastatur/Controller bereit";
+
+    for (let i = 0; i < 12; i++) {
+      const p = document.createElement("div");
+      p.className = "wm-pop";
+      this.popupLayer.appendChild(p);
+      this.popupPool.push(p);
+    }
+
+    this.mountHudOnce();
 
     this.root.appendChild(this.hudEl);
-    this.root.appendChild(this.overlayEl);
+    this.root.appendChild(this.popupLayer);
+    this.root.appendChild(this.gamepadBadgeEl);
     this.root.appendChild(this.wheelEl);
+    this.root.appendChild(this.overlayEl);
+    this.root.appendChild(this.medalEl);
     this.root.appendChild(this.toastEl);
-    this.applyScale(100);
+  }
+
+  private mountHudOnce(): void {
+    // Mounted ONCE — ZERO innerHTML assignments during gameplay!
+    this.hudEl.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div class="wm-row">
+          <div class="wm-card" style="min-width:196px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong style="color:#ffd27d;font-size:13px;">HANK</strong>
+              <span id="wm-lvl" class="wm-badge">LVL 1</span>
+              <span id="wm-pp" style="color:#ffe29a;font-weight:800;font-size:12px;">0 PP</span>
+            </div>
+            <div class="wm-bar"><div id="wm-hp-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#a81c24,#ef4444);"></div></div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#cfd6e4;margin-top:2px;">
+              <span id="wm-hp-txt">HP 100/100</span>
+              <span id="wm-zone">Atrium</span>
+            </div>
+          </div>
+
+          <div class="wm-card" style="max-width:260px;">
+            <div id="wm-q-title" style="color:#ffd27d;font-weight:800;font-size:12px;">AKTIVER RAID</div>
+            <div id="wm-q-prog" style="color:#dbe3f2;font-size:12px;margin-top:2px;">0 / 6</div>
+          </div>
+
+          <div class="wm-card" style="padding:5px;position:relative;">
+            <canvas id="wm-minimap" width="104" height="104" style="display:block;width:96px;height:96px;border-radius:50%;"></canvas>
+            <span id="wm-floor-pill" class="wm-badge" style="position:absolute;bottom:4px;left:50%;transform:translateX(-50%);padding:1px 6px;font-size:11px;">EG</span>
+          </div>
+        </div>
+
+        <div id="wm-boss-wrap" class="wm-card" style="display:none;align-self:center;min-width:min(360px,78vw);border-color:#ff5b5b;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:900;color:#ff9494;">
+            <span id="wm-boss-name">MANIAC</span>
+            <span id="wm-boss-hp">100%</span>
+          </div>
+          <div class="wm-bar"><div id="wm-boss-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#991b1b,#f97316);"></div></div>
+        </div>
+
+        <div id="wm-evt-wrap" class="wm-card" style="display:none;align-self:center;border-color:#ffd27d;background:rgba(168,28,36,0.82);padding:4px 12px;">
+          <span id="wm-evt-txt" style="color:#fff4d4;font-weight:800;font-size:12px;"></span>
+        </div>
+      </div>
+
+      <div class="wm-row" style="align-items:flex-end;">
+        <div class="wm-card" style="min-width:210px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div id="wm-wpn-name" style="font-weight:800;color:#ffd27d;font-size:13px;">Flammenschwert</div>
+            <span id="wm-wpn-elem" class="wm-badge">FIRE</span>
+          </div>
+          <div class="wm-bar"><div id="wm-dur-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#1d5e3a,#ffd27d);"></div></div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:#cfd6e4;margin-top:2px;">
+            <span id="wm-dur-txt">Haltbarkeit 100%</span>
+            <span>LB Rad · RB Nächste</span>
+          </div>
+          <div id="wm-charge-wrap" class="wm-bar" style="display:none;height:5px;margin-top:3px;">
+            <div id="wm-charge-fill" class="wm-bar-fill" style="background:#ff7b29;"></div>
+          </div>
+        </div>
+
+        <div id="wm-combo-wrap" class="wm-card" style="display:none;min-width:170px;text-align:right;border-color:#ffd27d;">
+          <div style="font-weight:900;font-size:20px;color:#ffd27d;line-height:1.05;"><span id="wm-combo-cnt">0</span>× KOMBO</div>
+          <div id="wm-combo-tier" style="font-size:12px;font-weight:800;color:#f5d07a;">STILLE NACHT</div>
+          <div class="wm-bar" style="height:5px;"><div id="wm-combo-fill" class="wm-bar-fill" style="background:#ffd27d;"></div></div>
+        </div>
+
+        <div class="wm-card" style="font-size:12px;color:#d6deee;">
+          X/Y Angriff · B Ausweichen · RT Wurf · D-Pad ↑ Karte · ↓ Raids · Start Pause
+        </div>
+      </div>
+    `;
+
+    this.hudHpFill = this.hudEl.querySelector("#wm-hp-fill")!;
+    this.hudHpText = this.hudEl.querySelector("#wm-hp-txt")!;
+    this.hudLvlText = this.hudEl.querySelector("#wm-lvl")!;
+    this.hudPpText = this.hudEl.querySelector("#wm-pp")!;
+    this.hudZoneText = this.hudEl.querySelector("#wm-zone")!;
+    this.hudFloorPill = this.hudEl.querySelector("#wm-floor-pill")!;
+    this.hudQuestTitle = this.hudEl.querySelector("#wm-q-title")!;
+    this.hudQuestProg = this.hudEl.querySelector("#wm-q-prog")!;
+    this.hudBossWrap = this.hudEl.querySelector("#wm-boss-wrap")!;
+    this.hudBossName = this.hudEl.querySelector("#wm-boss-name")!;
+    this.hudBossHpText = this.hudEl.querySelector("#wm-boss-hp")!;
+    this.hudBossFill = this.hudEl.querySelector("#wm-boss-fill")!;
+    this.hudEventWrap = this.hudEl.querySelector("#wm-evt-wrap")!;
+    this.hudEventText = this.hudEl.querySelector("#wm-evt-txt")!;
+    this.hudWeaponName = this.hudEl.querySelector("#wm-wpn-name")!;
+    this.hudWeaponElem = this.hudEl.querySelector("#wm-wpn-elem")!;
+    this.hudDurFill = this.hudEl.querySelector("#wm-dur-fill")!;
+    this.hudDurText = this.hudEl.querySelector("#wm-dur-txt")!;
+    this.hudChargeWrap = this.hudEl.querySelector("#wm-charge-wrap")!;
+    this.hudChargeFill = this.hudEl.querySelector("#wm-charge-fill")!;
+    this.hudComboWrap = this.hudEl.querySelector("#wm-combo-wrap")!;
+    this.hudComboCount = this.hudEl.querySelector("#wm-combo-cnt")!;
+    this.hudComboTier = this.hudEl.querySelector("#wm-combo-tier")!;
+    this.hudComboTimerFill = this.hudEl.querySelector("#wm-combo-fill")!;
+    this.minimapCanvas = this.hudEl.querySelector("#wm-minimap")!;
+  }
+
+  public spawnPopup(text: string, color: string): void {
+    const node = this.popupPool[this.popupCursor];
+    this.popupCursor = (this.popupCursor + 1) % this.popupPool.length;
+    const jitterX = (this.popupCursor % 5 - 2) * 28;
+    node.style.transition = "none";
+    node.style.color = color;
+    node.textContent = text;
+    node.style.opacity = "1";
+    node.style.transform = `translate(calc(-50% + ${jitterX}px), 0px) scale(1.06)`;
+    void node.offsetWidth;
+    node.style.transition = "transform 0.9s ease-out, opacity 0.9s ease-out";
+    node.style.opacity = "0";
+    node.style.transform = `translate(calc(-50% + ${jitterX}px), -48px) scale(0.95)`;
+  }
+
+  public showMedalBanner(title: string, rewardPP: number): void {
+    this.medalEl.textContent = `MEDAILLE FREIGESCHALTET: ${title} (+${rewardPP} PP)`;
+    this.medalEl.style.display = "block";
+    this.medalTimer = 3.2;
   }
 
   public isGMAuthorized(): boolean {
@@ -160,18 +403,20 @@ export class MallUI {
   public setPlayerId(id: string): void {
     this.playerId = id;
     if (!this.isGMAuthorized() && this.mode === "gm") {
-      this.mode = "playing";
+      this.setMode("playing");
     }
     this.lastOverlaySignature = "";
   }
 
   public applyScale(scale: 100 | 125 | 150): void {
     this.uiScale = scale;
-    this.root.style.setProperty("--ui-scale", String(scale / 100));
+    this.root.style.zoom = `${scale}%`;
+    this.lastOverlaySignature = "";
   }
 
   public clearToast(): void {
     this.toastTimer = 0;
+    this.toastText = "";
     this.toastEl.style.display = "none";
   }
 
@@ -184,524 +429,589 @@ export class MallUI {
 
   public tryOpenGM(): boolean {
     if (!this.isGMAuthorized()) {
-      this.showToast("GM-Menü gesperrt (nur sandro_walder)");
+      this.showToast("GM-Menü gesperrt (nur sandro_walder)", 2.2);
       return false;
     }
-    this.mode = this.mode === "gm" ? "playing" : "gm";
-    this.menuIndex = 0;
-    this.lastOverlaySignature = "";
-    return this.mode === "gm";
+    this.setMode("gm");
+    return true;
   }
 
   public setMode(m: UIMode): boolean {
-    if (m === "gm" && !this.isGMAuthorized()) {
-      return false;
-    }
+    if (m === "gm" && !this.isGMAuthorized()) return false;
     this.mode = m;
     this.menuIndex = 0;
     this.lastOverlaySignature = "";
     return true;
   }
 
-  private getMenuLength(hasAutosave: boolean, hasManual: boolean): number {
-    if (this.mode === "start") return 4;
-    if (this.mode === "pause") return this.isGMAuthorized() ? 7 : 6;
-    if (this.mode === "gm") return 10;
-    return 0;
+  public isWheelOpen(): boolean {
+    return this.wheelOpen;
   }
 
-  public handleInput(
-    input: InputState,
-    hasAutosave: boolean,
-    hasManual: boolean,
-    cheats: GMCheatsState,
-    onMenuSound: (confirm: boolean) => void
-  ): void {
-    if (input.gmTogglePressed && this.mode !== "start") {
-      if (this.tryOpenGM()) onMenuSound(true);
-      return;
+  public updateRadialWheel(
+    held: boolean,
+    lookX: number,
+    lookY: number,
+    weapons: WeaponDef[],
+    currentWeaponIdx: number
+  ): number | null {
+    const slotCount = Math.min(8, weapons.length);
+    if (this.wheelBuiltForCount !== slotCount) {
+      this.wheelEl.innerHTML = "";
+      this.wheelSlots = [];
+      for (let i = 0; i < slotCount; i++) {
+        const a = (i / slotCount) * Math.PI * 2 - Math.PI / 2;
+        const x = 140 + Math.cos(a) * 102;
+        const y = 140 + Math.sin(a) * 102;
+        const slot = document.createElement("div");
+        slot.className = "wm-wheel-slot";
+        slot.style.left = `${x}px`;
+        slot.style.top = `${y}px`;
+        slot.textContent = weapons[i].name;
+        this.wheelEl.appendChild(slot);
+        this.wheelSlots.push(slot);
+      }
+      this.wheelCenterLabel = document.createElement("div");
+      this.wheelCenterLabel.style.cssText =
+        "position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;color:#ffd27d;font-weight:900;font-size:12px;width:96px;";
+      this.wheelEl.appendChild(this.wheelCenterLabel);
+      this.wheelBuiltForCount = slotCount;
     }
 
+    if (held && this.mode === "playing") {
+      if (!this.wheelOpen) {
+        this.wheelOpen = true;
+        this.wheelSelectedIdx = currentWeaponIdx % slotCount;
+        this.wheelEl.style.display = "block";
+      }
+      if (Math.hypot(lookX, lookY) >= 0.35) {
+        let ang = Math.atan2(lookY, lookX) + Math.PI / 2;
+        if (ang < 0) ang += Math.PI * 2;
+        this.wheelSelectedIdx = Math.round((ang / (Math.PI * 2)) * slotCount) % slotCount;
+      }
+      for (let i = 0; i < this.wheelSlots.length; i++) {
+        this.wheelSlots[i].classList.toggle("sel", i === this.wheelSelectedIdx);
+      }
+      this.wheelCenterLabel.textContent = `ZEITLUPE\n${weapons[this.wheelSelectedIdx]?.name ?? ""}`;
+      return null;
+    }
+
+    if (this.wheelOpen) {
+      this.wheelOpen = false;
+      this.wheelEl.style.display = "none";
+      return this.wheelSelectedIdx;
+    }
+    return null;
+  }
+
+  private getMenuLength(): number {
+    if (this.mode === "start") return 4;
+    if (this.mode === "pause") return this.isGMAuthorized() ? 10 : 9;
+    if (this.mode === "gm") return 11;
+    return 1;
+  }
+
+  public handleInput(input: InputState, hasSave: boolean, weaponsCount: number): boolean {
     if (this.mode === "playing") {
       if (input.pauseTogglePressed) {
         this.setMode("pause");
-        onMenuSound(false);
-      } else if (input.mapTogglePressed) {
-        this.setMode("map");
-        onMenuSound(false);
-      } else if (input.raidTogglePressed) {
-        this.setMode("raids");
-        onMenuSound(false);
+        return true;
       }
-      return;
+      if (input.mapTogglePressed) {
+        this.setMode("map");
+        return true;
+      }
+      if (input.raidTogglePressed) {
+        this.setMode("raids");
+        return true;
+      }
+      if (input.gmTogglePressed) {
+        this.tryOpenGM();
+        return true;
+      }
+      return false;
     }
 
     if (this.mode === "map") {
+      if (input.mapTogglePressed || input.menuBackPressed || input.pauseTogglePressed) {
+        this.setMode("playing");
+        return true;
+      }
       if (input.floorTogglePressed || input.menuLeftPressed || input.menuRightPressed) {
         this.mapFloor = this.mapFloor === "EG" ? "OG1" : "EG";
         this.lastOverlaySignature = "";
-        onMenuSound(false);
+        return true;
       }
-      if (input.mapTogglePressed || input.menuBackPressed || input.pauseTogglePressed) {
-        this.setMode("playing");
-        onMenuSound(false);
-      }
-      return;
+      return true;
     }
 
     if (this.mode === "raids") {
       if (input.raidTogglePressed || input.menuBackPressed || input.pauseTogglePressed) {
         this.setMode("playing");
-        onMenuSound(false);
+        return true;
       }
-      return;
+      return true;
     }
 
-    const len = this.getMenuLength(hasAutosave, hasManual);
-    if (len > 0) {
-      if (input.menuUpPressed) {
-        this.menuIndex = (this.menuIndex - 1 + len) % len;
-        this.lastOverlaySignature = "";
-        onMenuSound(false);
-      } else if (input.menuDownPressed) {
-        this.menuIndex = (this.menuIndex + 1) % len;
-        this.lastOverlaySignature = "";
-        onMenuSound(false);
-      }
+    const len = this.getMenuLength();
+    if (input.menuUpPressed) {
+      this.menuIndex = (this.menuIndex - 1 + len) % len;
+      this.lastOverlaySignature = "";
+    }
+    if (input.menuDownPressed) {
+      this.menuIndex = (this.menuIndex + 1) % len;
+      this.lastOverlaySignature = "";
     }
 
     if (this.mode === "start") {
-      if (this.menuIndex === 3 && (input.menuLeftPressed || input.menuRightPressed)) {
-        const idx = SCALES.indexOf(this.uiScale);
-        const next = SCALES[(idx + (input.menuRightPressed ? 1 : -1) + SCALES.length) % SCALES.length];
-        this.applyScale(next);
-        this.cb.onUIScaleChange(next);
-        this.lastOverlaySignature = "";
-        onMenuSound(false);
-      }
       if (input.menuConfirmPressed) {
-        onMenuSound(true);
-        if (this.menuIndex === 0) this.cb.onStartNewGame();
-        else if (this.menuIndex === 1 && hasAutosave) this.cb.onLoadSlot("autosave");
-        else if (this.menuIndex === 2 && hasManual) this.cb.onLoadSlot("manual");
-        else if (this.menuIndex === 3) {
-          const next = SCALES[(SCALES.indexOf(this.uiScale) + 1) % SCALES.length];
-          this.applyScale(next);
-          this.cb.onUIScaleChange(next);
-          this.lastOverlaySignature = "";
+        if (this.menuIndex === 0) this.cb.onStartNew();
+        else if (this.menuIndex === 1) {
+          if (hasSave) this.cb.onContinue();
+          else this.showToast("Noch kein Spielstand vorhanden", 2.0);
+        } else if (this.menuIndex === 2) {
+          const next = this.uiScale === 100 ? 125 : this.uiScale === 125 ? 150 : 100;
+          this.cb.onScaleChange(next);
+        } else if (this.menuIndex === 3) {
+          this.cb.onToggleAudio();
         }
       }
-      return;
+      return true;
     }
 
     if (this.mode === "pause") {
       if (input.menuBackPressed || input.pauseTogglePressed) {
         this.setMode("playing");
-        onMenuSound(false);
-        return;
-      }
-      if (this.menuIndex === 4 && (input.menuLeftPressed || input.menuRightPressed)) {
-        const idx = SCALES.indexOf(this.uiScale);
-        const next = SCALES[(idx + (input.menuRightPressed ? 1 : -1) + SCALES.length) % SCALES.length];
-        this.applyScale(next);
-        this.cb.onUIScaleChange(next);
-        this.lastOverlaySignature = "";
-        onMenuSound(false);
+        return true;
       }
       if (input.menuConfirmPressed) {
-        onMenuSound(true);
         if (this.menuIndex === 0) this.setMode("playing");
         else if (this.menuIndex === 1) this.cb.onSaveManual();
-        else if (this.menuIndex === 2) this.cb.onLoadSlot("autosave");
-        else if (this.menuIndex === 3) this.cb.onLoadSlot("manual");
-        else if (this.menuIndex === 4) {
-          const next = SCALES[(SCALES.indexOf(this.uiScale) + 1) % SCALES.length];
-          this.applyScale(next);
-          this.cb.onUIScaleChange(next);
-          this.lastOverlaySignature = "";
-        } else if (this.menuIndex === 5) {
-          const muted = this.cb.onToggleMute();
-          this.showToast(muted ? "Audio stummgeschaltet" : "Audio aktiviert");
-          this.lastOverlaySignature = "";
-        } else if (this.menuIndex === 6 && this.isGMAuthorized()) {
-          this.setMode("gm");
-        }
+        else if (this.menuIndex === 2) this.cb.onLoadManual();
+        else if (this.menuIndex === 3) this.cb.onExportSlot("autosave");
+        else if (this.menuIndex === 4) this.cb.onExportSlot("manual");
+        else if (this.menuIndex === 5) this.cb.onImportSlot("manual");
+        else if (this.menuIndex === 6) {
+          const next = this.uiScale === 100 ? 125 : this.uiScale === 125 ? 150 : 100;
+          this.cb.onScaleChange(next);
+        } else if (this.menuIndex === 7) this.cb.onToggleAudio();
+        else if (this.menuIndex === 8) this.setMode("start");
+        else if (this.menuIndex === 9 && this.isGMAuthorized()) this.cb.onOpenGM();
       }
-      return;
+      return true;
     }
 
     if (this.mode === "gm") {
-      if (!this.isGMAuthorized()) {
-        this.setMode("playing");
-        return;
-      }
       if (input.menuBackPressed || input.pauseTogglePressed) {
         this.setMode("playing");
-        onMenuSound(false);
-        return;
+        return true;
       }
-      if (this.menuIndex === 6 && (input.menuLeftPressed || input.menuRightPressed)) {
-        this.gmTeleportIndex = (this.gmTeleportIndex + (input.menuRightPressed ? 1 : -1) + WINGS.length) % WINGS.length;
+      if (this.menuIndex === 0 && (input.menuLeftPressed || input.menuRightPressed)) {
+        const delta = input.menuRightPressed ? 1 : -1;
+        this.gmTeleportIndex = (this.gmTeleportIndex + delta + WINGS.length) % WINGS.length;
         this.lastOverlaySignature = "";
-        onMenuSound(false);
       }
       if (input.menuConfirmPressed) {
-        onMenuSound(true);
-        if (this.menuIndex === 0) this.cb.onGMCheatToggle("godMode");
-        else if (this.menuIndex === 1) this.cb.onGMCheatToggle("oneHitKill");
-        else if (this.menuIndex === 2) this.cb.onGMCheatToggle("infiniteDurability");
-        else if (this.menuIndex === 3) this.cb.onGMCheatToggle("maxGore");
-        else if (this.menuIndex === 4) this.cb.onGMCheatToggle("speedBoost");
-        else if (this.menuIndex === 5) this.cb.onGMSpawnWeapon();
-        else if (this.menuIndex === 6) {
-          const wing = WINGS[this.gmTeleportIndex];
-          this.cb.onGMTeleport(wing.id, wing.id === "atrium" ? "OG1" : "EG");
-          this.showToast(`Teleportiert: ${wing.shortName}`);
-        } else if (this.menuIndex === 7) this.cb.onGMSpawnWave();
-        else if (this.menuIndex === 8) this.cb.onGMSpawnBoss();
-        else if (this.menuIndex === 9) {
-          this.lightingLabel = this.cb.onGMCycleLighting();
-          this.showToast(`Licht-Preset: ${this.lightingLabel}`);
-        }
-        this.lastOverlaySignature = "";
+        if (this.menuIndex === 0) {
+          const target = WINGS[this.gmTeleportIndex];
+          this.cb.onGMTeleport(target.id, this.mapFloor);
+        } else if (this.menuIndex === 1) this.cb.onGMTeleport("atrium", "OG1");
+        else if (this.menuIndex === 2) this.cb.onGMSpawnWave();
+        else if (this.menuIndex === 3) this.cb.onGMSpawnBoss();
+        else if (this.menuIndex === 4) this.cb.onGMGiveWeapon(Math.floor(Math.random() * weaponsCount));
+        else if (this.menuIndex === 5) this.cb.onGMHeal();
+        else if (this.menuIndex === 6) this.cb.onGMToggleCheat("godMode");
+        else if (this.menuIndex === 7) this.cb.onGMToggleCheat("oneHitKill");
+        else if (this.menuIndex === 8) this.cb.onGMToggleCheat("infiniteDurability");
+        else if (this.menuIndex === 9) this.cb.onGMToggleCheat("maxGore");
+        else if (this.menuIndex === 10) this.cb.onGMCycleLighting();
       }
+      return true;
     }
+
+    return true;
   }
 
   public render(params: {
     dt: number;
     hp: number;
     maxHp: number;
-    dodgeCooldown: number;
     zone: ZoneId;
     floor: FloorId;
-    playerPos: [number, number, number];
+    playerPos: { x: number; y: number; z: number };
     playerYaw: number;
     weapon: WeaponDef;
+    weaponDurability: number;
+    weapons: WeaponDef[];
     weaponIndex: number;
-    weaponCount: number;
-    durability: number;
     progress: PlayerProgress;
-    activeQuest: RaidQuest | null;
-    allQuests: RaidQuest[];
-    activeBoss: ZombieEntity | null;
+    comboStreak: number;
+    comboTierLabel: string;
+    comboTierColor: string;
+    comboTimerRatio: number;
+    heavyHoldRatio: number;
+    quests: RaidQuest[];
+    activeEvent: DynamicMallEvent | null;
     zombies: ZombieEntity[];
+    activeBoss: ZombieEntity | null;
     cheats: GMCheatsState;
-    weaponWheelOpen: boolean;
-    allWeapons: WeaponDef[];
-    hasAutosave: boolean;
-    hasManual: boolean;
+    hasSave: boolean;
     muted: boolean;
+    gamepadConnected: boolean;
   }): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= params.dt;
-      if (this.toastTimer <= 0) {
-        this.toastEl.style.display = "none";
-      }
+      if (this.toastTimer <= 0) this.toastEl.style.display = "none";
+    }
+    if (this.medalTimer > 0) {
+      this.medalTimer -= params.dt;
+      if (this.medalTimer <= 0) this.medalEl.style.display = "none";
     }
 
-    // HUD visible during playing
     if (this.mode === "playing") {
       this.hudEl.style.display = "flex";
-      const wing = WINGS.find(w => w.id === params.zone) ?? WINGS[0];
-      const hpPct = Math.max(0, Math.min(100, (params.hp / params.maxHp) * 100));
-      const stamPct = Math.max(0, Math.min(100, (1 - Math.min(1, params.dodgeCooldown / 0.72)) * 100));
-      const durPct = Math.max(0, Math.min(100, (params.durability / params.weapon.maxDurability) * 100));
-      const elemLabel = params.weapon.element === "none" ? "PHYSISCH" : params.weapon.element.toUpperCase();
-
-      const bossHtml = params.activeBoss
-        ? `<div class="wm-card" style="min-width:290px;text-align:center;border-color:#ff4d5a;">
-            <div style="font-weight:800;color:#ff8a93;font-size:0.9em;">MANIAC BOSS · ${params.activeBoss.displayName}</div>
-            <div class="wm-bar-track"><div class="wm-bar-fill" style="width:${Math.max(0, (params.activeBoss.hp / params.activeBoss.maxHp) * 100).toFixed(1)}%;background:linear-gradient(90deg,#c41e3a,#ff6b6b);"></div></div>
-          </div>`
-        : "";
-
-      const questHtml = params.activeQuest
-        ? `<div style="font-size:0.78em;color:#f5c542;font-weight:700;">AKTIVER RAID</div>
-           <div style="font-weight:700;margin-top:2px;">${params.activeQuest.title}</div>
-           <div style="font-size:0.8em;color:#d6cdc2;margin-top:2px;">${params.activeQuest.progress} / ${params.activeQuest.targetCount} · +${params.activeQuest.rewardPP} PP</div>`
-        : `<div style="font-size:0.82em;color:#7bed9f;font-weight:700;">ALLE 9 MALL-RAIDS ABGESCHLOSSEN!</div>`;
-
-      const gmBadge = params.cheats.godMode || params.cheats.oneHitKill || params.cheats.infiniteDurability
-        ? ` <span class="wm-badge" style="background:rgba(196,30,58,0.35);border-color:#ff6b6b;">GM AKTIV</span>`
-        : "";
-
-      this.hudEl.innerHTML = `
-        <div class="wm-row">
-          <div class="wm-card" style="min-width:235px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-weight:800;">HANK · LV ${params.progress.level}</span>
-              <span class="wm-badge">${params.floor} · ${wing.shortName}</span>
-            </div>
-            <div style="font-size:0.78em;color:#d6cdc2;margin-top:5px;">HP ${Math.round(params.hp)}/${params.maxHp}${gmBadge}</div>
-            <div class="wm-bar-track"><div class="wm-bar-fill" style="width:${hpPct.toFixed(1)}%;background:linear-gradient(90deg,#c41e3a,#ff5252);"></div></div>
-            <div style="font-size:0.74em;color:#b8c7d9;margin-top:5px;">AUSDAUER · PP ${params.progress.ppScore} · KILLS ${params.progress.totalKills}</div>
-            <div class="wm-bar-track" style="height:6px;"><div class="wm-bar-fill" style="width:${stamPct.toFixed(1)}%;background:linear-gradient(90deg,#2ecc71,#7bed9f);"></div></div>
-          </div>
-
-          ${bossHtml}
-
-          <div style="display:flex;gap:10px;align-items:flex-start;">
-            <div class="wm-card" style="max-width:240px;">${questHtml}</div>
-            <div class="wm-card" style="padding:6px;">
-              <canvas id="wm-minimap" width="112" height="112" style="display:block;border-radius:50%;"></canvas>
-            </div>
-          </div>
-        </div>
-
-        <div class="wm-row wm-row-bottom">
-          <div class="wm-card" style="min-width:250px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <span style="font-weight:800;color:#ffe8a3;">${params.weapon.name}</span>
-              <span class="wm-badge">${elemLabel}</span>
-            </div>
-            <div style="font-size:0.76em;color:#d6cdc2;margin-top:3px;">Waffe ${params.weaponIndex + 1}/${params.weaponCount} · Haltbarkeit ${Math.round(params.durability)}/${params.weapon.maxDurability}</div>
-            <div class="wm-bar-track"><div class="wm-bar-fill" style="width:${durPct.toFixed(1)}%;background:linear-gradient(90deg,#f39c12,#ffe066);"></div></div>
-          </div>
-
-          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
-            ${params.progress.comboCount > 1 ? `<div class="wm-card" style="border-color:#ff6b6b;padding:6px 14px;"><span style="font-size:1.35em;font-weight:900;color:#ffe066;">${params.progress.comboCount}x</span> <span style="font-size:0.8em;color:#ff9aa2;">COMBO</span></div>` : ""}
-            <div class="wm-card" style="font-size:0.78em;color:#e5ddd2;padding:7px 12px;">
-              <span class="wm-key">X</span>Schlag
-              <span class="wm-key">Y</span>Schwer
-              <span class="wm-key">B</span>Rolle
-              <span class="wm-key">LB</span>Rad
-              <span class="wm-key">RB</span>Waffe
-              <span class="wm-key">D-Pad ↑</span>Karte
-              <span class="wm-key">Start</span>Menü
-            </div>
-          </div>
-        </div>
-      `;
-
-      this.minimapCanvas = this.hudEl.querySelector("#wm-minimap");
-      if (this.minimapCanvas) {
-        this.drawCircularMap(this.minimapCanvas, params.playerPos, params.playerYaw, params.zombies, params.floor);
-      }
-
-      // Weapon wheel
-      if (params.weaponWheelOpen) {
-        this.wheelEl.style.display = "block";
-        const startIdx = Math.max(0, params.weaponIndex - 3);
-        const slice = params.allWeapons.slice(startIdx, startIdx + 7);
-        this.wheelEl.innerHTML = `
-          <div style="font-weight:800;color:#f5c542;margin-bottom:8px;">KOMBI-WAFFENRAD (${params.weaponIndex + 1}/${params.weaponCount})</div>
-          ${slice.map((w, i) => {
-            const realIdx = startIdx + i;
-            const active = realIdx === params.weaponIndex;
-            return `<div class="wm-menu-item ${active ? "active" : ""}" style="padding:5px 10px;margin-bottom:4px;font-size:0.86em;">
-              <span>${realIdx + 1}. ${w.name}</span>
-              <span class="wm-badge">${w.element === "none" ? w.category : w.element}</span>
-            </div>`;
-          }).join("")}
-        `;
-      } else {
-        this.wheelEl.style.display = "none";
-      }
-    } else {
-      this.hudEl.style.display = "none";
-      this.wheelEl.style.display = "none";
-    }
-
-    // Overlays
-    if (this.mode === "playing") {
       this.overlayEl.style.display = "none";
+
+      // Dirty-checked Zero-GC HUD updates (ZERO innerHTML calls!)
+      const hpRatio = Math.max(0, Math.min(1, params.hp / Math.max(1, params.maxHp)));
+      this.hudHpFill.style.transform = `scaleX(${hpRatio.toFixed(3)})`;
+
+      const hpStr = `HP ${Math.round(params.hp)}/${params.maxHp}`;
+      if (hpStr !== this.prevHpStr) { this.hudHpText.textContent = hpStr; this.prevHpStr = hpStr; }
+
+      const lvlStr = `LVL ${params.progress.level}`;
+      if (lvlStr !== this.prevLvlStr) { this.hudLvlText.textContent = lvlStr; this.prevLvlStr = lvlStr; }
+
+      const ppStr = `${params.progress.ppScore.toLocaleString("de-CH")} PP`;
+      if (ppStr !== this.prevPpStr) { this.hudPpText.textContent = ppStr; this.prevPpStr = ppStr; }
+
+      const wing = WINGS.find(w => w.id === params.zone);
+      const zName = wing ? wing.shortName : "Atrium";
+      if (zName !== this.prevZoneStr) { this.hudZoneText.textContent = zName; this.prevZoneStr = zName; }
+
+      if (params.floor !== this.prevFloorStr) { this.hudFloorPill.textContent = params.floor; this.prevFloorStr = params.floor; }
+
+      const activeQ = params.quests.find(q => !q.completed);
+      const qTitle = activeQ ? `RAID: ${activeQ.title}` : "ALLE RAIDS ABGESCHLOSSEN";
+      const qProg = activeQ ? `${activeQ.progress} / ${activeQ.targetCount} · +${activeQ.rewardPP} PP` : "100 % Mall gesichert";
+      if (qTitle !== this.prevQuestTitle) { this.hudQuestTitle.textContent = qTitle; this.prevQuestTitle = qTitle; }
+      if (qProg !== this.prevQuestProg) { this.hudQuestProg.textContent = qProg; this.prevQuestProg = qProg; }
+
+      // Weapon & Charge bar
+      if (params.weapon.name !== this.prevWeaponName) { this.hudWeaponName.textContent = params.weapon.name; this.prevWeaponName = params.weapon.name; }
+      const elemStr = params.weapon.element.toUpperCase();
+      if (elemStr !== this.prevWeaponElem) { this.hudWeaponElem.textContent = elemStr; this.prevWeaponElem = elemStr; }
+      const durRatio = Math.max(0, Math.min(1, params.weaponDurability / Math.max(1, params.weapon.maxDurability)));
+      this.hudDurFill.style.transform = `scaleX(${durRatio.toFixed(3)})`;
+      const durStr = `Haltbarkeit ${Math.round(durRatio * 100)}%`;
+      if (durStr !== this.prevDurStr) { this.hudDurText.textContent = durStr; this.prevDurStr = durStr; }
+
+      if (params.heavyHoldRatio > 0.05) {
+        this.hudChargeWrap.style.display = "block";
+        this.hudChargeFill.style.transform = `scaleX(${params.heavyHoldRatio.toFixed(3)})`;
+      } else {
+        this.hudChargeWrap.style.display = "none";
+      }
+
+      // Boss Bar (centered cleanly below top HUD row)
+      if (params.activeBoss && params.activeBoss.alive) {
+        this.hudBossWrap.style.display = "block";
+        const bPct = Math.max(0, Math.min(1, params.activeBoss.hp / Math.max(1, params.activeBoss.maxHp)));
+        this.hudBossFill.style.transform = `scaleX(${bPct.toFixed(3)})`;
+        if (params.activeBoss.displayName !== this.prevBossName) {
+          this.hudBossName.textContent = params.activeBoss.displayName;
+          this.prevBossName = params.activeBoss.displayName;
+        }
+        const bhp = `${Math.round(bPct * 100)}%`;
+        if (bhp !== this.prevBossHp) { this.hudBossHpText.textContent = bhp; this.prevBossHp = bhp; }
+      } else {
+        this.hudBossWrap.style.display = "none";
+      }
+
+      // Active Dynamic Mall Event banner
+      if (params.activeEvent && params.activeEvent.active) {
+        this.hudEventWrap.style.display = "block";
+        const evStr = `EVENT [${params.activeEvent.floor}]: ${params.activeEvent.title}`;
+        if (evStr !== this.prevEventStr) { this.hudEventText.textContent = evStr; this.prevEventStr = evStr; }
+      } else {
+        this.hudEventWrap.style.display = "none";
+      }
+
+      // Combo-Streak Tier & Timer bar
+      if (params.comboStreak > 0) {
+        this.hudComboWrap.style.display = "block";
+        if (params.comboStreak !== this.prevComboCount) {
+          this.hudComboCount.textContent = String(params.comboStreak);
+          this.prevComboCount = params.comboStreak;
+        }
+        const tLbl = params.comboTierLabel || "SERIE AKTIV";
+        if (tLbl !== this.prevComboTier) {
+          this.hudComboTier.textContent = tLbl;
+          this.hudComboTier.style.color = params.comboTierColor;
+          this.prevComboTier = tLbl;
+        }
+        this.hudComboTimerFill.style.transform = `scaleX(${params.comboTimerRatio.toFixed(3)})`;
+      } else {
+        this.hudComboWrap.style.display = "none";
+      }
+
+      // Subtle gamepad disconnect badge
+      if (params.gamepadConnected !== this.prevGamepadState) {
+        this.prevGamepadState = params.gamepadConnected;
+        this.gamepadBadgeEl.style.display = params.gamepadConnected ? "none" : "block";
+      }
+
+      // 12 Hz HiDPI Minimap update
+      const nowMs = performance.now();
+      if (nowMs - this.lastMinimapMs >= 83) {
+        this.lastMinimapMs = nowMs;
+        this.drawCircularMap(this.minimapCanvas, params.playerPos, params.playerYaw, params.zombies, params.floor, params.activeEvent, false);
+      }
       return;
     }
 
+    this.hudEl.style.display = "none";
+    this.gamepadBadgeEl.style.display = "none";
     this.overlayEl.style.display = "flex";
-    const sig = `${this.mode}|${this.menuIndex}|${this.uiScale}|${this.mapFloor}|${this.gmTeleportIndex}|${params.muted}|${JSON.stringify(params.cheats)}|${this.playerId}|${params.hasAutosave}|${params.hasManual}`;
+
+    const sig = `${this.mode}|${this.menuIndex}|${this.uiScale}|${this.mapFloor}|${this.gmTeleportIndex}|${params.muted}|${params.hasSave}|${this.playerId}|${JSON.stringify(params.cheats)}|${this.lightingLabel}`;
     if (sig === this.lastOverlaySignature && this.mode !== "map") return;
     this.lastOverlaySignature = sig;
 
     if (this.mode === "start") {
       const items = [
-        { label: "Neues Spiel starten — Rotunda Atrium", right: "A / Enter" },
-        { label: "Autosave laden (SHA-256)", right: params.hasAutosave ? "Bereit" : "Leer" },
-        { label: "Manuellen Spielstand laden (SHA-256)", right: params.hasManual ? "Bereit" : "Leer" },
-        { label: "UI-Skalierung (Live)", right: `◀ ${this.uiScale}% ▶` },
+        "Neues Spiel starten (Wintermall)",
+        params.hasSave ? "Spielstand fortsetzen (Signiert)" : "Fortsetzen (kein Spielstand)",
+        `UI-Skalierung: ${this.uiScale}%`,
+        `Audio: ${params.muted ? "Stumm" : "Aktiv (Mall-PA & Foley)"}`,
       ];
       this.overlayEl.innerHTML = `
         <div class="wm-panel">
-          <div class="wm-badge" style="margin-bottom:6px;">WINTERMALL v2.0 · CIRCULAR MEGAPLEX · 60 FPS</div>
-          <div class="wm-title">WINTERMALL: BLACKEST FRIDAY</div>
-          <div class="wm-subtitle">2-stöckige kreisförmige Weihnachts-Mall · 20 Kombi-Waffen · 9 Raids · 2 Maniac-Bosse</div>
+          <div class="wm-title">Wintermall: Blackest Friday</div>
+          <div class="wm-subtitle">Kreisrundes Megaplex · EG + OG1 · 20 Kombiwaffen · 100% Controller-Only · Zero-Touch</div>
           <div class="wm-menu-list">
-            ${items.map((it, idx) => `<div class="wm-menu-item ${idx === this.menuIndex ? "active" : ""}"><span>${it.label}</span><span class="wm-badge">${it.right}</span></div>`).join("")}
+            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "A / Enter" : ""}</span></div>`).join("")}
           </div>
-          <div class="wm-controls-grid">
-            ${BRAND_FREE_CONTROLS.map(c => `<div><span class="wm-key">${c.key}</span>${c.action}</div>`).join("")}
+          <div class="wm-hint">
+            ${BRAND_FREE_CONTROLS.map(c => `<span><strong style="color:#ffd27d">${c.key}</strong> ${c.action}</span>`).join("")}
           </div>
         </div>
       `;
     } else if (this.mode === "pause") {
       const items = [
-        { label: "Weiterspielen", right: "A" },
-        { label: "Manuell speichern (Keyed-SHA-256)", right: "Slot 2" },
-        { label: "Autosave laden", right: params.hasAutosave ? "Signiert" : "Leer" },
-        { label: "Manuellen Spielstand laden", right: params.hasManual ? "Signiert" : "Leer" },
-        { label: "UI-Skalierung", right: `◀ ${this.uiScale}% ▶` },
-        { label: "Audio", right: params.muted ? "STUMM" : "AKTIV" },
+        "Weiterspielen",
+        "Manuell speichern (HMAC-SHA-256)",
+        "Manuellen Spielstand laden",
+        "Autosave als JSON exportieren",
+        "Manuellen Spielstand als JSON exportieren",
+        "Signierten Spielstand (JSON) importieren",
+        `UI-Skalierung: ${this.uiScale}%`,
+        `Audio: ${params.muted ? "Stumm" : "Aktiv"}`,
+        "Zurück zum Startmenü",
       ];
-      if (this.isGMAuthorized()) {
-        items.push({ label: "GM Cheats (ON/OFF) — sandro_walder", right: "LB+RB+LT+RT" });
-      }
+      if (this.isGMAuthorized()) items.push("GM-Menü öffnen (Autorisiert)");
       this.overlayEl.innerHTML = `
         <div class="wm-panel">
-          <div class="wm-title">PAUSE · WINTERMALL</div>
-          <div class="wm-subtitle">Spieler-ID: ${this.playerId} · 100% Controller-Only · Zero-Touch</div>
+          <div class="wm-title">Pause & Optionen</div>
+          <div class="wm-subtitle">Spieler-ID: ${this.playerId} · 2-Datei-HMAC-SHA-256-Save · Zero-Touch</div>
           <div class="wm-menu-list">
-            ${items.map((it, idx) => `<div class="wm-menu-item ${idx === this.menuIndex ? "active" : ""}"><span>${it.label}</span><span class="wm-badge">${it.right}</span></div>`).join("")}
+            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "A" : ""}</span></div>`).join("")}
           </div>
-        </div>
-      `;
-    } else if (this.mode === "gm") {
-      const wing = WINGS[this.gmTeleportIndex];
-      const items = [
-        { label: "God Mode", right: params.cheats.godMode ? "ON" : "OFF" },
-        { label: "One-Hit Kill", right: params.cheats.oneHitKill ? "ON" : "OFF" },
-        { label: "Unendliche Waffen-Haltbarkeit", right: params.cheats.infiniteDurability ? "ON" : "OFF" },
-        { label: "Max Gore & VFX", right: params.cheats.maxGore ? "ON" : "OFF" },
-        { label: "Speed Boost (1.5x)", right: params.cheats.speedBoost ? "ON" : "OFF" },
-        { label: "Nächste Kombi-Waffe spawnen & reparieren", right: "Aktion" },
-        { label: `Teleport: ${wing.shortName} (${wing.id === "atrium" ? "OG1 Balkon" : "EG"})`, right: "◀ A ▶" },
-        { label: "Zombie-Welle spawnen (+6)", right: "Aktion" },
-        { label: "Maniac-Boss in Zone spawnen", right: "Aktion" },
-        { label: "Mall-Beleuchtung wechseln", right: this.lightingLabel },
-      ];
-      this.overlayEl.innerHTML = `
-        <div class="wm-panel" style="border-color:#ff6b6b;">
-          <div class="wm-badge" style="background:rgba(196,30,58,0.35);border-color:#ff6b6b;">GM AUTORISIERT · ${this.playerId}</div>
-          <div class="wm-title" style="margin-top:4px;">GM CHEATS (ON/OFF)</div>
-          <div class="wm-subtitle">Strikt gesperrt auf sandro_walder · <span class="wm-key">B</span> Schliessen</div>
-          <div class="wm-menu-list">
-            ${items.map((it, idx) => `<div class="wm-menu-item ${idx === this.menuIndex ? "active" : ""}"><span>${it.label}</span><span class="wm-badge">${it.right}</span></div>`).join("")}
-          </div>
-        </div>
-      `;
-    } else if (this.mode === "raids") {
-      this.overlayEl.innerHTML = `
-        <div class="wm-panel">
-          <div class="wm-title">MALL-RAIDS (9 QUESTS + 2 BOSSE)</div>
-          <div class="wm-subtitle"><span class="wm-key">B</span> / <span class="wm-key">D-Pad ↓</span> Schliessen</div>
-          <div class="wm-menu-list">
-            ${params.allQuests.map(q => `
-              <div class="wm-menu-item ${q.completed ? "active" : ""}" style="padding:7px 12px;font-size:0.86em;">
-                <div>
-                  <div>${q.completed ? "✓ " : ""}${q.title}</div>
-                  <div style="font-size:0.8em;color:#cfc6ba;font-weight:400;">${q.description}</div>
-                </div>
-                <span class="wm-badge">${q.progress}/${q.targetCount} · ${q.rewardPP} PP</span>
-              </div>
-            `).join("")}
-          </div>
+          <div class="wm-hint"><span>D-Pad ↑/↓ Wählen</span><span>A Bestätigen</span><span>B / Start Zurück</span></div>
         </div>
       `;
     } else if (this.mode === "map") {
       this.overlayEl.innerHTML = `
         <div class="wm-panel" style="text-align:center;">
-          <div class="wm-title">2-ETAGEN MALL-KARTE (${this.mapFloor})</div>
-          <div class="wm-subtitle"><span class="wm-key">Y</span> Etage wechseln (EG / OG1) · <span class="wm-key">B</span> Schliessen</div>
-          <canvas id="wm-fullmap" width="360" height="360" style="margin:8px auto;display:block;border-radius:12px;border:1px solid rgba(245,197,66,0.45);"></canvas>
-          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:8px;font-size:0.78em;">
-            ${WINGS.map(w => `<span class="wm-badge" style="border-color:${w.colorHex};">${w.shortName}</span>`).join("")}
+          <div class="wm-title">Mall-Übersichtskarte (${this.mapFloor})</div>
+          <div class="wm-subtitle">D-Pad ←/→ oder Y: Etage wechseln (EG / OG1) · B / Karte: Schliessen</div>
+          <canvas id="wm-fullmap" width="360" height="360" style="width:min(360px,52dvh);height:min(360px,52dvh);margin:10px auto;display:block;border-radius:50%;border:2px solid rgba(255,210,125,0.5);"></canvas>
+          <div class="wm-hint" style="justify-content:center;">
+            <span>● Gold: Hank</span><span>◆ Gelb: Event</span><span>☠ Rot: Boss</span><span>▬ Gold: Rolltreppe</span>
           </div>
         </div>
       `;
-      const fullCanvas = this.overlayEl.querySelector("#wm-fullmap") as HTMLCanvasElement | null;
-      if (fullCanvas) {
-        this.drawCircularMap(fullCanvas, params.playerPos, params.playerYaw, params.zombies, this.mapFloor);
-      }
+      const fm = this.overlayEl.querySelector("#wm-fullmap") as HTMLCanvasElement | null;
+      if (fm) this.drawCircularMap(fm, params.playerPos, params.playerYaw, params.zombies, this.mapFloor, params.activeEvent, true);
+    } else if (this.mode === "raids") {
+      const done = params.quests.filter(q => q.completed).length;
+      this.overlayEl.innerHTML = `
+        <div class="wm-panel">
+          <div class="wm-title">Mall-Raids & Medaillen (${done}/${params.quests.length})</div>
+          <div class="wm-subtitle">Medaillen freigeschaltet: ${params.progress.medals.length} / 8 · B / D-Pad ↓: Schliessen</div>
+          <div class="wm-menu-list">
+            ${params.quests.map(q => `
+              <div class="wm-item ${q.completed ? "" : "active"}">
+                <div>
+                  <div style="font-weight:800;color:${q.completed ? "#86efac" : "#ffd27d"};">${q.completed ? "✓ " : ""}${q.title}</div>
+                  <div style="font-size:12px;color:#cbd5e1;">${q.description}</div>
+                </div>
+                <span class="wm-badge">${q.progress}/${q.targetCount}</span>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    } else if (this.mode === "gm") {
+      const targetWing = WINGS[this.gmTeleportIndex];
+      const items = [
+        `Teleport Flügel (←/→): ${targetWing.name}`,
+        "Teleport 2F Galerie (OG1)",
+        "Zombie-Welle (+6) spawnen",
+        "Maniac-Boss in Zone spawnen",
+        "Zufällige Kombiwaffe ausrüsten",
+        "Vollständige Heilung (100% HP)",
+        `God-Mode: ${params.cheats.godMode ? "AN" : "AUS"}`,
+        `One-Hit-Kill: ${params.cheats.oneHitKill ? "AN" : "AUS"}`,
+        `Unendliche Haltbarkeit: ${params.cheats.infiniteDurability ? "AN" : "AUS"}`,
+        `Max-Gore: ${params.cheats.maxGore ? "AN" : "AUS"}`,
+        `Beleuchtung: ${this.lightingLabel}`,
+      ];
+      this.overlayEl.innerHTML = `
+        <div class="wm-panel">
+          <div class="wm-title">GM-Kontrollmenü</div>
+          <div class="wm-subtitle"><span class="wm-badge" style="background:rgba(168,28,36,0.45);border-color:#ff6b6b;">GM AUTORISIERT · ${this.playerId}</span> · LB+RB+LT+RT (0.6s)</div>
+          <div class="wm-menu-list">
+            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "A" : ""}</span></div>`).join("")}
+          </div>
+          <div class="wm-hint"><span>D-Pad ↑/↓ Wählen</span><span>A Auslösen</span><span>B Schliessen</span></div>
+        </div>
+      `;
     }
+
+    const activeEl = this.overlayEl.querySelector(".wm-item.active") as HTMLElement | null;
+    if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
   }
 
   private drawCircularMap(
     canvas: HTMLCanvasElement,
-    playerPos: [number, number, number],
+    playerPos: { x: number; y: number; z: number },
     playerYaw: number,
     zombies: ZombieEntity[],
-    floor: FloorId
+    floor: FloorId,
+    activeEvent: DynamicMallEvent | null,
+    isFullMap: boolean
   ): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssSize = isFullMap ? 360 : 96;
+    const targetPx = Math.round(cssSize * dpr);
+    if (canvas.width !== targetPx || canvas.height !== targetPx) {
+      canvas.width = targetPx;
+      canvas.height = targetPx;
+    }
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const w = canvas.width;
-    const h = canvas.height;
-    const cx = w / 2;
-    const cy = h / 2;
-    const scale = (w * 0.44) / 56;
+    ctx.save();
+    ctx.scale(dpr, dpr);
 
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#120f17";
-    ctx.fillRect(0, 0, w, h);
+    const w = cssSize;
+    const cx = w * 0.5;
+    const cy = w * 0.5;
+    const scale = (w * 0.45) / 56;
 
-    // 5 radial wings (EG)
-    if (floor === "EG") {
-      for (const wing of WINGS) {
-        if (wing.id === "atrium") continue;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(wing.angleRad);
-        ctx.fillStyle = wing.colorHex + "44";
-        ctx.strokeStyle = wing.colorHex;
-        ctx.lineWidth = 1.5;
-        ctx.fillRect(24 * scale, -8 * scale, 30 * scale, 16 * scale);
-        ctx.strokeRect(24 * scale, -8 * scale, 30 * scale, 16 * scale);
-        ctx.restore();
+    ctx.fillStyle = "#0b0f1a";
+    ctx.fillRect(0, 0, w, w);
+
+    // Atrium ring
+    ctx.strokeStyle = "rgba(255,210,125,0.45)";
+    ctx.lineWidth = isFullMap ? 2 : 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ATRIUM_RADIUS * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Radial wings
+    for (const wing of WINGS) {
+      if (wing.id === "atrium") continue;
+      const x1 = cx + Math.cos(wing.angleRad) * 24 * scale;
+      const y1 = cy + Math.sin(wing.angleRad) * 24 * scale;
+      const x2 = cx + Math.cos(wing.angleRad) * 53 * scale;
+      const y2 = cy + Math.sin(wing.angleRad) * 53 * scale;
+      ctx.strokeStyle = "rgba(180,200,235,0.28)";
+      ctx.lineWidth = isFullMap ? 12 : 4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      if (isFullMap) {
+        ctx.fillStyle = "#ffd27d";
+        ctx.font = "bold 10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(wing.shortName, x2, y2);
       }
     }
 
-    // Atrium circle
-    ctx.beginPath();
-    ctx.arc(cx, cy, 26 * scale, 0, Math.PI * 2);
-    ctx.fillStyle = floor === "OG1" ? "rgba(245, 197, 66, 0.24)" : "rgba(245, 197, 66, 0.14)";
-    ctx.fill();
-    ctx.strokeStyle = "#f5c542";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // OG1 balcony inner ring cutout
-    if (floor === "OG1") {
+    // Exported STAIR_RAMPS (glowing gold escalator arcs)
+    ctx.strokeStyle = "#ffd27d";
+    ctx.lineWidth = isFullMap ? 4 : 2;
+    for (const r of STAIR_RAMPS) {
+      const midR = ((r.rMin + r.rMax) * 0.5) * scale;
       ctx.beginPath();
-      ctx.arc(cx, cy, 16.5 * scale, 0, Math.PI * 2);
-      ctx.fillStyle = "#120f17";
-      ctx.fill();
-      ctx.strokeStyle = "#ffe8a3";
-      ctx.lineWidth = 1.5;
+      ctx.arc(cx, cy, midR, r.angle - r.arcHalf, r.angle + r.arcHalf);
       ctx.stroke();
     }
 
-    // Christmas tree marker
-    ctx.beginPath();
-    ctx.arc(cx, cy, 4.5 * scale, 0, Math.PI * 2);
-    ctx.fillStyle = "#2ecc71";
-    ctx.fill();
+    // Exported MALL_SHOPS dots around OG1 ring
+    if (isFullMap) {
+      ctx.fillStyle = "rgba(255,210,125,0.65)";
+      for (const sh of MALL_SHOPS) {
+        const sx = cx + Math.cos(sh.angle) * (ATRIUM_RADIUS - 1) * scale;
+        const sy = cy + Math.sin(sh.angle) * (ATRIUM_RADIUS - 1) * scale;
+        ctx.fillRect(sx - 2, sy - 2, 4, 4);
+      }
+    }
 
-    // Zombies
-    for (const z of zombies) {
+    const pulse = 0.65 + 0.35 * Math.sin(performance.now() * 0.008);
+
+    // Zombies & pulsing Boss skull pings
+    for (let i = 0; i < zombies.length; i++) {
+      const z = zombies[i];
       if (!z.alive) continue;
-      const zFloor: FloorId = z.position.y >= 3.0 ? "OG1" : "EG";
-      if (zFloor !== floor) continue;
       const zx = cx + z.position.x * scale;
       const zy = cy + z.position.z * scale;
-      ctx.beginPath();
-      ctx.arc(zx, zy, z.isBoss ? 4.5 : 2.3, 0, Math.PI * 2);
-      ctx.fillStyle = z.isBoss ? "#ff2e43" : "#ff8a5b";
-      ctx.fill();
+      if (z.isBoss) {
+        ctx.fillStyle = `rgba(255, 72, 72, ${pulse.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(zx, zy, isFullMap ? 6 : 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = "rgba(235, 95, 95, 0.72)";
+        ctx.fillRect(zx - 1.2, zy - 1.2, 2.4, 2.4);
+      }
+    }
+
+    // Pulsing Dynamic Event diamond ping + edge arrow if other floor
+    if (activeEvent && activeEvent.active) {
+      const ex = cx + activeEvent.pos[0] * scale;
+      const ey = cy + activeEvent.pos[2] * scale;
+      ctx.fillStyle = `rgba(255, 210, 125, ${pulse.toFixed(2)})`;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(Math.PI / 4);
+      const sz = isFullMap ? 6 : 3.5;
+      ctx.fillRect(-sz, -sz, sz * 2, sz * 2);
+      ctx.restore();
+      if (activeEvent.floor !== floor) {
+        ctx.fillStyle = "#ffd27d";
+        ctx.font = "bold 9px sans-serif";
+        ctx.fillText(activeEvent.floor === "OG1" ? "▲" : "▼", ex + 4, ey - 3);
+      }
     }
 
     // Player arrow
-    const px = cx + playerPos[0] * scale;
-    const py = cy + playerPos[2] * scale;
+    const px = cx + playerPos.x * scale;
+    const py = cy + playerPos.z * scale;
     ctx.save();
     ctx.translate(px, py);
-    ctx.rotate(playerYaw);
-    ctx.fillStyle = "#ffffff";
+    ctx.rotate(-playerYaw + Math.PI);
+    ctx.fillStyle = "#ffd27d";
     ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(4.5, 5);
-    ctx.lineTo(-4.5, 5);
+    ctx.moveTo(0, isFullMap ? -7 : -4.5);
+    ctx.lineTo(isFullMap ? 5 : 3, isFullMap ? 5 : 3.5);
+    ctx.lineTo(isFullMap ? -5 : -3, isFullMap ? 5 : 3.5);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
+
     ctx.restore();
   }
 }

@@ -9,7 +9,7 @@ const FinalAAAFilmicShader = {
     tDiffuse: { value: null as THREE.Texture | null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uVelocity: { value: new THREE.Vector2(0, 0) },
-    uExposure: { value: 1.08 },
+    uExposure: { value: 0.95 },
     uSharpen: { value: 0.22 },
     uVignette: { value: 0.26 }
   },
@@ -110,8 +110,10 @@ export class AAAPostPipeline {
     width: number,
     height: number
   ) {
+    const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || Math.min(width, height) <= 500;
     const isWebGL2 = renderer.capabilities.isWebGL2;
-    const maxSamples = isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples || 0) : 0;
+    // Mobile: MSAA 0 for 60 FPS tile-memory savings on Galaxy S23 Ultra; Desktop: up to 4x MSAA
+    const maxSamples = isMobile ? 0 : (isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples || 0) : 0);
     this.msaaSamples = maxSamples;
 
     const rt = new THREE.WebGLRenderTarget(width, height, {
@@ -129,12 +131,16 @@ export class AAAPostPipeline {
     this.composer.addPass(renderPass);
 
     // Subtle selective bloom for fairy lights, star topper, Flammenschwert, signage
+    // Mobile: 3-mip bloom (nMips = 3) for fast fill-rate; threshold 0.92 keeps Flammenschwert flame tongues crisp
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      0.30, // strength
-      0.45, // radius
-      0.88  // threshold
+      new THREE.Vector2(isMobile ? Math.floor(width * 0.5) : width, isMobile ? Math.floor(height * 0.5) : height),
+      isMobile ? 0.24 : 0.28, // strength
+      0.40, // radius
+      0.92  // threshold
     );
+    if (isMobile) {
+      (this.bloomPass as unknown as { nMips: number }).nMips = 3;
+    }
     this.composer.addPass(this.bloomPass);
 
     // Unified final pass: velocity motion blur + crisp sharpening + ACES + Christmas filmic grade + vignette
@@ -200,6 +206,9 @@ export class AAAPostPipeline {
   }
 
   public render(): void {
+    const r = this.composer.renderer;
+    r.info.autoReset = false;
+    r.info.reset();
     this.composer.render();
   }
 

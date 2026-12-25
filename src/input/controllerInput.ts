@@ -2,20 +2,32 @@ import type { InputState } from "../types";
 
 export const BRAND_FREE_CONTROLS = [
   { key: "L-Stick", action: "Bewegen" },
-  { key: "R-Stick", action: "Kamera" },
-  { key: "X / Y", action: "Leicht / Schwer" },
+  { key: "R-Stick", action: "Kamera / Rad-Wahl" },
+  { key: "X / Y", action: "Leicht / Schwer (Halten: Feuerwelle)" },
   { key: "B / A", action: "Ausweichen / Sprung" },
-  { key: "LB / RB", action: "Waffenrad / Nächste" },
-  { key: "LT / RT", action: "Zielen / Wurf" },
+  { key: "LB / RB", action: "Waffenrad (Zeitlupe) / Nächste" },
+  { key: "LB + RB", action: "360°-Kombo-Finisher (ab 10×)" },
+  { key: "LT / RT", action: "Zielen / Schnellwurf" },
   { key: "D-Pad ↑/↓", action: "2F-Karte / Raids" },
   { key: "Start", action: "Pause & Optionen" },
 ] as const;
 
 const DEADZONE = 0.18;
+const GM_HOLD_SEC = 0.6;
+const CHARGE_HOLD_SEC = 0.45;
 
-function applyDeadzone(v: number): number {
-  if (Math.abs(v) < DEADZONE) return 0;
-  return (v - Math.sign(v) * DEADZONE) / (1 - DEADZONE);
+function applyRadialDeadzone(x: number, y: number, dz: number): [number, number] {
+  const len = Math.hypot(x, y);
+  if (len < dz) return [0, 0];
+  const scaled = Math.min(1, (len - dz) / (1 - dz));
+  const inv = scaled / len;
+  return [x * inv, y * inv];
+}
+
+function applyCameraCurve(v: number): number {
+  const mag = Math.abs(v);
+  if (mag < 0.001) return 0;
+  return Math.sign(v) * Math.pow(mag, 1.6);
 }
 
 /**
@@ -27,8 +39,12 @@ export class ControllerInput {
   private prevKeys = new Set<string>();
   private prevButtons: boolean[] = [];
   private prevStickDir = { up: false, down: false, left: false, right: false };
-  private prevGmCombo = false;
+  private gmHoldTimer = 0;
+  private gmTriggeredDuringHold = false;
+  private heavyHoldTimer = 0;
+  private heavyWasDown = false;
   private gamepadConnected = false;
+  private lastPollMs = performance.now();
 
   private readonly onKeyDown = (e: KeyboardEvent) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(e.code)) {
@@ -43,12 +59,25 @@ export class ControllerInput {
 
   private readonly onBlur = () => {
     this.keysDown.clear();
+    this.gmHoldTimer = 0;
+    this.heavyHoldTimer = 0;
+    this.heavyWasDown = false;
+  };
+
+  private readonly onGamepadConnected = () => {
+    this.gamepadConnected = true;
+  };
+
+  private readonly onGamepadDisconnected = () => {
+    this.gamepadConnected = false;
   };
 
   constructor() {
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
+    window.addEventListener("gamepadconnected", this.onGamepadConnected);
+    window.addEventListener("gamepaddisconnected", this.onGamepadDisconnected);
   }
 
   public isGamepadConnected(): boolean {
@@ -56,12 +85,25 @@ export class ControllerInput {
   }
 
   public poll(): InputState {
+    const nowMs = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastPollMs) / 1000));
+    this.lastPollMs = nowMs;
+
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     let gp: Gamepad | null = null;
+    // Prefer standard-mapped gamepad first (Razer Kishi V2 / modern controllers)
     for (const p of pads) {
-      if (p && p.connected) {
+      if (p && p.connected && p.mapping === "standard") {
         gp = p;
         break;
+      }
+    }
+    if (!gp) {
+      for (const p of pads) {
+        if (p && p.connected) {
+          gp = p;
+          break;
+        }
       }
     }
     this.gamepadConnected = gp !== null;
@@ -71,11 +113,11 @@ export class ControllerInput {
     const key = (code: string): boolean => this.keysDown.has(code);
     const keyPressed = (code: string): boolean => this.keysDown.has(code) && !this.prevKeys.has(code);
 
-    // Axes
-    let moveX = gp ? applyDeadzone(gp.axes[0] ?? 0) : 0;
-    let moveY = gp ? applyDeadzone(gp.axes[1] ?? 0) : 0;
-    let lookX = gp ? applyDeadzone(gp.axes[2] ?? 0) : 0;
-    let lookY = gp ? applyDeadzone(gp.axes[3] ?? 0) : 0;
+    // Radial analog deadzone (0.18) + camera curve v^1.6
+    let [moveX, moveY] = gp ? applyRadialDeadzone(gp.axes[0] ?? 0, gp.axes[1] ?? 0, DEADZONE) : [0, 0];
+    const [rawLookX, rawLookY] = gp ? applyRadialDeadzone(gp.axes[2] ?? 0, gp.axes[3] ?? 0, DEADZONE) : [0, 0];
+    let lookX = applyCameraCurve(rawLookX);
+    let lookY = applyCameraCurve(rawLookY);
 
     if (key("KeyA")) moveX -= 1;
     if (key("KeyD")) moveX += 1;
@@ -92,15 +134,51 @@ export class ControllerInput {
       moveY /= moveLen;
     }
 
-    // Stick edge-triggered menu navigation
     const stickUp = moveY < -0.55;
     const stickDown = moveY > 0.55;
     const stickLeft = moveX < -0.55;
     const stickRight = moveX > 0.55;
 
-    // GM Combo: LB(4) + RB(5) + LT(6) + RT(7) held together OR Select/Back(8) OR F9
-    const gmComboNow = btn(4) && btn(5) && btn(6) && btn(7);
-    const gmTogglePressed = (gmComboNow && !this.prevGmCombo) || btnPressed(8) || keyPressed("F9");
+    // Shoulder buttons: LB(4), RB(5), LT(6), RT(7)
+    const lb = btn(4);
+    const rb = btn(5);
+    const lt = btn(6);
+    const rt = btn(7);
+    const shoulderCount = (lb ? 1 : 0) + (rb ? 1 : 0) + (lt ? 1 : 0) + (rt ? 1 : 0);
+
+    // STRICT GM-Lock trigger: ONLY 0.6s continuous hold of LB+RB+LT+RT (NO Select/Button 8, NO F9!)
+    let gmTogglePressed = false;
+    if (lb && rb && lt && rt) {
+      this.gmHoldTimer += dt;
+      if (this.gmHoldTimer >= GM_HOLD_SEC && !this.gmTriggeredDuringHold) {
+        gmTogglePressed = true;
+        this.gmTriggeredDuringHold = true;
+      }
+    } else {
+      this.gmHoldTimer = 0;
+      this.gmTriggeredDuringHold = false;
+    }
+
+    // Charged Heavy Attack (Y / KeyK): holding >= 0.45s and releasing launches Charged Fire Wave!
+    const heavyDown = btn(3) || key("KeyK");
+    let heavyAttackPressed = false;
+    let chargedHeavyReleased = false;
+    if (heavyDown) {
+      this.heavyHoldTimer += dt;
+      this.heavyWasDown = true;
+    } else if (this.heavyWasDown) {
+      if (this.heavyHoldTimer >= CHARGE_HOLD_SEC) {
+        chargedHeavyReleased = true;
+      } else {
+        heavyAttackPressed = true;
+      }
+      this.heavyHoldTimer = 0;
+      this.heavyWasDown = false;
+    }
+    const heavyHoldRatio = heavyDown ? Math.min(1, this.heavyHoldTimer / CHARGE_HOLD_SEC) : 0;
+
+    // Suppress weaponWheel / aim / quickThrow while >= 2 shoulder buttons are held (so GM hold & LB+RB stay clean)
+    const suppressSingleShoulder = shoulderCount >= 2;
 
     const state: InputState = {
       moveX,
@@ -108,14 +186,16 @@ export class ControllerInput {
       lookX,
       lookY,
       sprint: btn(10) || key("ShiftLeft") || key("ShiftRight"),
-      aim: btn(6) || key("KeyC"),
+      aim: (!suppressSingleShoulder && lt) || key("KeyC"),
       lightAttackPressed: btnPressed(2) || keyPressed("KeyJ"),
-      heavyAttackPressed: btnPressed(3) || keyPressed("KeyK"),
+      heavyAttackPressed,
+      chargedHeavyReleased,
+      heavyHoldRatio,
       dodgePressed: btnPressed(1) || keyPressed("KeyL"),
       jumpPressed: btnPressed(0) || keyPressed("Space"),
-      weaponWheelHeld: btn(4) || key("Tab"),
-      quickThrowPressed: btnPressed(7) || keyPressed("KeyF"),
-      specialPressed: (btn(4) && btnPressed(5)) || keyPressed("KeyR"),
+      weaponWheelHeld: (!suppressSingleShoulder && lb) || key("Tab"),
+      quickThrowPressed: (!suppressSingleShoulder && btnPressed(7)) || keyPressed("KeyF"),
+      specialPressed: (lb && btnPressed(5) && !lt && !rt) || keyPressed("KeyR"),
       mapTogglePressed: btnPressed(12) || keyPressed("KeyM"),
       raidTogglePressed: btnPressed(13) || keyPressed("KeyQ"),
       pauseTogglePressed: btnPressed(9) || keyPressed("Escape"),
@@ -127,15 +207,16 @@ export class ControllerInput {
       menuConfirmPressed: btnPressed(0) || keyPressed("Enter") || keyPressed("Space"),
       menuBackPressed: btnPressed(1) || keyPressed("Backspace") || keyPressed("Escape"),
       floorTogglePressed: btnPressed(3) || keyPressed("KeyG"),
-      nextWeaponPressed: btnPressed(5) || btnPressed(15) || keyPressed("BracketRight") || keyPressed("KeyE"),
+      // Block RB weapon switch while LB is held!
+      nextWeaponPressed: (!lb && btnPressed(5)) || btnPressed(15) || keyPressed("BracketRight") || keyPressed("KeyE"),
       prevWeaponPressed: btnPressed(14) || keyPressed("BracketLeft"),
+      gamepadConnected: this.gamepadConnected,
+      shoulderCount,
     };
 
-    // Snapshot previous frame states
     this.prevKeys = new Set(this.keysDown);
     this.prevButtons = gp ? gp.buttons.map(b => b.pressed || b.value > 0.5) : [];
     this.prevStickDir = { up: stickUp, down: stickDown, left: stickLeft, right: stickRight };
-    this.prevGmCombo = gmComboNow;
 
     return state;
   }
@@ -144,5 +225,7 @@ export class ControllerInput {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
+    window.removeEventListener("gamepadconnected", this.onGamepadConnected);
+    window.removeEventListener("gamepaddisconnected", this.onGamepadDisconnected);
   }
 }

@@ -15,63 +15,70 @@ import { DR4GoreSystem } from "./vfx/dr4GoreSystem";
 import { HankPlayer } from "./entities/hankPlayer";
 import { ZombieSystem } from "./entities/zombieSystem";
 import { ControllerInput } from "./input/controllerInput";
-import { SignedSaveSystem } from "./save/signedSaveSystem";
 import { SoundEngine } from "./audio/soundEngine";
-import { DR4Audio } from "./audio/dr4Audio";
+import { SignedSaveSystem } from "./save/signedSaveSystem";
 import { RaidQuestSystem } from "./quests/raidQuestSystem";
-import { MallUI, type UIMode } from "./ui/mallUI";
+import { ComboJuiceSystem } from "./gameplay/comboJuiceSystem";
+import { MallUI } from "./ui/mallUI";
 
-const appContainer = document.getElementById("app")!;
+const appEl = document.getElementById("app")!;
 const uiRoot = document.getElementById("ui-root")!;
 
-const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-const getCappedDpr = () => Math.min(window.devicePixelRatio || 1, 1.5);
+const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 960;
+const MAX_DPR = isMobile ? 1.5 : 2.0;
 
-// 1. WebGLRenderer (AAA ACES Filmic, PCFSoftShadowMap, real DPR cap <= 1.5)
+// WebGL2 Renderer — Zero Transmission, Real DPR Cap, ACES Filmic 0.95
 const renderer = new THREE.WebGLRenderer({
-  antialias: true,
+  antialias: false,
   powerPreference: "high-performance",
   stencil: false,
 });
-renderer.setPixelRatio(getCappedDpr());
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.04;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.info.autoReset = false;
-appContainer.appendChild(renderer.domElement);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+appEl.appendChild(renderer.domElement);
 
-// 2. Scene, Fog, Procedural HDRI IBL
+// Android WebView safety: handle WebGL context loss/restore cleanly
+let contextLost = false;
+renderer.domElement.addEventListener("webglcontextlost", (e) => {
+  e.preventDefault();
+  contextLost = true;
+});
+renderer.domElement.addEventListener("webglcontextrestored", () => {
+  contextLost = false;
+});
+
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x060811);
-scene.fog = new THREE.FogExp2(0x0a0d18, 0.0122);
+scene.environment = createMallProceduralHDRI(renderer).envMap;
 
-const hdri = createMallProceduralHDRI(renderer);
-scene.environment = hdri.envMap;
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 115);
 
-// 3. Camera & AAA Post-Processing Pipeline (Bloom + AA + Velocity Motion Blur)
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.15, 160);
-const post = new AAAPostPipeline(renderer, scene, camera, window.innerWidth, window.innerHeight);
-post.setSize(window.innerWidth, window.innerHeight, getCappedDpr());
+const postPipeline = new AAAPostPipeline(
+  renderer,
+  scene,
+  camera,
+  window.innerWidth,
+  window.innerHeight
+);
 
-// 4. World, Entities, VFX, Audio, Quests, Save, Input
 const world = new CircularMallWorld(scene, isMobile);
 const gore = new DR4GoreSystem(scene);
-const zombies = new ZombieSystem(scene);
 const input = new ControllerInput();
-const saveSystem = new SignedSaveSystem();
 const audio = new SoundEngine();
+const saveSystem = new SignedSaveSystem();
 const quests = new RaidQuestSystem();
+const comboJuice = new ComboJuiceSystem();
 
 let weaponIndex = 0;
 const durabilities: Record<string, number> = {};
-for (const w of COMBO_WEAPONS) {
-  durabilities[w.id] = w.maxDurability;
-}
+for (const w of COMBO_WEAPONS) durabilities[w.id] = w.maxDurability;
 
 const player = new HankPlayer(scene, COMBO_WEAPONS[weaponIndex]);
+const zombies = new ZombieSystem(scene);
 
 const cheats: GMCheatsState = {
   godMode: false,
@@ -84,7 +91,7 @@ const cheats: GMCheatsState = {
 const progress: PlayerProgress = {
   level: 1,
   xp: 0,
-  xpToNext: 250,
+  xpToNext: 300,
   ppScore: 0,
   totalKills: 0,
   comboCount: 0,
@@ -92,14 +99,12 @@ const progress: PlayerProgress = {
   medals: [],
 };
 
-let comboDecayTimer = 0;
-let autosaveTimer = 0;
-let lightingPresetIdx = 0;
-const LIGHTING_PRESETS = [
-  { name: "Warm Festive", exposure: 1.06, fogColor: 0x14101d, fogDensity: 0.0115, dirIntensity: 1.75 },
-  { name: "Winter Dusk", exposure: 0.96, fogColor: 0x0d1526, fogDensity: 0.013, dirIntensity: 1.45 },
-  { name: "Neon Overdrive", exposure: 1.18, fogColor: 0x1d0e22, fogDensity: 0.0105, dirIntensity: 2.0 },
+// Wave 4 STYLE.md Lighting Presets (NO Neon Overdrive!)
+const lightingPresets = [
+  { name: "Midnight Horror", exposure: 0.95, fogColor: 0x161d2b, fogDensity: 0.012, dirIntensity: 1.38 },
+  { name: "Warm Festive",    exposure: 1.04, fogColor: 0x141824, fogDensity: 0.0115, dirIntensity: 1.65 },
 ];
+let lightingIdx = 0;
 
 function buildSaveData(slotType: "autosave" | "manual"): SaveSlotData {
   return {
@@ -123,309 +128,524 @@ function buildSaveData(slotType: "autosave" | "manual"): SaveSlotData {
 
 function applySaveData(data: SaveSlotData): void {
   player.teleport(new THREE.Vector3(data.playerPos[0], data.playerPos[1], data.playerPos[2]));
-  player.hp = data.hp;
+  player.hp = Math.min(data.maxHp, Math.max(1, data.hp));
   player.maxHp = data.maxHp;
   weaponIndex = Math.max(0, Math.min(COMBO_WEAPONS.length - 1, data.weaponIndex));
   Object.assign(durabilities, data.durabilities);
   player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
   Object.assign(progress, data.progress);
+  progress.medals = Array.isArray(data.progress.medals) ? [...data.progress.medals] : [];
+  comboJuice.syncFromProgress(progress);
   quests.importProgress(data.raidProgress);
   ui.applyScale(data.uiScale);
 }
 
+let lastExportedJson: string | null = null;
+
 const ui = new MallUI(uiRoot, {
-  onStartNewGame: () => {
+  onStartNew: () => {
     audio.unlock();
     audio.startAmbient();
+    player.teleport(new THREE.Vector3(0, 0, 12.5), Math.PI);
+    player.hp = player.maxHp;
     ui.setMode("playing");
-    ui.showToast("Willkommen in der Wintermall — Überlebe Blackest Friday!");
+    ui.showToast("Willkommen in der Wintermall — Überlebe Blackest Friday!", 3.0);
   },
-  onLoadSlot: async (slot) => {
+  onContinue: async () => {
     audio.unlock();
-    const res = await saveSystem.loadSlot(ui.playerId, slot);
+    const res = await saveSystem.loadSlot(ui.playerId, "autosave");
     if (res.ok) {
       applySaveData(res.data);
       ui.setMode("playing");
-      ui.showToast(`${slot === "autosave" ? "Autosave" : "Manueller Save"} geladen (SHA-256 OK)`);
+      ui.showToast("Signierter Autosave verifiziert & geladen!", 2.4);
     } else {
-      ui.showToast(`Laden fehlgeschlagen: ${res.error}`);
+      ui.showToast(`Laden fehlgeschlagen: ${res.error}`, 2.8);
     }
   },
   onSaveManual: async () => {
-    await saveSystem.saveSlot(buildSaveData("manual"));
-    ui.showToast("Manueller Spielstand signiert & gespeichert (SHA-256)");
+    const res = await saveSystem.saveSlot(buildSaveData("manual"));
+    if (res.ok) {
+      ui.showToast("Manueller Spielstand signiert & gespeichert (HMAC-SHA-256)", 2.5);
+    } else {
+      ui.showToast("Speichern fehlgeschlagen (Speicher voll/gesperrt)!", 3.0);
+    }
   },
-  onToggleMute: () => {
+  onLoadManual: async () => {
+    const res = await saveSystem.loadSlot(ui.playerId, "manual");
+    if (res.ok) {
+      applySaveData(res.data);
+      ui.setMode("playing");
+      ui.showToast("Manueller Spielstand verifiziert & geladen!", 2.4);
+    } else {
+      ui.showToast(`Laden abgelehnt: ${res.error}`, 2.8);
+    }
+  },
+  onExportSlot: async (slot) => {
+    const json = await saveSystem.exportSlotJson(ui.playerId, slot);
+    if (!json) {
+      ui.showToast(`Kein ${slot}-Spielstand zum Exportieren vorhanden.`, 2.4);
+      return;
+    }
+    lastExportedJson = json;
+    try {
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `wintermall_${ui.playerId}_${slot}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      // Headless / WebView fallback keeps lastExportedJson in memory
+    }
+    ui.showToast(`${slot.toUpperCase()} JSON exportiert (HMAC-SHA-256)`, 2.5);
+  },
+  onImportSlot: async () => {
+    if (!lastExportedJson) {
+      ui.showToast("Zuerst einen Spielstand als JSON exportieren.", 2.4);
+      return;
+    }
+    const res = await saveSystem.importSaveJson(lastExportedJson, ui.playerId);
+    if (res.ok) {
+      applySaveData(res.data);
+      ui.setMode("playing");
+      ui.showToast("Exportierter JSON-Spielstand verifiziert & importiert!", 2.6);
+    } else {
+      ui.showToast(`Import abgelehnt: ${res.error}`, 2.8);
+    }
+  },
+  onScaleChange: (scale) => {
+    ui.applyScale(scale);
+    ui.showToast(`UI-Skalierung: ${scale}%`, 1.8);
+  },
+  onToggleAudio: () => {
+    audio.unlock();
     const next = !audio.isMuted();
     audio.setMuted(next);
     if (!next) audio.startAmbient();
-    return next;
   },
-  onUIScaleChange: (scale) => {
-    ui.applyScale(scale);
+  onOpenGM: () => {
+    ui.tryOpenGM();
   },
-  onGMCheatToggle: (key) => {
-    if (!ui.isGMAuthorized()) return;
-    cheats[key] = !cheats[key];
+  onGMTeleport: (zone, floor) => {
+    const pos = new THREE.Vector3(zone === "atrium" ? 0 : (zone === "food_court" ? -34 : zone === "shopping_gallery" ? 34 : zone === "santa_plaza" ? 0 : zone === "medieval_wing" ? 24 : -24), floor === "OG1" ? OG1_HEIGHT : 0, zone === "atrium" ? 13 : (zone === "santa_plaza" ? -34 : zone === "medieval_wing" ? -24 : zone === "security_shelter" ? 24 : 0));
+    player.teleport(pos);
+    ui.setMode("playing");
+    ui.showToast(`GM Teleport: ${zone} (${floor})`, 2.0);
   },
-  onGMSpawnWeapon: () => {
-    if (!ui.isGMAuthorized()) return;
-    weaponIndex = (weaponIndex + 1) % COMBO_WEAPONS.length;
+  onGMSpawnWave: () => {
+    const zone = world.getZoneAt(player.position.x, player.position.z);
+    let spawned = 0;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const p = new THREE.Vector3(player.position.x + Math.cos(a) * 5.2, player.position.y, player.position.z + Math.sin(a) * 5.2);
+      const z = zombies.spawnZombie(i % 2 === 0 ? "fresh" : "evo", zone, p);
+      if (z) spawned++;
+    }
+    ui.setMode("playing");
+    ui.showToast(`GM: Zombie-Welle (+${spawned}) gespawnt`, 2.0);
+  },
+  onGMSpawnBoss: () => {
+    const zone = world.getZoneAt(player.position.x, player.position.z);
+    const boss = zombies.spawnBossNear(zone, player.position);
+    ui.setMode("playing");
+    ui.showToast(boss ? `GM: ${boss.displayName} gespawnt!` : "GM: Spawn-Limit aktiv", 2.2);
+  },
+  onGMGiveWeapon: (idx) => {
+    weaponIndex = idx % COMBO_WEAPONS.length;
     const w = COMBO_WEAPONS[weaponIndex];
     durabilities[w.id] = w.maxDurability;
     player.equipWeapon(w);
-    ui.showToast(`GM Waffe: ${w.name} (100%)`);
+    ui.setMode("playing");
+    ui.showToast(`GM: ${w.name} ausgerüstet!`, 2.0);
   },
-  onGMTeleport: (zone: ZoneId, floor: FloorId) => {
-    if (!ui.isGMAuthorized()) return;
-    if (floor === "OG1") {
-      player.teleport(new THREE.Vector3(0, OG1_HEIGHT, 20.5), Math.PI);
-    } else {
-      player.teleport(world.getWingSpawnPoint(zone), Math.PI);
-    }
+  onGMHeal: () => {
+    player.hp = player.maxHp;
+    ui.setMode("playing");
+    ui.showToast("GM: Volle Gesundheit (100% HP)", 1.8);
   },
-  onGMSpawnWave: () => {
-    if (!ui.isGMAuthorized()) return;
-    const zone = world.getZoneAt(player.position.x, player.position.z);
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
-      const p = new THREE.Vector3(
-        player.position.x + Math.cos(ang) * 5.2,
-        player.position.y,
-        player.position.z + Math.sin(ang) * 5.2
-      );
-      world.resolveCollision(p, 0.5);
-      zombies.spawnZombie(i % 2 === 0 ? "fresh" : "holiday_shopper", zone, p);
-    }
-    ui.showToast("GM: Zombie-Welle (+6) gespawnt");
-  },
-  onGMSpawnBoss: () => {
-    if (!ui.isGMAuthorized()) return;
-    const zone = world.getZoneAt(player.position.x, player.position.z);
-    zombies.spawnBossNear(zone, player.position);
-    audio.playZombieGrowl(true);
-    ui.showToast("GM: Maniac-Boss gespawnt!");
+  onGMToggleCheat: (key) => {
+    cheats[key] = !cheats[key];
+    ui.showToast(`GM: ${key} = ${cheats[key] ? "AN" : "AUS"}`, 1.8);
   },
   onGMCycleLighting: () => {
-    if (!ui.isGMAuthorized()) return LIGHTING_PRESETS[lightingPresetIdx].name;
-    lightingPresetIdx = (lightingPresetIdx + 1) % LIGHTING_PRESETS.length;
-    const p = LIGHTING_PRESETS[lightingPresetIdx];
+    lightingIdx = (lightingIdx + 1) % lightingPresets.length;
+    const p = lightingPresets[lightingIdx];
     renderer.toneMappingExposure = p.exposure;
+    postPipeline.finalPass.uniforms.uExposure.value = p.exposure;
     scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity);
     world.dirLight.intensity = p.dirIntensity;
-    return p.name;
+    ui.lightingLabel = p.name;
+    ui.showToast(`Beleuchtung: ${p.name}`, 2.0);
+  },
+  onSelectWeapon: (idx) => {
+    weaponIndex = idx % COMBO_WEAPONS.length;
+    player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+    ui.showToast(`Waffe: ${COMBO_WEAPONS[weaponIndex].name}`, 1.4);
   },
 });
 
-// Resize handling
 window.addEventListener("resize", () => {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const dpr = getCappedDpr();
+  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h);
-  post.setSize(w, h, dpr);
+  postPipeline.setSize(w, h, dpr);
 });
 
-// Main loop
 let lastTime = performance.now();
-let elapsed = 0;
+let elapsedSec = 0;
 let fpsEstimate = 60;
+let autosaveCooldown = 0;
+let hitstopTimer = 0;
+let hordeAudioTimer = 0;
+let nextEventTimer = 28;
 let activeBossRef: ReturnType<ZombieSystem["update"]>["activeBoss"] = null;
 let showcaseCamLock: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
-function stepFrame(dt: number, forcedCamera = false): void {
-  elapsed += dt;
-  fpsEstimate = fpsEstimate * 0.9 + (1 / Math.max(0.001, dt)) * 0.1;
+function processCombatResults(
+  zoneNow: ZoneId,
+  hits: number,
+  kills: number,
+  elementalKills: number,
+  bossKilled: string | null,
+  weapon: typeof COMBO_WEAPONS[number],
+  isHeavy: boolean
+): void {
+  if (hits <= 0 && kills <= 0) return;
 
-  const inp = input.poll();
-  const hasAutosave = saveSystem.hasSlot(ui.playerId, "autosave");
-  const hasManual = saveSystem.hasSlot(ui.playerId, "manual");
+  // Escalating Hitstop (30ms heavy, 55ms kill, 85ms multi-kill/boss) + Camera Punch (zero vibration!)
+  if (kills >= 2 || bossKilled) {
+    hitstopTimer = Math.max(hitstopTimer, 0.085);
+    player.addCameraPunch(0.36);
+  } else if (kills === 1) {
+    hitstopTimer = Math.max(hitstopTimer, 0.055);
+    player.addCameraPunch(0.24);
+  } else if (isHeavy) {
+    hitstopTimer = Math.max(hitstopTimer, 0.030);
+    player.addCameraPunch(0.14);
+  }
 
-  ui.handleInput(inp, hasAutosave, hasManual, cheats, (confirm) => {
-    audio.unlock();
-    audio.playMenuClick(confirm);
-  });
+  audio.playMeleeImpact(weapon.element, kills > 0);
 
-  if (ui.mode === "start" && !forcedCamera) {
-    // Festive orbit camera around the Atrium Christmas Tree on Start Screen
-    const ang = elapsed * 0.18;
-    camera.position.set(Math.sin(ang) * 18.5, 6.2, Math.cos(ang) * 18.5);
-    camera.lookAt(0, 4.4, 0);
-    world.update(elapsed, player.position);
-    post.updateVelocity(camera.position, ang, 0.1, dt, 0);
-  } else if (ui.mode === "playing") {
-    // Weapon switching
-    if (inp.nextWeaponPressed) {
-      weaponIndex = (weaponIndex + 1) % COMBO_WEAPONS.length;
-      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
-      audio.playMenuClick(false);
-    } else if (inp.prevWeaponPressed) {
-      weaponIndex = (weaponIndex - 1 + COMBO_WEAPONS.length) % COMBO_WEAPONS.length;
-      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
-      audio.playMenuClick(false);
+  if (kills > 0) {
+    progress.totalKills += kills;
+    progress.xp += kills * 35 + (bossKilled ? 250 : 0);
+    while (progress.xp >= progress.xpToNext) {
+      progress.xp -= progress.xpToNext;
+      progress.level++;
+      progress.xpToNext = Math.round(progress.xpToNext * 1.28);
+      player.maxHp += 10;
+      player.hp = player.maxHp;
+      ui.showToast(`LEVEL UP! Level ${progress.level} (+10 Max-HP)`, 2.6);
     }
 
-    const activeWeapon = COMBO_WEAPONS[weaponIndex];
-    const pRes = player.update(dt, inp, world, camera, activeWeapon, cheats.speedBoost);
-
-    if (pRes.attackTrigger) {
-      audio.playMeleeSwing(pRes.attackTrigger.isHeavy);
-      const hitRes = zombies.applyPlayerAttack(
-        pRes.attackTrigger.origin,
-        pRes.attackTrigger.forward,
-        pRes.attackTrigger.weapon,
-        pRes.attackTrigger.isHeavy,
-        cheats.oneHitKill,
-        cheats.maxGore,
-        gore
-      );
-
-      if (hitRes.hits > 0) {
-        audio.playMeleeImpact(activeWeapon.element, hitRes.kills > 0);
-        if (!cheats.infiniteDurability) {
-          durabilities[activeWeapon.id] = Math.max(1, (durabilities[activeWeapon.id] ?? activeWeapon.maxDurability) - hitRes.hits);
-        }
-        progress.comboCount += hitRes.hits;
-        progress.bestCombo = Math.max(progress.bestCombo, progress.comboCount);
-        comboDecayTimer = 3.2;
-      }
-
-      if (hitRes.kills > 0) {
-        progress.totalKills += hitRes.kills;
-        progress.ppScore += hitRes.kills * 75 + (hitRes.bossKilled ? 800 : 0);
-        progress.xp += hitRes.kills * 40;
-        while (progress.xp >= progress.xpToNext) {
-          progress.xp -= progress.xpToNext;
-          progress.level++;
-          progress.xpToNext = Math.round(progress.xpToNext * 1.35);
-          player.maxHp += 10;
-          player.hp = player.maxHp;
-          ui.showToast(`LEVEL UP! Stufe ${progress.level}`);
-        }
-        const zoneNow = world.getZoneAt(player.position.x, player.position.z);
-        const qRes = quests.recordCombat(zoneNow, hitRes.kills, hitRes.elementalKills, hitRes.bossKilled);
-        if (qRes.newlyCompleted.length > 0) {
-          progress.ppScore += qRes.rewardPP;
-          audio.playQuestComplete();
-          ui.showToast(`Raid abgeschlossen: ${qRes.newlyCompleted[0].title} (+${qRes.rewardPP} PP)`, 3.4);
-          saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
-        }
-      }
-    }
-
-    if (comboDecayTimer > 0) {
-      comboDecayTimer -= dt;
-      if (comboDecayTimer <= 0) progress.comboCount = 0;
-    }
-
-    const zEvents = zombies.update(dt, player.position, world, cheats.godMode, gore);
-    activeBossRef = zEvents.activeBoss;
-    if (zEvents.playerDamageTaken > 0 && !cheats.godMode) {
-      player.hp = Math.max(1, player.hp - zEvents.playerDamageTaken);
-      player.hitFlashTimer = 0.25;
-      audio.playZombieGrowl(false);
-    }
-
-    gore.update(dt, camera.position);
-    world.update(elapsed, player.position);
-    post.updateVelocity(camera.position, player.cameraYaw, player.cameraPitch, dt, pRes.actionBlurBoost);
-
-    autosaveTimer += dt;
-    if (autosaveTimer >= 45) {
-      autosaveTimer = 0;
+    const qRes = quests.recordCombat(zoneNow, kills, elementalKills, bossKilled);
+    if (qRes.newlyCompleted.length > 0) {
+      progress.ppScore += qRes.rewardPP;
+      audio.playQuestComplete();
+      audio.playPaAnnouncementChime();
+      ui.showToast(`RAID ABGESCHLOSSEN: ${qRes.newlyCompleted[0].title} (+${qRes.rewardPP} PP)`, 3.2);
       saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
     }
-  } else {
-    world.update(elapsed, player.position);
+
+    if (bossKilled) {
+      const doneEvt = quests.completeEventByBossName(bossKilled);
+      if (doneEvt) {
+        progress.ppScore += doneEvt.rewardPP;
+        audio.playQuestComplete();
+        ui.showToast(`EVENT GESCHAFFT: ${doneEvt.title} (+${doneEvt.rewardPP} PP)`, 3.5);
+      }
+    }
   }
+
+  const gmActive = cheats.godMode || cheats.oneHitKill;
+  const juice = comboJuice.recordCombat(
+    progress,
+    hits,
+    kills,
+    weapon.element,
+    weapon.id,
+    bossKilled,
+    quests.getCompletedCount(),
+    gmActive,
+    (ev) => ui.spawnPopup(ev.text, ev.color),
+    (medal) => {
+      audio.playQuestComplete();
+      ui.showMedalBanner(medal.title, medal.rewardPP);
+    }
+  );
+  progress.ppScore += juice.immediatePP;
+}
+
+const _fwd = new THREE.Vector3();
+
+function stepFrame(dtRaw: number, skipInput = false): void {
+  if (contextLost) return;
+  const baseDt = Math.min(0.05, Math.max(0.001, dtRaw));
+  const state = skipInput ? null : input.poll();
+
+  if (state && (state.lightAttackPressed || state.menuConfirmPressed || state.dodgePressed)) {
+    audio.unlock();
+  }
+
+  // Radial Slow-Mo Weapon Wheel (LB held -> dt * 0.25, locks movement/camera, confirms on release!)
+  let wheelActive = false;
+  if (state && ui.mode === "playing") {
+    const confirmedIdx = ui.updateRadialWheel(
+      state.weaponWheelHeld,
+      state.lookX,
+      state.lookY,
+      COMBO_WEAPONS,
+      weaponIndex
+    );
+    wheelActive = ui.isWheelOpen();
+    if (confirmedIdx !== null && confirmedIdx !== weaponIndex) {
+      weaponIndex = confirmedIdx;
+      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+      audio.playMenuClick(true);
+      ui.showToast(`Waffe: ${COMBO_WEAPONS[weaponIndex].name}`, 1.4);
+    }
+  }
+
+  // Hitstop freeze + Slow-Mo time dilation
+  let simDt = baseDt;
+  if (hitstopTimer > 0) {
+    hitstopTimer = Math.max(0, hitstopTimer - baseDt);
+    simDt = baseDt * 0.08;
+  } else if (wheelActive) {
+    simDt = baseDt * 0.25;
+  }
+
+  elapsedSec += simDt;
+  fpsEstimate = fpsEstimate * 0.9 + (1 / baseDt) * 0.1;
+
+  const hasSave = saveSystem.hasSlot(ui.playerId, "autosave") || saveSystem.hasSlot(ui.playerId, "manual");
+  let actionBlurBoost = 0;
+
+  if (state) {
+    const consumedByUI = ui.handleInput(state, hasSave, COMBO_WEAPONS.length);
+    if (!consumedByUI && ui.mode === "playing") {
+      // Weapon cycling (RB blocked automatically when LB held in ControllerInput)
+      if (!wheelActive && state.nextWeaponPressed) {
+        weaponIndex = (weaponIndex + 1) % COMBO_WEAPONS.length;
+        player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+        audio.playMenuClick(false);
+        ui.showToast(`Waffe: ${COMBO_WEAPONS[weaponIndex].name}`, 1.2);
+      } else if (!wheelActive && state.prevWeaponPressed) {
+        weaponIndex = (weaponIndex - 1 + COMBO_WEAPONS.length) % COMBO_WEAPONS.length;
+        player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+        audio.playMenuClick(false);
+        ui.showToast(`Waffe: ${COMBO_WEAPONS[weaponIndex].name}`, 1.2);
+      }
+
+      const activeWeapon = COMBO_WEAPONS[weaponIndex];
+      const effectiveInput = wheelActive
+        ? { ...state, moveX: 0, moveY: 0, lookX: 0, lookY: 0, lightAttackPressed: false, heavyAttackPressed: false, dodgePressed: false, jumpPressed: false }
+        : state;
+
+      const pRes = player.update(simDt, effectiveInput, world, camera, activeWeapon, cheats.speedBoost);
+      actionBlurBoost = pRes.actionBlurBoost;
+      const zoneNow = world.getZoneAt(player.position.x, player.position.z);
+      _fwd.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+
+      // Standard Light / Heavy Attack
+      if (pRes.attackTrigger) {
+        audio.playMeleeSwing(pRes.attackTrigger.isHeavy, activeWeapon.element);
+        const hitRes = zombies.applyPlayerAttack(
+          pRes.attackTrigger.origin,
+          pRes.attackTrigger.forward,
+          activeWeapon,
+          pRes.attackTrigger.isHeavy,
+          cheats.oneHitKill,
+          cheats.maxGore,
+          gore
+        );
+        if (hitRes.hits > 0 && !cheats.infiniteDurability) {
+          durabilities[activeWeapon.id] = Math.max(0, (durabilities[activeWeapon.id] ?? activeWeapon.maxDurability) - 1);
+          if (durabilities[activeWeapon.id] <= 0) {
+            ui.showToast(`${activeWeapon.name} repariert (Werkbank-Auto)!`, 1.8);
+            durabilities[activeWeapon.id] = activeWeapon.maxDurability;
+          }
+        }
+        processCombatResults(zoneNow, hitRes.hits, hitRes.kills, hitRes.elementalKills, hitRes.bossKilled, activeWeapon, pRes.attackTrigger.isHeavy);
+      }
+
+      // UPGRADE 1: Charged Flammenschwert / Fire Wave (Hold Y >= 0.45s & release!)
+      if (!wheelActive && state.chargedHeavyReleased) {
+        audio.playMeleeSwing(true, "fire");
+        const fwRes = zombies.applyFireWave(player.position, _fwd, activeWeapon, cheats.oneHitKill, cheats.maxGore, gore);
+        ui.spawnPopup("FEUERWELLE!", "#ff7b29");
+        processCombatResults(zoneNow, fwRes.hits, fwRes.kills, fwRes.elementalKills, fwRes.bossKilled, { ...activeWeapon, element: "fire" }, true);
+      }
+
+      // UPGRADE 4: LB+RB 360-deg DR4 Skill-Finisher (at Combo >= 10)
+      if (!wheelActive && state.specialPressed) {
+        if (comboJuice.streakCount >= 10 || cheats.oneHitKill) {
+          audio.playMeleeSwing(true, activeWeapon.element);
+          const finRes = zombies.applySkillFinisher360(player.position, activeWeapon, cheats.oneHitKill, gore);
+          ui.spawnPopup("360° SKILL-FINISHER!", "#ffd27d");
+          processCombatResults(zoneNow, finRes.hits, finRes.kills, finRes.elementalKills, finRes.bossKilled, activeWeapon, true);
+        } else {
+          ui.showToast(`Skill-Finisher braucht 10× Kombo (aktuell ${comboJuice.streakCount}×)`, 1.6);
+        }
+      }
+
+      // UPGRADE 5b: RT Quick-Throw Elemental / Explosive Charge
+      if (!wheelActive && state.quickThrowPressed) {
+        audio.playMeleeSwing(false, activeWeapon.element);
+        gore.spawnQuickThrow(player.position, _fwd, activeWeapon.element);
+      }
+
+      // Update Zombies + COUNT DoT (fire/electric) KILLS!
+      const zEvents = zombies.update(simDt, player.position, world, cheats.godMode, gore);
+      activeBossRef = zEvents.activeBoss;
+
+      if (zEvents.kills > 0) {
+        processCombatResults(zoneNow, zEvents.kills, zEvents.kills, zEvents.elementalKills, zEvents.bossKilled, activeWeapon, false);
+      }
+
+      // Wire player.isInvulnerable() into player damage check so Dodge-Roll i-frames protect Hank!
+      if (zEvents.playerDamageTaken > 0 && !cheats.godMode && !player.isInvulnerable()) {
+        player.hp = Math.max(1, player.hp - zEvents.playerDamageTaken);
+        player.hitFlashTimer = 0.25;
+        audio.playZombieGrowl();
+      }
+
+      // Combo-Bank decay timer
+      comboJuice.update(simDt, progress, (ev) => ui.spawnPopup(ev.text, ev.color));
+
+      // Dynamic Mall Events trigger
+      nextEventTimer -= simDt;
+      if (nextEventTimer <= 0) {
+        nextEventTimer = 65;
+        const evt = quests.triggerNextEvent(elapsedSec);
+        if (evt) {
+          zombies.spawnZombie(evt.bossArchetype, evt.zone, new THREE.Vector3(evt.pos[0], evt.pos[1], evt.pos[2]), evt.bossName, evt.iceWeakness);
+          audio.playPaAnnouncementChime();
+          ui.showToast(evt.paAnnouncement, 4.8);
+        }
+      }
+
+      // Horde ambience audio update every 150ms
+      hordeAudioTimer += baseDt;
+      if (hordeAudioTimer >= 0.15) {
+        hordeAudioTimer = 0;
+        let nearby = 0;
+        for (let i = 0; i < zombies.entities.length; i++) {
+          const z = zombies.entities[i];
+          if (z.alive && Math.hypot(z.position.x - player.position.x, z.position.z - player.position.z) < 14) nearby++;
+        }
+        audio.setHordeIntensity(Math.min(1, nearby / 10), Boolean(activeBossRef));
+      }
+
+      autosaveCooldown += baseDt;
+      if (autosaveCooldown >= 15) {
+        autosaveCooldown = 0;
+        saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
+      }
+    }
+  }
+
+  world.update(elapsedSec, player.position);
+  gore.update(simDt, camera.position, (detPos, detElem) => {
+    const zoneNow = world.getZoneAt(detPos.x, detPos.z);
+    const activeWeapon = COMBO_WEAPONS[weaponIndex];
+    const exRes = zombies.applyExplosiveDetonation(detPos, detElem, cheats.oneHitKill, cheats.maxGore, gore);
+    audio.playMeleeImpact("explosive", exRes.kills > 0);
+    processCombatResults(zoneNow, exRes.hits, exRes.kills, exRes.elementalKills, exRes.bossKilled, { ...activeWeapon, element: detElem }, true);
+  });
 
   if (showcaseCamLock) {
     camera.position.copy(showcaseCamLock.pos);
     camera.lookAt(showcaseCamLock.look);
-    camera.updateMatrixWorld();
+  } else if (ui.mode === "start") {
+    const a = elapsedSec * 0.18;
+    camera.position.set(Math.cos(a) * 19.5, 6.2, Math.sin(a) * 19.5);
+    camera.lookAt(0, 4.4, 0);
   }
-  renderer.info.reset();
-  post.render();
 
-  const zone = world.getZoneAt(player.position.x, player.position.z);
-  const floor = world.getFloorAt(player.position.y);
   const activeWeapon = COMBO_WEAPONS[weaponIndex];
-
   ui.render({
-    dt,
+    dt: baseDt,
     hp: player.hp,
     maxHp: player.maxHp,
-    dodgeCooldown: player.dodgeCooldown,
-    zone,
-    floor,
-    playerPos: [player.position.x, player.position.y, player.position.z],
+    zone: world.getZoneAt(player.position.x, player.position.z),
+    floor: world.getFloorAt(player.position.y),
+    playerPos: player.position,
     playerYaw: player.yaw,
     weapon: activeWeapon,
+    weaponDurability: durabilities[activeWeapon.id] ?? activeWeapon.maxDurability,
+    weapons: COMBO_WEAPONS,
     weaponIndex,
-    weaponCount: COMBO_WEAPONS.length,
-    durability: durabilities[activeWeapon.id] ?? activeWeapon.maxDurability,
     progress,
-    activeQuest: quests.getActiveQuest(),
-    allQuests: quests.getQuests(),
-    activeBoss: activeBossRef,
+    comboStreak: comboJuice.streakCount,
+    comboTierLabel: comboJuice.activeTierLabel,
+    comboTierColor: comboJuice.activeTierColor,
+    comboTimerRatio: comboJuice.getTimerRatio(),
+    heavyHoldRatio: state?.heavyHoldRatio ?? 0,
+    quests: quests.getQuests(),
+    activeEvent: quests.getActiveEvent(),
     zombies: zombies.entities,
+    activeBoss: activeBossRef,
     cheats,
-    weaponWheelOpen: inp.weaponWheelHeld,
-    allWeapons: COMBO_WEAPONS,
-    hasAutosave,
-    hasManual,
+    hasSave,
     muted: audio.isMuted(),
+    gamepadConnected: input.isGamepadConnected(),
   });
+
+  postPipeline.updateVelocity(camera.position, player.cameraYaw, player.cameraPitch, baseDt, actionBlurBoost);
+  postPipeline.render();
 }
 
 function animate(now: number): void {
-  const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+  requestAnimationFrame(animate);
+  const dt = (now - lastTime) / 1000;
   lastTime = now;
   stepFrame(dt);
-  requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
 
-// Deterministic QA Hook for Playwright
-interface WintermallQAHook {
-  waitForModels: () => Promise<boolean>;
-  getStats: () => TelemetrySnapshot & { mode: UIMode; playerId: string };
-  setMode: (mode: UIMode) => boolean;
-  setPlayerId: (id: string) => void;
-  tryOpenGM: () => { allowed: boolean; isOpen: boolean };
-  trySetGMCheat: (key: keyof GMCheatsState, val: boolean) => { allowed: boolean; value: boolean };
-  setUIScale: (scale: 100 | 125 | 150) => void;
-  testSignedSave: () => Promise<{
-    autosaveOk: boolean;
-    manualOk: boolean;
-    tamperRejected: boolean;
-    tamperError: string;
-  }>;
-  setShowcaseAngle: (angle: "start" | "atrium_tree" | "balcony_2f" | "combat_action" | "gm_menu") => TelemetrySnapshot;
-  auditScene: () => {
-    transmissionCount: number;
-    weaponCount: number;
-    uniqueSpawnedArchetypes: number;
-    hasFlammenschwertFire: boolean;
-  };
-  checkZeroTouchAndVibration: () => {
-    touchElementsCount: number;
-    hasVibrationCalls: boolean;
-    brandNamesInUI: string[];
-  };
-}
-
+// QA Inspection Hook for Automated Playwright Hard Verification
 declare global {
   interface Window {
-    __WINTERMALL_QA__: WintermallQAHook;
+    __WINTERMALL_QA__: {
+      waitReady: () => Promise<boolean>;
+      getStats: () => TelemetrySnapshot;
+      setMode: (mode: "start" | "playing" | "pause" | "map" | "raids" | "gm") => boolean;
+      setPlayerId: (id: string) => void;
+      setScale: (scale: 100 | 125 | 150) => void;
+      teleport: (zone: ZoneId, floor: FloorId) => TelemetrySnapshot;
+      testSaveRoundtrip: () => Promise<{ autosaveOk: boolean; manualOk: boolean; tamperRejected: boolean; tamperError: string; versionRejected: boolean; nanRejected: boolean }>;
+      testWave4Mechanics: () => {
+        gmRejectedForGuest: boolean;
+        dotKillCounted: boolean;
+        deadZombieRecycled: boolean;
+        fireWaveHits: number;
+        chainLightningWorked: boolean;
+        hasBlackKnightModel: boolean;
+      };
+      setShowcaseAngle: (angle: "start" | "atrium_tree" | "balcony_2f" | "combat_action" | "gm_menu" | "wheel") => TelemetrySnapshot;
+      auditScene: () => {
+        transmissionCount: number;
+        weaponCount: number;
+        uniqueSpawnedArchetypes: number;
+        hasFlammenschwertFire: boolean;
+      };
+      checkZeroTouchAndVibration: () => {
+        touchElementsCount: number;
+        hasVibrationCalls: boolean;
+        brandNamesInUI: string[];
+      };
+    };
   }
 }
 
 window.__WINTERMALL_QA__ = {
-  waitForModels: async () => {
+  waitReady: async () => {
     const [hOk, zOk] = await Promise.all([player.readyPromise, zombies.readyPromise]);
     return hOk && zOk;
   },
@@ -441,12 +661,12 @@ window.__WINTERMALL_QA__ = {
       textures: info.memory.textures,
       geometries: info.memory.geometries,
       dpr: renderer.getPixelRatio(),
-      width: renderer.domElement.width,
-      height: renderer.domElement.height,
+      width: window.innerWidth,
+      height: window.innerHeight,
       fpsEstimate: Math.round(fpsEstimate),
-      msaaSamples: post.msaaSamples,
-      bloomEnabled: post.bloomPass.enabled,
-      motionBlurMag: Number(post.motionBlurMag.toFixed(4)),
+      msaaSamples: postPipeline.msaaSamples,
+      bloomEnabled: postPipeline.bloomPass.enabled,
+      motionBlurMag: Number(postPipeline.motionBlurMag.toFixed(5)),
       activeZombies,
       activeBosses,
       playerPos: [
@@ -454,40 +674,106 @@ window.__WINTERMALL_QA__ = {
         Number(player.position.y.toFixed(2)),
         Number(player.position.z.toFixed(2)),
       ],
-      mode: ui.mode,
-      playerId: ui.playerId,
     };
   },
-  setMode: (m) => ui.setMode(m),
-  setPlayerId: (id) => ui.setPlayerId(id),
-  tryOpenGM: () => {
-    const allowed = ui.tryOpenGM();
-    return { allowed, isOpen: ui.mode === "gm" };
+  setMode: (mode) => {
+    showcaseCamLock = null;
+    const ok = ui.setMode(mode);
+    stepFrame(0.016, true);
+    return ok;
   },
-  trySetGMCheat: (key, val) => {
-    if (!ui.isGMAuthorized()) {
-      return { allowed: false, value: cheats[key] };
-    }
-    cheats[key] = val;
-    return { allowed: true, value: cheats[key] };
+  setPlayerId: (id) => {
+    ui.setPlayerId(id);
+    stepFrame(0.016, true);
   },
-  setUIScale: (scale) => ui.applyScale(scale),
-  testSignedSave: async () => {
-    const autoEnv = await saveSystem.saveSlot(buildSaveData("autosave"));
-    const manEnv = await saveSystem.saveSlot(buildSaveData("manual"));
+  setScale: (scale) => {
+    ui.applyScale(scale);
+    stepFrame(0.016, true);
+  },
+  teleport: (zone, floor) => {
+    showcaseCamLock = null;
+    ui.setMode("playing");
+    const pos = new THREE.Vector3(zone === "atrium" ? 0 : (zone === "food_court" ? -34 : zone === "shopping_gallery" ? 34 : zone === "santa_plaza" ? 0 : zone === "medieval_wing" ? 24 : -24), floor === "OG1" ? OG1_HEIGHT : 0, zone === "atrium" ? 13 : (zone === "santa_plaza" ? -34 : zone === "medieval_wing" ? -24 : zone === "security_shelter" ? 24 : 0));
+    player.teleport(pos);
+    stepFrame(0.016, true);
+    return window.__WINTERMALL_QA__.getStats();
+  },
+  testSaveRoundtrip: async () => {
+    const autoRes = await saveSystem.saveSlot(buildSaveData("autosave"));
+    const manRes = await saveSystem.saveSlot(buildSaveData("manual"));
     const autoLoad = await saveSystem.loadSlot(ui.playerId, "autosave");
     const manLoad = await saveSystem.loadSlot(ui.playerId, "manual");
 
-    // Tamper with manual save JSON (modify ppScore without re-signing)
-    const tamperedObj = JSON.parse(JSON.stringify(manEnv));
+    const tamperedObj = JSON.parse(JSON.stringify(manRes.env));
     tamperedObj.data.progress.ppScore = 999999;
     const tamperRes = await saveSystem.importSaveJson(JSON.stringify(tamperedObj), ui.playerId);
 
+    // Sign a bad version=99 save & verify strict version rejection
+    const badVerData = { ...buildSaveData("manual"), version: 99 };
+    const badVerEnv = await saveSystem.sign(badVerData);
+    const badVerRes = await saveSystem.importSaveJson(JSON.stringify(badVerEnv), ui.playerId);
+
+    // Sign a NaN playerPos save & verify strict payload rejection
+    const badNanData = { ...buildSaveData("manual"), playerPos: [Number.NaN, 0, 0] as [number, number, number] };
+    const badNanEnv = await saveSystem.sign(badNanData);
+    const badNanRes = await saveSystem.importSaveJson(JSON.stringify(badNanEnv), ui.playerId);
+
     return {
-      autosaveOk: autoLoad.ok && autoEnv.signature.length === 64,
-      manualOk: manLoad.ok && manEnv.signature.length === 64,
+      autosaveOk: autoRes.ok && autoLoad.ok && autoRes.env.signature.length === 64,
+      manualOk: manRes.ok && manLoad.ok && manRes.env.signature.length === 64,
       tamperRejected: !tamperRes.ok,
       tamperError: tamperRes.ok ? "" : tamperRes.error,
+      versionRejected: !badVerRes.ok,
+      nanRejected: !badNanRes.ok,
+    };
+  },
+  testWave4Mechanics: () => {
+    // 1. GM-lock rejected for guest_player
+    ui.setPlayerId("guest_player");
+    const gmRejectedForGuest = !ui.tryOpenGM();
+
+    // 2. DoT kill counted in totalKills
+    const killsBefore = progress.totalKills;
+    const dotTarget = zombies.spawnZombie("normal", "atrium", new THREE.Vector3(2, 0, 8));
+    if (dotTarget) {
+      dotTarget.hp = 1;
+      dotTarget.burnTimer = 2.0;
+    }
+    const zEv = zombies.update(0.25, new THREE.Vector3(2, 0, 10), world, true, gore);
+    if (zEv.kills > 0) {
+      processCombatResults("atrium", zEv.kills, zEv.kills, zEv.elementalKills, zEv.bossKilled, COMBO_WEAPONS[0], false);
+    }
+    const dotKillCounted = progress.totalKills > killsBefore;
+
+    // 3. Dead zombie recycling (fill to 64, kill 1, spawn 1 -> must succeed!)
+    while (zombies.entities.length < 64) {
+      if (!zombies.spawnZombie("normal", "atrium", new THREE.Vector3(6, 0, 6))) break;
+    }
+    const victim = zombies.entities.find(z => z.alive);
+    if (victim) { victim.alive = false; victim.mesh.visible = false; }
+    const recycled = zombies.spawnZombie("fresh", "atrium", new THREE.Vector3(4, 0, 8));
+    const deadZombieRecycled = recycled !== null && zombies.entities.length <= 64;
+
+    // 4. Charged Fire Wave
+    const fw = zombies.applyFireWave(new THREE.Vector3(0, 0, 11), new THREE.Vector3(0, 0, -1), COMBO_WEAPONS[0], false, false, gore);
+
+    // 5. Chain lightning
+    const elecWpn = COMBO_WEAPONS.find(w => w.element === "electric") ?? COMBO_WEAPONS[0];
+    const zA = zombies.spawnZombie("normal", "atrium", new THREE.Vector3(0, 0, 9.2));
+    const zB = zombies.spawnZombie("normal", "atrium", new THREE.Vector3(1.5, 0, 9.2));
+    const elRes = zombies.applyPlayerAttack(new THREE.Vector3(0, 0, 10.5), new THREE.Vector3(0, 0, -1), elecWpn, true, false, false, gore);
+    const chainLightningWorked = elRes.hits > 0 && Boolean(zA && zB && zB.shockTimer > 0);
+
+    // 6. Dedicated Black Knight boss spawned
+    const hasBlackKnightModel = zombies.entities.some(z => z.archetype === "boss_black_knight");
+
+    return {
+      gmRejectedForGuest,
+      dotKillCounted,
+      deadZombieRecycled,
+      fireWaveHits: fw.hits,
+      chainLightningWorked,
+      hasBlackKnightModel,
     };
   },
   setShowcaseAngle: (angle) => {
@@ -498,37 +784,52 @@ window.__WINTERMALL_QA__ = {
       stepFrame(0.016, true);
     } else if (angle === "atrium_tree") {
       ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
       player.teleport(new THREE.Vector3(0, 0, 14.5), Math.PI);
       showcaseCamLock = { pos: new THREE.Vector3(0, 3.6, 20.5), look: new THREE.Vector3(0, 4.2, 0) };
+      zombies.update(0.001, player.position, world, true, gore);
       stepFrame(0.016, true);
     } else if (angle === "balcony_2f") {
       ui.setMode("playing");
       player.teleport(new THREE.Vector3(14.5, OG1_HEIGHT, 14.5), Math.PI * 0.75);
-      zombies.spawnZombie("retail_clerk", "shopping_gallery", new THREE.Vector3(12.2, OG1_HEIGHT, 13.0));
-      zombies.spawnZombie("santa_elf", "santa_plaza", new THREE.Vector3(13.2, OG1_HEIGHT, 11.5));
-      showcaseCamLock = { pos: new THREE.Vector3(17.5, OG1_HEIGHT + 3.0, 17.5), look: new THREE.Vector3(0, 3.6, 0) };
+      showcaseCamLock = { pos: new THREE.Vector3(17.5, OG1_HEIGHT + 3.0, 17.5), look: new THREE.Vector3(0, 3.8, 0) };
+      zombies.update(0.001, player.position, world, true, gore);
       stepFrame(0.016, true);
     } else if (angle === "combat_action") {
       ui.setMode("playing");
-      weaponIndex = 0; // Flammenschwert (fire)
-      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
       player.teleport(new THREE.Vector3(0, 0, 11.5), Math.PI);
       player.attackDuration = 0.34;
       player.attackTimer = 0.19;
       player.attackIsHeavy = true;
-      const targetPos = new THREE.Vector3(0, 0, 8.8);
-      const z1 = zombies.spawnZombie("santa_elf", "atrium", new THREE.Vector3(-1.3, 0, 9.0));
+      const z1 = zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(-1.3, 0, 9.0));
       const z2 = zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(1.2, 0, 9.1));
-      const z3 = zombies.spawnZombie("boss_santa", "santa_plaza", targetPos);
+      const z3 = zombies.spawnZombie("boss_black_knight", "medieval_wing", new THREE.Vector3(0, 0, 8.6));
       if (z1) z1.burnTimer = 4.0;
       if (z3) z3.burnTimer = 4.0;
+      gore.spawnFireWave(new THREE.Vector3(0, 0, 11.2), new THREE.Vector3(0, 0, -1));
+      gore.spawnLightningArc(-1.3, 1.3, 9.0, 0, 1.5, 8.6);
+      gore.spawnLightningArc(0, 1.5, 8.6, 1.2, 1.3, 9.1);
       gore.spawnHitBurst(new THREE.Vector3(0, 1.25, 8.9), new THREE.Vector3(0, 0.3, -1), "fire", true, true);
-      gore.spawnFloorDecal(-0.8, 0, 9.2, 0.78);
-      gore.spawnFloorDecal(0.7, 0, 9.5, 0.85);
-      gore.spawnFloorDecal(0.1, 0, 8.4, 0.92);
-      progress.comboCount = 18;
+      gore.spawnFloorDecal(-0.8, 0, 9.2, 0.72);
+      gore.spawnFloorDecal(0.7, 0, 9.5, 0.78);
+      comboJuice.streakCount = 26;
+      comboJuice.streakTimer = 3.4;
+      comboJuice.activeTierLabel = "LAMETTA-WIRBEL (2.0×)";
+      comboJuice.activeTierColor = "#e11d48";
+      ui.spawnPopup("FLAMMEN-GRILL! +105 PP", "#ff7b29");
       showcaseCamLock = { pos: new THREE.Vector3(2.9, 2.5, 14.6), look: new THREE.Vector3(0, 1.45, 8.8) };
+      zombies.update(0.001, player.position, world, true, gore);
       for (let k = 0; k < 4; k++) stepFrame(0.016, true);
+    } else if (angle === "wheel") {
+      ui.setMode("playing");
+      player.teleport(new THREE.Vector3(0, 0, 14.0), Math.PI);
+      ui.updateRadialWheel(true, 0.7, -0.4, COMBO_WEAPONS, 0);
+      showcaseCamLock = { pos: new THREE.Vector3(0, 3.6, 20.5), look: new THREE.Vector3(0, 4.2, 0) };
+      zombies.update(0.001, player.position, world, true, gore);
+      stepFrame(0.016, true);
     } else if (angle === "gm_menu") {
       ui.setPlayerId("sandro_walder");
       ui.tryOpenGM();

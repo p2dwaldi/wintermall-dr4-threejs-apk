@@ -382,6 +382,7 @@ export function buildWeaponMesh(weapon: WeaponDef): THREE.Group {
       outerColor: 0xcc1a00,
     });
     fire.group.position.set(0, yStart, 0);
+    fire.group.userData.owned = true;
     g.add(fire.group);
     g.userData.volumetricFire = fire;
   };
@@ -401,6 +402,7 @@ export function buildWeaponMesh(weapon: WeaponDef): THREE.Group {
         ensureUV2(new THREE.BoxGeometry(0.085, 1.2, 0.025)),
         new THREE.MeshStandardMaterial({ color: 0xb4bcc8, metalness: 0.88, roughness: 0.3 })
       );
+      fallback.userData.owned = true;
       fallback.position.y = 0.7;
       holder.add(fallback);
       void flammenschwertReady.then((tpl) => {
@@ -484,5 +486,8 @@ export function buildWeaponMesh(weapon: WeaponDef): THREE.Group {
     attachFireEmitter(handleLen * 0.85, Math.max(0.75, bladeLen * 0.95), false);
   }
 
+  g.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.userData.owned = true;
+  });
   return g;
 }

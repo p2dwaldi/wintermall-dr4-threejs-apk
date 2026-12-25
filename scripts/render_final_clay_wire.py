@@ -1,5 +1,5 @@
 """
-Wintermall: Blackest Friday — Wave 3 Final + Close-Up Portraits + Clay + Wireframe Renderer (Blender 5.3.1)
+Wintermall: Blackest Friday — Wave 4 Final + Close-Up Portraits + Clay + Wireframe Renderer (Blender 5.3.1)
 """
 import bpy
 import math
@@ -7,15 +7,16 @@ import os
 from mathutils import Vector
 
 MODELS_DIR = "/workspace/wintermall-dr4/public/models"
-TMP_DIR = "/tmp/wintermall_qa_w3"
+TMP_DIR = "/tmp/wintermall_qa_w4"
 os.makedirs(TMP_DIR, exist_ok=True)
 
 LINEUP = [
-    ("flammenschwert.glb", -2.35, 0.0, False, "Flammenschwert"),
-    ("boss_maniac.glb",    -1.25, 0.0, True,  "Santa Maniac"),
-    ("zombie_staff.glb",    0.00, 0.0, True,  "Mall Staff"),
-    ("zombie_shopper.glb",  1.15, 0.0, True,  "Zombie Shopper"),
-    ("hank_hero.glb",       2.30, 0.0, True,  "Hank Hero"),
+    ("flammenschwert.glb",    -3.05, 0.0, False, "Flammenschwert"),
+    ("boss_black_knight.glb", -2.00, 0.0, True,  "Black Knight"),
+    ("boss_maniac.glb",       -0.80, 0.0, True,  "Santa Maniac"),
+    ("zombie_staff.glb",       0.40, 0.0, True,  "Mall Staff"),
+    ("zombie_shopper.glb",     1.50, 0.0, True,  "Zombie Shopper"),
+    ("hank_hero.glb",          2.65, 0.0, True,  "Hank Hero"),
 ]
 
 
@@ -24,7 +25,7 @@ def setup_scene():
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
-    sc.cycles.samples = 24
+    sc.cycles.samples = 22
     sc.cycles.use_denoising = True
     sc.render.image_settings.file_format = "PNG"
 
@@ -34,9 +35,9 @@ def setup_scene():
     bg = world.node_tree.nodes.get("Background")
     if bg:
         bg.inputs[0].default_value = (0.045, 0.058, 0.082, 1.0)
-        bg.inputs[1].default_value = 0.75
+        bg.inputs[1].default_value = 0.78
 
-    bpy.ops.mesh.primitive_plane_add(size=18.0, location=(0.0, 0.0, 0.0))
+    bpy.ops.mesh.primitive_plane_add(size=22.0, location=(0.0, 0.0, 0.0))
     floor = bpy.context.active_object
     fmat = bpy.data.materials.new("StudioFloor")
     fmat.use_nodes = True
@@ -56,9 +57,9 @@ def setup_scene():
         lo.rotation_euler = tuple(math.radians(a) for a in rot_deg)
         return lo
 
-    add_area("KeyLight",  (2.8,  4.2, 3.6), (55, 0, 145), 950, 3.0, (1.0, 0.94, 0.86))
-    add_area("FillLight", (-3.8, 3.2, 2.4), (65, 0, -135), 420, 4.0, (0.76, 0.86, 1.0))
-    add_area("RimLight",  (0.0, -3.6, 3.4), (58, 0, 0),    680, 5.5, (0.88, 0.94, 1.0))
+    add_area("KeyLight",  (3.2,  4.8, 3.8), (55, 0, 145), 1050, 3.2, (1.0, 0.94, 0.86))
+    add_area("FillLight", (-4.2, 3.6, 2.5), (65, 0, -135), 480, 4.2, (0.76, 0.86, 1.0))
+    add_area("RimLight",  (0.0, -4.0, 3.5), (58, 0, 0),    760, 6.0, (0.88, 0.94, 1.0))
 
     cam_d = bpy.data.cameras.new("Cam")
     cam_d.lens = 42.0
@@ -93,7 +94,7 @@ def import_lineup():
     return imported_roots
 
 
-def render_pass(sc, out_path, w, h, samples=24):
+def render_pass(sc, out_path, w, h, samples=22):
     sc.render.resolution_x = w
     sc.render.resolution_y = h
     sc.cycles.samples = samples
@@ -105,19 +106,20 @@ def main():
     sc, cam, floor = setup_scene()
     imported = import_lineup()
 
-    look_at(cam, (0.0, 7.9, 1.28), (0.0, 0.0, 1.08))
-    render_pass(sc, os.path.join(TMP_DIR, "final.png"), 1600, 520, samples=24)
+    look_at(cam, (-0.1, 9.2, 1.32), (-0.1, 0.0, 1.12))
+    render_pass(sc, os.path.join(TMP_DIR, "final.png"), 1600, 520, samples=22)
 
     portrait_specs = [
-        ("hank_hero.glb",      2.30, 1.56, 1.48),
-        ("zombie_shopper.glb", 1.15, 1.48, 1.48),
-        ("zombie_staff.glb",   0.00, 1.50, 1.48),
-        ("boss_maniac.glb", -1.25, 1.88, 1.85),
+        ("hank_hero.glb",          2.65, 1.62, 1.28),
+        ("zombie_shopper.glb",     1.50, 1.54, 1.28),
+        ("zombie_staff.glb",       0.40, 1.56, 1.28),
+        ("boss_maniac.glb",       -0.80, 1.96, 1.65),
+        ("boss_black_knight.glb", -2.00, 1.98, 1.72),
     ]
-    cam.data.lens = 75.0
+    cam.data.lens = 78.0
     for idx, (fname, xpos, z_tgt, dist_y) in enumerate(portrait_specs):
-        look_at(cam, (xpos + 0.14, dist_y, z_tgt + 0.03), (xpos, 0.04, z_tgt))
-        render_pass(sc, os.path.join(TMP_DIR, f"portrait_{idx}.png"), 400, 420, samples=20)
+        look_at(cam, (xpos + 0.12, dist_y, z_tgt + 0.02), (xpos, 0.05, z_tgt))
+        render_pass(sc, os.path.join(TMP_DIR, f"portrait_{idx}.png"), 320, 380, samples=18)
 
     cam.data.lens = 42.0
 
@@ -133,8 +135,8 @@ def main():
                 o.data.materials.clear()
                 o.data.materials.append(clay_mat)
 
-    look_at(cam, (0.0, 7.9, 1.28), (0.0, 0.0, 1.08))
-    render_pass(sc, os.path.join(TMP_DIR, "clay.png"), 1600, 520, samples=16)
+    look_at(cam, (-0.1, 9.2, 1.32), (-0.1, 0.0, 1.12))
+    render_pass(sc, os.path.join(TMP_DIR, "clay.png"), 1600, 520, samples=14)
 
     wire_mat = bpy.data.materials.new("WireMat")
     wire_mat.use_nodes = True
@@ -160,8 +162,8 @@ def main():
                 o.data.materials.clear()
                 o.data.materials.append(wire_mat)
 
-    render_pass(sc, os.path.join(TMP_DIR, "wire.png"), 1600, 520, samples=14)
-    print("[BLENDER PASSES COMPLETE]")
+    render_pass(sc, os.path.join(TMP_DIR, "wire.png"), 1600, 520, samples=12)
+    print("[BLENDER WAVE 4 PASSES COMPLETE]")
 
 
 if __name__ == "__main__":

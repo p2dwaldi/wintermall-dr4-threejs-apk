@@ -35,6 +35,7 @@ export interface ZombieEntity {
   alive: boolean;
   walkPhase: number;
   telegraphTimer: number;
+  iceWeakness?: boolean;
 }
 
 interface ArchetypeSpec {
@@ -81,7 +82,10 @@ export class ZombieSystem {
   private readonly group = new THREE.Group();
   private readonly contactShadows: THREE.InstancedMesh;
   private readonly maxEntities = 64;
-  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss", THREE.Group>> = {};
+  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight", THREE.Group>> = {};
+  private readonly burnVfxPool: { emitter: VolumetricFireEmitter; ownerId: number | null }[] = [];
+  private readonly _hitPos = new THREE.Vector3();
+  private readonly _impactDir = new THREE.Vector3();
   public readonly readyPromise: Promise<boolean>;
 
   // Shared geometries for low memory & high batching efficiency
@@ -121,7 +125,7 @@ export class ZombieSystem {
     this.spawnInitialMallPopulation();
 
     const loader = new GLTFLoader();
-    const loadOne = (key: "shopper" | "staff" | "boss", url: string) =>
+    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight", url: string) =>
       new Promise<boolean>((resolve) => {
         loader.load(
           url,
@@ -134,10 +138,19 @@ export class ZombieSystem {
         );
       });
 
+    // Pre-allocate fixed pool of 6 burning VolumetricFireEmitters (0 leaks on zombie burn/death!)
+    for (let i = 0; i < 6; i++) {
+      const em = new VolumetricFireEmitter({ width: 0.62, height: 1.25, withLight: false });
+      em.group.visible = false;
+      this.group.add(em.group);
+      this.burnVfxPool.push({ emitter: em, ownerId: null });
+    }
+
     this.readyPromise = Promise.all([
-      loadOne("shopper", "/models/zombie_shopper.glb"),
-      loadOne("staff", "/models/zombie_staff.glb"),
-      loadOne("boss", "/models/boss_maniac.glb"),
+      loadOne("shopper", "./models/zombie_shopper.glb"),
+      loadOne("staff", "./models/zombie_staff.glb"),
+      loadOne("boss", "./models/boss_maniac.glb"),
+      loadOne("black_knight", "./models/boss_black_knight.glb"),
     ]).then((results) => {
       // Upgrade already-spawned zombies seamlessly to sculpted Blender GLBs
       for (const z of this.entities) {
@@ -148,7 +161,8 @@ export class ZombieSystem {
     });
   }
 
-  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" {
+  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" {
+    if (archetype === "boss_black_knight") return "black_knight";
     if (isBoss) return "boss";
     if (
       archetype === "food_chef" ||
@@ -180,7 +194,7 @@ export class ZombieSystem {
     clone.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        mesh.castShadow = true;
+        mesh.castShadow = z.isBoss;
         mesh.receiveShadow = true;
         ensureUV2(mesh.geometry);
         // Clone materials so each zombie can flash red / burn / freeze / tint uniform independently
@@ -313,7 +327,7 @@ export class ZombieSystem {
         roughnessMap: metalTex.roughnessMap,
         aoMap: metalTex.aoMap,
         color: archetype === "boss_santa" ? 0xd92638 : 0x2f343d,
-        emissive: archetype === "boss_santa" ? 0xff4422 : 0x8b3dff,
+        emissive: archetype === "boss_santa" ? 0xff4422 : 0xcc2233,
         emissiveIntensity: 1.4,
         roughness: 0.28,
         metalness: 0.85
@@ -328,8 +342,47 @@ export class ZombieSystem {
     return g;
   }
 
-  public spawnZombie(archetype: ZombieArchetype, zone: ZoneId, pos: THREE.Vector3): ZombieEntity | null {
-    if (this.entities.length >= this.maxEntities) return null;
+  private releaseBurnVfx(z: ZombieEntity): void {
+    for (const slot of this.burnVfxPool) {
+      if (slot.ownerId === z.id) {
+        slot.ownerId = null;
+        slot.emitter.group.visible = false;
+      }
+    }
+    z.burnVfx = undefined;
+  }
+
+  private acquireBurnVfx(z: ZombieEntity): VolumetricFireEmitter | undefined {
+    if (z.burnVfx) return z.burnVfx;
+    const free = this.burnVfxPool.find(s => s.ownerId === null);
+    if (!free) return undefined;
+    free.ownerId = z.id;
+    free.emitter.group.visible = true;
+    z.burnVfx = free.emitter;
+    return free.emitter;
+  }
+
+  private disposeZombieMesh(mesh: THREE.Group): void {
+    mesh.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        const m = o as THREE.Mesh;
+        if (Array.isArray(m.material)) m.material.forEach(mat => mat.dispose());
+        else m.material?.dispose();
+      }
+    });
+    this.group.remove(mesh);
+  }
+
+  public spawnZombie(archetype: ZombieArchetype, zone: ZoneId, pos: THREE.Vector3, overrideName?: string, iceWeakness?: boolean): ZombieEntity | null {
+    // Recycle dead zombie slots so maxEntities (64) NEVER locks full!
+    let reuseIdx = -1;
+    if (this.entities.length >= this.maxEntities) {
+      reuseIdx = this.entities.findIndex(e => !e.alive);
+      if (reuseIdx < 0) return null;
+      const old = this.entities[reuseIdx];
+      this.releaseBurnVfx(old);
+      this.disposeZombieMesh(old.mesh);
+    }
     const spec = ARCHETYPE_SPECS[archetype];
     const mesh = this.buildZombieMesh(spec, archetype);
     mesh.position.copy(pos);
@@ -338,16 +391,16 @@ export class ZombieSystem {
     const entity: ZombieEntity = {
       id: this.nextId++,
       archetype,
-      displayName: spec.name,
+      displayName: overrideName ?? spec.name,
       zone,
-      isBoss: Boolean(spec.isBoss),
+      isBoss: Boolean(spec.isBoss || overrideName !== undefined),
       mesh,
       position: pos.clone(),
       yaw: Math.random() * Math.PI * 2,
-      hp: spec.hp,
-      maxHp: spec.hp,
+      hp: overrideName ? Math.round(spec.hp * 2.8) : spec.hp,
+      maxHp: overrideName ? Math.round(spec.hp * 2.8) : spec.hp,
       speed: spec.speed,
-      damage: spec.damage,
+      damage: overrideName ? Math.round(spec.damage * 1.4) : spec.damage,
       radius: 0.45 * spec.scale,
       attackCooldown: 0,
       staggerTimer: 0,
@@ -359,15 +412,24 @@ export class ZombieSystem {
       knockVz: 0,
       alive: true,
       walkPhase: Math.random() * Math.PI * 2,
-      telegraphTimer: 0
+      telegraphTimer: 0,
+      iceWeakness: Boolean(iceWeakness),
     };
     this.attachSculptedModelToEntity(entity);
-    this.entities.push(entity);
+    if (reuseIdx >= 0) {
+      this.entities[reuseIdx] = entity;
+    } else {
+      this.entities.push(entity);
+    }
     return entity;
   }
 
   private spawnInitialMallPopulation(): void {
-    // 1. Atrium: Normal, Fresh, Evo, Holiday Shoppers & 1 Brute
+    // 1. Atrium: Shoppers/Normal + 4 matching retail_clerk staff at the 4 Atrium Holiday Kiosks (1:1 Shop-Staff!)
+    const kioskAngles = [Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.75, -Math.PI * 0.25];
+    kioskAngles.forEach((ka) => {
+      this.spawnZombie("retail_clerk", "atrium", new THREE.Vector3(Math.cos(ka) * 13.8, 0, Math.sin(ka) * 13.8));
+    });
     const atriumTypes: ZombieArchetype[] = [
       "normal", "fresh", "holiday_shopper", "normal", "evo",
       "holiday_shopper", "fresh", "normal", "brute", "holiday_shopper"
@@ -396,7 +458,7 @@ export class ZombieSystem {
     spawnInWing("santa_plaza", ["santa_elf", "santa_elf", "holiday_shopper", "fresh", "boss_santa"]);
 
     // 3. West: Festive Food Court (STRICTLY Shop-Matched Food Court Chefs & Baristas!)
-    spawnInWing("food_court", ["food_chef", "food_chef", "food_barista", "food_barista", "normal", "fresh"]);
+    spawnInWing("food_court", ["food_chef", "food_chef", "food_barista", "food_barista", "food_chef", "food_barista"]);
 
     // 4. North-East: Medieval Christmas Wing (Medieval Reenactors + BLACK KNIGHT MANIAC BOSS)
     spawnInWing("medieval_wing", ["medieval_reenactor", "medieval_reenactor", "evo", "brute", "boss_black_knight"]);
@@ -428,9 +490,22 @@ export class ZombieSystem {
     let elementalKills = 0;
 
     const minDot = Math.cos(THREE.MathUtils.degToRad(weapon.arcDeg * 0.55));
-    const dmg = oneHitKill ? 9999 : isHeavy ? weapon.heavyDamage : weapon.damage;
+    const baseDmg = oneHitKill ? 9999 : isHeavy ? weapon.heavyDamage : weapon.damage;
 
-    for (const z of this.entities) {
+    const killZombie = (z: ZombieEntity, elem: WeaponDef["element"], dxN: number, dzN: number) => {
+      z.alive = false;
+      z.mesh.visible = false;
+      this.releaseBurnVfx(z);
+      kills++;
+      if (elem !== "none") elementalKills++;
+      if (z.isBoss) bossKilled = z.displayName;
+      this._hitPos.set(z.position.x, z.position.y + 1.15, z.position.z);
+      this._impactDir.set(dxN, 0.28, dzN).normalize();
+      gore.spawnHitBurst(this._hitPos, this._impactDir, elem, true, maxGore);
+    };
+
+    for (let i = 0; i < this.entities.length; i++) {
+      const z = this.entities[i];
       if (!z.alive) continue;
       const dx = z.position.x - origin.x;
       const dy = (z.position.y + 1.0) - origin.y;
@@ -439,38 +514,243 @@ export class ZombieSystem {
       if (dist > weapon.range + z.radius || Math.abs(dy) > 2.2) continue;
 
       const invD = dist > 0.001 ? 1 / dist : 1;
-      const dot = (dx * invD) * forward.x + (dz * invD) * forward.z;
+      const dxN = dx * invD;
+      const dzN = dz * invD;
+      const dot = dxN * forward.x + dzN * forward.z;
       if (dist > 1.0 && dot < minDot) continue;
 
       hits++;
+      // 1.6x Ice Weakness for Chefkoch Flammen-Gino!
+      let dmg = baseDmg;
+      if (weapon.element === "ice" && z.iceWeakness) dmg = Math.round(dmg * 1.6);
+
+      // UPGRADE 2: Frost-Shatter Chain Finisher (heavy hit on frozen zombie -> burst + 2.6m chain shatter!)
+      const wasFrozen = z.freezeTimer > 0;
+      if (isHeavy && weapon.element === "ice" && wasFrozen) {
+        dmg = Math.round(dmg * 2.1);
+      }
+
       z.hp -= dmg;
       z.hitFlashTimer = 0.16;
       z.staggerTimer = z.isBoss ? 0.18 : 0.36;
 
-      // Knockback
       const kb = z.isBoss ? 3.5 : isHeavy ? 8.5 : 5.5;
-      z.knockVx = dx * invD * kb;
-      z.knockVz = dz * invD * kb;
+      z.knockVx = dxN * kb;
+      z.knockVz = dzN * kb;
 
-      // Elemental status effects
       if (weapon.element === "fire") z.burnTimer = 4.0;
       if (weapon.element === "ice") z.freezeTimer = 3.5;
       if (weapon.element === "electric") z.shockTimer = 2.5;
 
       const killed = z.hp <= 0;
       if (killed) {
+        killZombie(z, weapon.element, dxN, dzN);
+      } else {
+        this._hitPos.set(z.position.x, z.position.y + 1.15, z.position.z);
+        this._impactDir.set(dxN, 0.25, dzN).normalize();
+        gore.spawnHitBurst(this._hitPos, this._impactDir, weapon.element, false, maxGore);
+      }
+
+      // Trigger Frost-Shatter 2.6m chain on frozen targets
+      if (isHeavy && weapon.element === "ice" && wasFrozen) {
+        let shattered = 0;
+        for (let j = 0; j < this.entities.length && shattered < 6; j++) {
+          const other = this.entities[j];
+          if (!other.alive || other.id === z.id || other.freezeTimer <= 0) continue;
+          const od = Math.hypot(other.position.x - z.position.x, other.position.z - z.position.z);
+          if (od <= 2.6) {
+            shattered++;
+            other.hp -= Math.round(baseDmg * 1.4);
+            other.hitFlashTimer = 0.18;
+            if (other.hp <= 0) {
+              killZombie(other, "ice", (other.position.x - z.position.x) / Math.max(0.1, od), (other.position.z - z.position.z) / Math.max(0.1, od));
+            } else {
+              this._hitPos.set(other.position.x, other.position.y + 1.1, other.position.z);
+              this._impactDir.set(0, 0.6, 0);
+              gore.spawnHitBurst(this._hitPos, this._impactDir, "ice", false, maxGore);
+            }
+          }
+        }
+      }
+
+      // UPGRADE 3: Real Chain Lightning (electric heavy hit arcs up to 4 nearby zombies within 4.5m!)
+      if (isHeavy && weapon.element === "electric") {
+        let chained = 0;
+        let prevX = z.position.x, prevY = z.position.y + 1.25, prevZ = z.position.z;
+        for (let j = 0; j < this.entities.length && chained < 4; j++) {
+          const other = this.entities[j];
+          if (!other.alive || other.id === z.id) continue;
+          const od = Math.hypot(other.position.x - prevX, other.position.z - prevZ);
+          if (od <= 4.5) {
+            chained++;
+            gore.spawnLightningArc(prevX, prevY, prevZ, other.position.x, other.position.y + 1.25, other.position.z);
+            other.shockTimer = 2.5;
+            other.hitFlashTimer = 0.18;
+            other.hp -= Math.round(baseDmg * 0.55);
+            if (other.hp <= 0) {
+              killZombie(other, "electric", (other.position.x - prevX) / Math.max(0.1, od), (other.position.z - prevZ) / Math.max(0.1, od));
+            }
+            prevX = other.position.x;
+            prevY = other.position.y + 1.25;
+            prevZ = other.position.z;
+          }
+        }
+      }
+
+      // UPGRADE 5a: Explosive 3.5m AoE Shockwave on explosive heavy hit
+      if (isHeavy && weapon.element === "explosive") {
+        for (let j = 0; j < this.entities.length; j++) {
+          const other = this.entities[j];
+          if (!other.alive || other.id === z.id) continue;
+          const ox = other.position.x - z.position.x;
+          const oz = other.position.z - z.position.z;
+          const od = Math.hypot(ox, oz);
+          if (od <= 3.5) {
+            const invO = od > 0.01 ? 1 / od : 1;
+            other.hp -= Math.round(baseDmg * 0.65);
+            other.knockVx = ox * invO * 10.5;
+            other.knockVz = oz * invO * 10.5;
+            other.hitFlashTimer = 0.18;
+            other.staggerTimer = 0.45;
+            if (other.hp <= 0) {
+              killZombie(other, "explosive", ox * invO, oz * invO);
+            }
+          }
+        }
+      }
+    }
+
+    return { hits, kills, bossKilled, elementalKills };
+  }
+
+  // UPGRADE 1: Charged Flammenschwert / Fire Wave (7m blazing ground wave igniting all zombies in path)
+  public applyFireWave(
+    origin: THREE.Vector3,
+    forward: THREE.Vector3,
+    weapon: WeaponDef,
+    oneHitKill: boolean,
+    maxGore: boolean,
+    gore: DR4GoreSystem
+  ): { hits: number; kills: number; bossKilled: string | null; elementalKills: number } {
+    gore.spawnFireWave(origin, forward);
+    let hits = 0, kills = 0, elementalKills = 0;
+    let bossKilled: string | null = null;
+    const dmg = oneHitKill ? 9999 : Math.round(weapon.heavyDamage * 1.15);
+
+    for (let i = 0; i < this.entities.length; i++) {
+      const z = this.entities[i];
+      if (!z.alive) continue;
+      const dx = z.position.x - origin.x;
+      const dz = z.position.z - origin.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 7.2 || Math.abs(z.position.y - origin.y) > 2.2) continue;
+      const invD = dist > 0.01 ? 1 / dist : 1;
+      const dot = (dx * invD) * forward.x + (dz * invD) * forward.z;
+      if (dist > 1.0 && dot < 0.45) continue;
+
+      hits++;
+      z.hp -= dmg;
+      z.burnTimer = 4.5;
+      z.hitFlashTimer = 0.18;
+      z.staggerTimer = 0.4;
+      z.knockVx = dx * invD * 9.0;
+      z.knockVz = dz * invD * 9.0;
+      const killed = z.hp <= 0;
+      if (killed) {
         z.alive = false;
         z.mesh.visible = false;
+        this.releaseBurnVfx(z);
+        kills++;
+        elementalKills++;
+        if (z.isBoss) bossKilled = z.displayName;
+      }
+      this._hitPos.set(z.position.x, z.position.y + 1.1, z.position.z);
+      this._impactDir.set(dx * invD, 0.35, dz * invD).normalize();
+      gore.spawnHitBurst(this._hitPos, this._impactDir, "fire", killed, maxGore);
+    }
+    return { hits, kills, bossKilled, elementalKills };
+  }
+
+  // UPGRADE 4: LB+RB 360-deg DR4 Skill-Finisher (unlocked at Combo >= 10)
+  public applySkillFinisher360(
+    origin: THREE.Vector3,
+    weapon: WeaponDef,
+    oneHitKill: boolean,
+    gore: DR4GoreSystem
+  ): { hits: number; kills: number; bossKilled: string | null; elementalKills: number } {
+    let hits = 0, kills = 0, elementalKills = 0;
+    let bossKilled: string | null = null;
+    const dmg = oneHitKill ? 9999 : Math.round(weapon.heavyDamage * 2.2);
+
+    for (let i = 0; i < this.entities.length; i++) {
+      const z = this.entities[i];
+      if (!z.alive) continue;
+      const dx = z.position.x - origin.x;
+      const dz = z.position.z - origin.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 4.6 || Math.abs(z.position.y - origin.y) > 2.4) continue;
+      const invD = dist > 0.01 ? 1 / dist : 1;
+      hits++;
+      z.hp -= dmg;
+      z.hitFlashTimer = 0.22;
+      z.knockVx = dx * invD * 12.5;
+      z.knockVz = dz * invD * 12.5;
+      const killed = z.hp <= 0;
+      if (killed) {
+        z.alive = false;
+        z.mesh.visible = false;
+        this.releaseBurnVfx(z);
         kills++;
         if (weapon.element !== "none") elementalKills++;
         if (z.isBoss) bossKilled = z.displayName;
       }
-
-      const hitPos = new THREE.Vector3(z.position.x, z.position.y + 1.15, z.position.z);
-      const impactDir = new THREE.Vector3(dx * invD, 0.25, dz * invD).normalize();
-      gore.spawnHitBurst(hitPos, impactDir, weapon.element, killed, maxGore);
+      this._hitPos.set(z.position.x, z.position.y + 1.2, z.position.z);
+      this._impactDir.set(dx * invD, 0.45, dz * invD).normalize();
+      gore.spawnHitBurst(this._hitPos, this._impactDir, weapon.element, killed, true);
     }
+    return { hits, kills, bossKilled, elementalKills };
+  }
 
+  // UPGRADE 5b: RT Quick-Throw Detonation (3.8m AoE blast)
+  public applyExplosiveDetonation(
+    pos: THREE.Vector3,
+    element: WeaponDef["element"],
+    oneHitKill: boolean,
+    maxGore: boolean,
+    gore: DR4GoreSystem
+  ): { hits: number; kills: number; bossKilled: string | null; elementalKills: number } {
+    let hits = 0, kills = 0, elementalKills = 0;
+    let bossKilled: string | null = null;
+    const dmg = oneHitKill ? 9999 : 88;
+    for (let i = 0; i < this.entities.length; i++) {
+      const z = this.entities[i];
+      if (!z.alive) continue;
+      const dx = z.position.x - pos.x;
+      const dz = z.position.z - pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 3.8 || Math.abs(z.position.y - pos.y) > 2.6) continue;
+      const invD = dist > 0.01 ? 1 / dist : 1;
+      hits++;
+      z.hp -= (element === "ice" && z.iceWeakness) ? Math.round(dmg * 1.6) : dmg;
+      if (element === "fire") z.burnTimer = 4.0;
+      if (element === "ice") z.freezeTimer = 3.5;
+      if (element === "electric") z.shockTimer = 2.5;
+      z.knockVx = dx * invD * 11.0;
+      z.knockVz = dz * invD * 11.0;
+      z.hitFlashTimer = 0.2;
+      const killed = z.hp <= 0;
+      if (killed) {
+        z.alive = false;
+        z.mesh.visible = false;
+        this.releaseBurnVfx(z);
+        kills++;
+        elementalKills++;
+        if (z.isBoss) bossKilled = z.displayName;
+      }
+      this._hitPos.set(z.position.x, z.position.y + 1.1, z.position.z);
+      this._impactDir.set(dx * invD, 0.5, dz * invD).normalize();
+      gore.spawnHitBurst(this._hitPos, this._impactDir, element, killed, maxGore);
+    }
     return { hits, kills, bossKilled, elementalKills };
   }
 
@@ -487,6 +767,7 @@ export class ZombieSystem {
     let elementalKills = 0;
     let activeBoss: ZombieEntity | null = null;
 
+    let visibleRegularCount = 0;
     for (let i = 0; i < this.entities.length; i++) {
       const z = this.entities[i];
       if (!z.alive) {
@@ -497,10 +778,23 @@ export class ZombieSystem {
       const dx = playerPos.x - z.position.x;
       const dz = playerPos.z - z.position.z;
       const dist = Math.hypot(dx, dz);
-      const visibleNow = z.isBoss ? dist < 32 : dist < 20;
+      const visibleNow = z.isBoss ? dist < 32 : (dist < 16.5 && visibleRegularCount < 6);
+      if (visibleNow && !z.isBoss) visibleRegularCount++;
       z.mesh.visible = visibleNow;
       if (!visibleNow) {
         this.contactShadows.setMatrixAt(i, this._zeroMat);
+        // Still tick active burn/shock DoT so off-screen burning zombies die cleanly!
+        if (z.burnTimer > 0 || z.shockTimer > 0) {
+          if (z.burnTimer > 0) { z.burnTimer = Math.max(0, z.burnTimer - dt); z.hp -= 16 * dt; }
+          if (z.shockTimer > 0) { z.shockTimer = Math.max(0, z.shockTimer - dt); z.hp -= 12 * dt; }
+          if (z.hp <= 0) {
+            z.alive = false;
+            this.releaseBurnVfx(z);
+            kills++;
+            elementalKills++;
+            if (z.isBoss) bossKilled = z.displayName;
+          }
+        }
         continue;
       }
       const castNow = dist < 10;
@@ -530,7 +824,7 @@ export class ZombieSystem {
         z.burnVfx.group.visible = true;
         z.burnVfx.update(this.elapsedTime, 0.4, 1.05);
       } else if (z.burnVfx) {
-        z.burnVfx.group.visible = false;
+        this.releaseBurnVfx(z);
       }
       if (z.freezeTimer > 0) {
         z.freezeTimer -= dt;

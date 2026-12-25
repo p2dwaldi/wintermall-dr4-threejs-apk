@@ -3,8 +3,11 @@ const config = {
   appName: "Wintermall Blackest Friday",
   webDir: "dist",
   bundledWebRuntime: false,
+  server: {
+    androidScheme: "https",
+  },
   android: {
-    allowMixedContent: true,
+    allowMixedContent: false,
     backgroundColor: "#0a0e18",
     webContentsDebuggingEnabled: false,
   },

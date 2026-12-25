@@ -115,6 +115,8 @@ export interface InputState {
   aim: boolean;
   lightAttackPressed: boolean;
   heavyAttackPressed: boolean;
+  chargedHeavyReleased: boolean;
+  heavyHoldRatio: number;
   dodgePressed: boolean;
   jumpPressed: boolean;
   weaponWheelHeld: boolean;
@@ -133,6 +135,25 @@ export interface InputState {
   floorTogglePressed: boolean;
   nextWeaponPressed: boolean;
   prevWeaponPressed: boolean;
+  gamepadConnected: boolean;
+  shoulderCount: number;
+}
+
+export interface DynamicMallEvent {
+  id: string;
+  title: string;
+  zone: ZoneId;
+  floor: FloorId;
+  bossName: string;
+  bossArchetype: ZombieArchetype;
+  iceWeakness?: boolean;
+  paAnnouncement: string;
+  radioCallout: string;
+  pos: [number, number, number];
+  rewardPP: number;
+  active: boolean;
+  completed: boolean;
+  triggeredAt: number;
 }
 
 export interface TelemetrySnapshot {

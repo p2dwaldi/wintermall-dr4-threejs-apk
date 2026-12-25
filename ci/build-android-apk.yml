@@ -33,22 +33,83 @@ jobs:
           npx tsc --noEmit
           npm run build
 
-      - name: Initialize & Sync Capacitor Android (Landscape + Controller Ready)
+      - name: Initialize & Sync Capacitor Android (S23 Ultra Landscape + Controller B-Button Protection)
         run: |
           npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           if [ ! -d android ]; then
             npx cap add android
           fi
-          # Enforce landscape orientation & hardware gamepad support in AndroidManifest.xml
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if grep -q "android:screenOrientation" "$MANIFEST"; then
             sed -i 's/android:screenOrientation="[^"]*"/android:screenOrientation="sensorLandscape"/g' "$MANIFEST"
           else
-            sed -i 's/<activity /<activity android:screenOrientation="sensorLandscape" /' "$MANIFEST"
+            sed -i 's/<activity /<activity android:screenOrientation="sensorLandscape" android:hardwareAccelerated="true" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode" /' "$MANIFEST"
           fi
           if ! grep -q "android.hardware.gamepad" "$MANIFEST"; then
-            sed -i 's|<application|<uses-feature android:name="android.hardware.gamepad" android:required="false" />
-    <application|' "$MANIFEST"
+            sed -i 's|<application|<uses-feature android:name="android.hardware.gamepad" android:required="false" />\n    <application android:hardwareAccelerated="true"|' "$MANIFEST"
+          fi
+
+          # Patch MainActivity for FLAG_KEEP_SCREEN_ON, immersive cutout fullscreen, WebView gamepad focus & KEYCODE_BUTTON_B interception
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN_ACT" ]; then
+            cat > "$MAIN_ACT" << 'EOF'
+package com.wintermall.dr4;
+
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.WindowManager;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    private void applyImmersiveAndFocus() {
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (ctrl != null) {
+            ctrl.hide(WindowInsetsCompat.Type.systemBars());
+            ctrl.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        }
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setFocusable(true);
+            getBridge().getWebView().setFocusableInTouchMode(true);
+            getBridge().getWebView().requestFocus();
+        }
+    }
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        applyImmersiveAndFocus();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyImmersiveAndFocus();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyImmersiveAndFocus();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BACK) {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                return getBridge().getWebView().dispatchKeyEvent(event);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+}
+EOF
           fi
           npx cap sync android
 
@@ -57,25 +118,26 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../Wintermall_Blackest_Friday_Wave3.apk
-          ls -lh ../Wintermall_Blackest_Friday_Wave3.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../Wintermall_Blackest_Friday_Wave4.apk
+          ls -lh ../Wintermall_Blackest_Friday_Wave4.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wintermall_Blackest_Friday_Wave3_APK
-          path: Wintermall_Blackest_Friday_Wave3.apk
+          name: Wintermall_Blackest_Friday_Wave4_APK
+          path: Wintermall_Blackest_Friday_Wave4.apk
 
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: wave3-apk
-          name: "Wintermall: Blackest Friday — Wave 3 Android APK"
+          tag_name: wave4-apk
+          name: "Wintermall: Blackest Friday — Wave 4 Android APK"
           body: |
-            Automated Capacitor Android APK build for **Wintermall: Blackest Friday (Wave 3)**.
-            - CC0 Anatomical SkinnedMesh Characters (Hank, Shopper, Mall Staff, Santa Maniac) + Wired glTF AO
-            - Volumetric Orange/Crimson/Gold Flammenschwert Fire + Charcoal Smoke + Embers
-            - Arterial Blood Splatter Decals, Instanced Black Friday Mall Chaos & 8 Illuminated Shop Signs
-            - 100% Zero-Touch, Zero-Vibration, Brand-Free Controller UI, GM-Lock (sandro_walder), HMAC-SHA-256 Save
-          files: Wintermall_Blackest_Friday_Wave3.apk
+            Automated Capacitor Android APK build for **Wintermall: Blackest Friday (Wave 4 — 11-Bot Team Masterpiece)**.
+            - Dedicated Gothic Black Knight Boss GLB + Upgraded Character Faces + 512px JPEG Q84 GLBs with 100% Wired AO
+            - Midnight Christmas-Horror Lookdev, Instanced Atrium Snowflakes, Open 2F Balcony Sightline & Escalator Portals
+            - 5 Signature Elemental Combat Upgrades (Charged Fire Wave, Frost-Shatter Chain, Chain Lightning, 360° Skill-Finisher, RT Quick-Throw)
+            - Zero-GC HUD, Radial Slow-Mo Weapon Wheel, Combo-Bank & 8 Medals, 3 Dynamic Mall Events, Procedural WebAudio Soundscape
+            - S23 Ultra Landscape Ready (viewport-fit=cover, KEYCODE_BUTTON_B protection, WebView focus, FLAG_KEEP_SCREEN_ON)
+          files: Wintermall_Blackest_Friday_Wave4.apk
           make_latest: true
