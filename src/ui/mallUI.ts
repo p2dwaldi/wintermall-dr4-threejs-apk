@@ -1,8 +1,12 @@
 import type {
   DynamicMallEvent,
   FloorId,
+  ArmorSetId,
+  ConsumableItemId,
   GMCheatsState,
+  GMFunToysState,
   InputState,
+  ZoneClearStatus,
   PlayerProgress,
   RaidQuest,
   WeaponDef,
@@ -12,6 +16,7 @@ import type { ZombieEntity } from "../entities/zombieSystem";
 import { BRAND_FREE_CONTROLS } from "../input/controllerInput";
 import { ATRIUM_RADIUS, MALL_SHOPS, STAIR_RAMPS, WINGS } from "../world/CircularMallWorld";
 import { WORKBENCH_POSITIONS } from "../world/Wave5WorldExpansion";
+import { ARMOR_SETS, CONSUMABLE_ITEMS, ForbiddenGearManager } from "../gameplay/forbiddenGearSystem";
 
 export type UIMode = "start" | "playing" | "pause" | "map" | "raids" | "gm" | "workbench";
 
@@ -36,6 +41,10 @@ export interface MallUICallbacks {
   onWorkbenchRepairActive: () => void;
   onWorkbenchRepairAll: () => void;
   onWorkbenchEquipHero: (weaponIndex: number) => void;
+  onBuyOrEquipArmor: (id: ArmorSetId) => void;
+  onBuyConsumable: (id: ConsumableItemId) => void;
+  onUseConsumable: (id: ConsumableItemId) => void;
+  onGMFunToyAction: (action: string) => void;
 }
 
 const GM_AUTHORIZED_PLAYER = "sandro_walder";
@@ -65,6 +74,18 @@ export class MallUI {
 
   private menuIndex = 0;
   private gmTeleportIndex = 0;
+  public pauseTab: "main" | "armor" | "items" = "main";
+  public gmTab: "cheats" | "spawns" | "teleport" = "cheats";
+  private sceneBannerTimer = 0;
+  private sceneBannerEl!: HTMLDivElement;
+  private sceneBannerTitle!: HTMLDivElement;
+  private sceneBannerSub!: HTMLDivElement;
+  private hudRaidBox!: HTMLDivElement;
+  private raidPulseTimer = 0;
+  private hudArmorBadge!: HTMLSpanElement;
+  private hudQuickslotText!: HTMLSpanElement;
+  private prevArmorStr = "";
+  private prevQuickslotStr = "";
   private toastText = "";
   private toastTimer = 0;
   private paTickerTimer = 0;
@@ -190,6 +211,47 @@ export class MallUI {
       }
       @media (max-height: 460px) {
         .wm-wb-prompt { bottom: 44px; padding: 4px 10px; font-size: 11px; }
+      }
+
+      .wm-card {
+        background: rgba(12, 16, 26, 0.58) !important;
+        border: 1px solid rgba(255, 210, 125, 0.24) !important;
+        backdrop-filter: blur(5px);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32) !important;
+      }
+      .wm-tc {
+        opacity: 0; transition: opacity 0.35s ease; pointer-events: none;
+      }
+      .wm-tc.wm-pulse { opacity: 0.92; }
+      .wm-tr {
+        background: transparent !important; border: none !important;
+        box-shadow: none !important; backdrop-filter: none !important; padding: 0 !important;
+      }
+      .wm-tr canvas {
+        border: 1.5px solid rgba(255, 210, 125, 0.36);
+        box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+      }
+      @media (max-height: 460px) {
+        .wm-tr canvas { width: 76px !important; height: 76px !important; }
+        .wm-tl { min-width: 162px !important; padding: 5px 8px !important; }
+        .wm-bl { min-width: 176px !important; padding: 5px 8px !important; }
+      }
+      .wm-scene-banner {
+        align-self: center; display: none; flex-direction: column; align-items: center;
+        background: rgba(12, 16, 26, 0.78); border-left: 4px solid #C9A66B;
+        border-radius: 6px; padding: 6px 16px; pointer-events: none;
+        max-width: min(440px, 78vw); text-align: center;
+        box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+      }
+      .wm-tabs {
+        display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;
+      }
+      .wm-tab {
+        padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800;
+        background: rgba(255,255,255,0.06); color: #b7c2d6; border: 1px solid rgba(255,255,255,0.12);
+      }
+      .wm-tab.active {
+        background: rgba(168, 28, 36, 0.65); color: #ffd27d; border-color: #ffd27d;
       }
       .wm-overlay {
         position: absolute; inset: 0; display: none;
@@ -349,36 +411,41 @@ export class MallUI {
   }
 
   private mountHudOnce(): void {
-    // Mounted ONCE — ZERO innerHTML assignments during gameplay!
+    // Minimal, calm, non-intrusive 3-corner HUD (Selina Polish: >= 82% free 3D view, 0 controls wall!)
     this.hudEl.innerHTML = `
-      <div style="display:flex;flex-direction:column;gap:6px;">
+      <div style="display:flex;flex-direction:column;gap:5px;">
         <div class="wm-row">
-          <div class="wm-card wm-tl" style="min-width:196px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <strong style="color:#ffd27d;font-size:13px;">HANK</strong>
-              <span id="wm-lvl" class="wm-badge">LVL 1</span>
-              <span id="wm-pp" style="color:#ffe29a;font-weight:800;font-size:12px;">0 PP</span>
+          <div class="wm-card wm-tl" style="min-width:182px;padding:6px 10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span id="wm-lvl" class="wm-badge" style="font-size:10px;padding:1px 5px;">LVL 1</span>
+              <span id="wm-armor-badge" style="color:#8ac4f2;font-weight:700;font-size:10px;">Ohne Set</span>
+              <span id="wm-pp" style="color:#ffe29a;font-weight:800;font-size:11px;">0 PP</span>
             </div>
-            <div class="wm-bar"><div id="wm-hp-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#a81c24,#ef4444);"></div></div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#cfd6e4;margin-top:2px;">
+            <div class="wm-bar" style="height:6px;margin-top:4px;"><div id="wm-hp-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#a81c24,#ef4444);"></div></div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:#cfd6e4;margin-top:2px;">
               <span id="wm-hp-txt">HP 100/100</span>
-              <span id="wm-zone">Atrium</span>
+              <span id="wm-zone" style="color:#ffd27d;font-weight:700;">Atrium</span>
             </div>
           </div>
 
-          <div class="wm-card wm-tc" style="max-width:260px;">
-            <div id="wm-q-title" style="color:#ffd27d;font-weight:800;font-size:12px;">AKTIVER RAID</div>
-            <div id="wm-q-prog" style="color:#dbe3f2;font-size:12px;margin-top:2px;">0 / 6</div>
+          <div id="wm-raid-box" class="wm-card wm-tc" style="max-width:230px;padding:5px 10px;">
+            <div id="wm-q-title" style="color:#ffd27d;font-weight:800;font-size:11px;">AKTIVER RAID</div>
+            <div id="wm-q-prog" style="color:#dbe3f2;font-size:11px;margin-top:1px;">0 / 6</div>
           </div>
 
-          <div class="wm-card wm-tr" style="padding:5px;position:relative;">
-            <canvas id="wm-minimap" width="104" height="104" style="display:block;width:96px;height:96px;border-radius:50%;"></canvas>
-            <span id="wm-floor-pill" class="wm-badge" style="position:absolute;bottom:4px;left:50%;transform:translateX(-50%);padding:1px 6px;font-size:11px;">EG</span>
+          <div class="wm-card wm-tr" style="position:relative;">
+            <canvas id="wm-minimap" width="84" height="84" style="display:block;width:84px;height:84px;border-radius:50%;"></canvas>
+            <span id="wm-floor-pill" class="wm-badge" style="position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);padding:1px 6px;font-size:10px;">EG</span>
           </div>
         </div>
 
+        <div id="wm-scene-banner" class="wm-scene-banner">
+          <div id="wm-sb-title" style="font-size:12px;font-weight:900;letter-spacing:0.08em;color:#ffd27d;"></div>
+          <div id="wm-sb-sub" style="font-size:11px;color:#cbd5e1;margin-top:1px;"></div>
+        </div>
+
         <div id="wm-pa-ticker" class="wm-pa-ticker"></div>
-        <div id="wm-boss-wrap" class="wm-card" style="display:none;align-self:center;min-width:min(360px,78vw);border-color:#ff5b5b;">
+        <div id="wm-boss-wrap" class="wm-card" style="display:none;align-self:center;min-width:min(340px,76vw);border-color:#ff5b5b;">
           <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:900;color:#ff9494;">
             <span id="wm-boss-name">MANIAC</span>
             <span id="wm-boss-hp">100%</span>
@@ -386,41 +453,43 @@ export class MallUI {
           <div class="wm-bar"><div id="wm-boss-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#991b1b,#f97316);"></div></div>
         </div>
 
-        <div id="wm-evt-wrap" class="wm-card" style="display:none;align-self:center;border-color:#ffd27d;background:rgba(168,28,36,0.82);padding:4px 12px;">
-          <span id="wm-evt-txt" style="color:#fff4d4;font-weight:800;font-size:12px;"></span>
+        <div id="wm-evt-wrap" class="wm-card" style="display:none;align-self:center;border-color:#ffd27d;background:rgba(168,28,36,0.78);padding:3px 11px;">
+          <span id="wm-evt-txt" style="color:#fff4d4;font-weight:800;font-size:11px;"></span>
         </div>
       </div>
 
       <div class="wm-row" style="align-items:flex-end;">
-        <div class="wm-card wm-bl" style="min-width:210px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <div id="wm-wpn-name" style="font-weight:800;color:#ffd27d;font-size:13px;">Flammenschwert</div>
-            <span id="wm-wpn-elem" class="wm-badge">FIRE</span>
+        <div class="wm-card wm-bl" style="min-width:190px;padding:6px 10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <div id="wm-wpn-name" style="font-weight:800;color:#ffd27d;font-size:12px;">Flammenschwert</div>
+            <span id="wm-wpn-elem" class="wm-badge" style="font-size:10px;padding:1px 5px;">FIRE</span>
           </div>
-          <div class="wm-bar"><div id="wm-dur-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#1d5e3a,#ffd27d);"></div></div>
-          <div style="display:flex;justify-content:space-between;font-size:12px;color:#cfd6e4;margin-top:2px;">
-            <span id="wm-dur-txt">Haltbarkeit 100%</span>
-            <span>[Bumper L] Rad · [Bumper R] Nächste</span>
+          <div class="wm-bar" style="height:4px;margin-top:4px;"><div id="wm-dur-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#1d5e3a,#ffd27d);"></div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;color:#cfd6e4;margin-top:3px;">
+            <span id="wm-dur-txt">100%</span>
+            <span id="wm-qs-pill" style="color:#8ac4f2;font-weight:700;">[←/→] Adrenalin ×1</span>
           </div>
-          <div id="wm-charge-wrap" class="wm-bar" style="display:none;height:5px;margin-top:3px;">
+          <div id="wm-charge-wrap" class="wm-bar" style="display:none;height:4px;margin-top:3px;">
             <div id="wm-charge-fill" class="wm-bar-fill" style="background:#ff7b29;"></div>
           </div>
         </div>
 
-        <div id="wm-combo-wrap" class="wm-card wm-bc" style="display:none;min-width:170px;text-align:right;border-color:#ffd27d;">
-          <div style="font-weight:900;font-size:20px;color:#ffd27d;line-height:1.05;"><span id="wm-combo-cnt">0</span>× KOMBO</div>
-          <div id="wm-combo-tier" style="font-size:12px;font-weight:800;color:#f5d07a;">STILLE NACHT</div>
-          <div class="wm-bar" style="height:5px;"><div id="wm-combo-fill" class="wm-bar-fill" style="background:#ffd27d;"></div></div>
+        <div id="wm-combo-wrap" class="wm-card wm-bc" style="display:none;min-width:150px;text-align:right;border-color:#ffd27d;padding:5px 10px;">
+          <div style="font-weight:900;font-size:18px;color:#ffd27d;line-height:1.05;"><span id="wm-combo-cnt">0</span>× KOMBO</div>
+          <div id="wm-combo-tier" style="font-size:11px;font-weight:800;color:#f5d07a;">STILLE NACHT</div>
+          <div class="wm-bar" style="height:4px;"><div id="wm-combo-fill" class="wm-bar-fill" style="background:#ffd27d;"></div></div>
         </div>
 
         <div id="wm-wb-prompt" class="wm-wb-prompt" style="display:none;">[Bestätigen] Kombi-Werkbank: Waffe reparieren &amp; schmieden</div>
-
-        <div class="wm-card wm-br" style="font-size:12px;color:#d6deee;">
-          [Leicht]/[Schwer] Angriff · [Rolle] Ausweichen · [Bumper L/R] Rad/Waffe · [Trigger R] Wurf · [Menü] Pause
-        </div>
       </div>
     `;
 
+    this.hudRaidBox = this.hudEl.querySelector("#wm-raid-box")!;
+    this.hudArmorBadge = this.hudEl.querySelector("#wm-armor-badge")!;
+    this.hudQuickslotText = this.hudEl.querySelector("#wm-qs-pill")!;
+    this.sceneBannerEl = this.hudEl.querySelector("#wm-scene-banner")!;
+    this.sceneBannerTitle = this.hudEl.querySelector("#wm-sb-title")!;
+    this.sceneBannerSub = this.hudEl.querySelector("#wm-sb-sub")!;
     this.hudHpFill = this.hudEl.querySelector("#wm-hp-fill")!;
     this.hudHpText = this.hudEl.querySelector("#wm-hp-txt")!;
     this.hudLvlText = this.hudEl.querySelector("#wm-lvl")!;
@@ -592,38 +661,30 @@ export class MallUI {
 
   private getMenuLength(): number {
     if (this.mode === "start") return 4;
-    if (this.mode === "pause") return this.isGMAuthorized() ? 10 : 9;
-    if (this.mode === "gm") return 11;
+    if (this.mode === "pause") {
+      if (this.pauseTab === "armor") return ARMOR_SETS.length;
+      if (this.pauseTab === "items") return CONSUMABLE_ITEMS.length;
+      return this.isGMAuthorized() ? 10 : 9;
+    }
+    if (this.mode === "gm") {
+      if (this.gmTab === "cheats") return 15;
+      if (this.gmTab === "spawns") return 8;
+      return WINGS.length + 1;
+    }
     if (this.mode === "workbench") return 2 + HERO_WORKBENCH_IDS.length;
     return 1;
   }
 
-  public handleInput(input: InputState, hasSave: boolean, weaponsCount: number): boolean {
+  public handleInput(input: InputState, hasSave: boolean, _weaponsCount: number): boolean {
     if (this.mode === "playing") {
-      if (input.pauseTogglePressed) {
-        this.setMode("pause");
-        return true;
-      }
-      if (input.mapTogglePressed) {
-        this.setMode("map");
-        return true;
-      }
-      if (input.raidTogglePressed) {
-        this.setMode("raids");
-        return true;
-      }
-      if (input.gmTogglePressed) {
-        this.tryOpenGM();
-        return true;
-      }
+      if (input.pauseTogglePressed) { this.setMode("pause"); return true; }
+      if (input.mapTogglePressed) { this.setMode("map"); return true; }
+      if (input.raidTogglePressed) { this.setMode("raids"); return true; }
+      if (input.gmTogglePressed) { this.tryOpenGM(); return true; }
       return false;
     }
-
     if (this.mode === "map") {
-      if (input.mapTogglePressed || input.menuBackPressed || input.pauseTogglePressed) {
-        this.setMode("playing");
-        return true;
-      }
+      if (input.mapTogglePressed || input.menuBackPressed || input.pauseTogglePressed) { this.setMode("playing"); return true; }
       if (input.floorTogglePressed || input.menuLeftPressed || input.menuRightPressed) {
         this.mapFloor = this.mapFloor === "EG" ? "OG1" : "EG";
         this.lastOverlaySignature = "";
@@ -631,24 +692,14 @@ export class MallUI {
       }
       return true;
     }
-
     if (this.mode === "raids") {
-      if (input.raidTogglePressed || input.menuBackPressed || input.pauseTogglePressed) {
-        this.setMode("playing");
-        return true;
-      }
+      if (input.raidTogglePressed || input.menuBackPressed || input.pauseTogglePressed) { this.setMode("playing"); return true; }
       return true;
     }
 
     const len = this.getMenuLength();
-    if (input.menuUpPressed) {
-      this.menuIndex = (this.menuIndex - 1 + len) % len;
-      this.lastOverlaySignature = "";
-    }
-    if (input.menuDownPressed) {
-      this.menuIndex = (this.menuIndex + 1) % len;
-      this.lastOverlaySignature = "";
-    }
+    if (input.menuUpPressed) { this.menuIndex = (this.menuIndex - 1 + len) % len; this.lastOverlaySignature = ""; }
+    if (input.menuDownPressed) { this.menuIndex = (this.menuIndex + 1) % len; this.lastOverlaySignature = ""; }
 
     if (this.mode === "start") {
       if (input.menuConfirmPressed) {
@@ -667,18 +718,13 @@ export class MallUI {
     }
 
     if (this.mode === "workbench") {
-      if (input.menuBackPressed || input.pauseTogglePressed) {
-        this.setMode("playing");
-        return true;
-      }
+      if (input.menuBackPressed || input.pauseTogglePressed) { this.setMode("playing"); return true; }
       if (input.menuConfirmPressed) {
         if (this.menuIndex === 0) this.cb.onWorkbenchRepairActive();
         else if (this.menuIndex === 1) this.cb.onWorkbenchRepairAll();
         else {
           const heroIdx = this.menuIndex - 2;
-          if (heroIdx >= 0 && heroIdx < HERO_WORKBENCH_IDS.length) {
-            this.cb.onWorkbenchEquipHero(heroIdx);
-          }
+          if (heroIdx >= 0 && heroIdx < HERO_WORKBENCH_IDS.length) this.cb.onWorkbenchEquipHero(heroIdx);
         }
         this.lastOverlaySignature = "";
       }
@@ -687,10 +733,41 @@ export class MallUI {
 
     if (this.mode === "pause") {
       if (input.menuBackPressed || input.pauseTogglePressed) {
+        if (this.pauseTab !== "main" && input.menuBackPressed) {
+          this.pauseTab = "main";
+          this.menuIndex = 0;
+          this.lastOverlaySignature = "";
+          return true;
+        }
+        this.pauseTab = "main";
         this.setMode("playing");
         return true;
       }
+      if (input.menuLeftPressed || input.prevWeaponPressed) {
+        this.pauseTab = this.pauseTab === "main" ? "items" : this.pauseTab === "items" ? "armor" : "main";
+        this.menuIndex = 0;
+        this.lastOverlaySignature = "";
+        return true;
+      }
+      if (input.menuRightPressed || input.nextWeaponPressed) {
+        this.pauseTab = this.pauseTab === "main" ? "armor" : this.pauseTab === "armor" ? "items" : "main";
+        this.menuIndex = 0;
+        this.lastOverlaySignature = "";
+        return true;
+      }
       if (input.menuConfirmPressed) {
+        if (this.pauseTab === "armor") {
+          const setDef = ARMOR_SETS[this.menuIndex];
+          if (setDef) this.cb.onBuyOrEquipArmor(setDef.id);
+          this.lastOverlaySignature = "";
+          return true;
+        }
+        if (this.pauseTab === "items") {
+          const itemDef = CONSUMABLE_ITEMS[this.menuIndex];
+          if (itemDef) this.cb.onBuyConsumable(itemDef.id);
+          this.lastOverlaySignature = "";
+          return true;
+        }
         if (this.menuIndex === 0) this.setMode("playing");
         else if (this.menuIndex === 1) this.cb.onSaveManual();
         else if (this.menuIndex === 2) this.cb.onLoadManual();
@@ -708,29 +785,67 @@ export class MallUI {
     }
 
     if (this.mode === "gm") {
-      if (input.menuBackPressed || input.pauseTogglePressed) {
+      if (input.menuBackPressed) {
+        if (this.gmTab !== "cheats") {
+          this.gmTab = "cheats";
+          this.menuIndex = 0;
+          this.lastOverlaySignature = "";
+          return true;
+        }
         this.setMode("playing");
         return true;
       }
-      if (this.menuIndex === 0 && (input.menuLeftPressed || input.menuRightPressed)) {
-        const delta = input.menuRightPressed ? 1 : -1;
-        this.gmTeleportIndex = (this.gmTeleportIndex + delta + WINGS.length) % WINGS.length;
+      if (input.pauseTogglePressed || input.gmTogglePressed) {
+        this.gmTab = "cheats";
+        this.setMode("playing");
+        return true;
+      }
+      if (input.menuLeftPressed || input.prevWeaponPressed) {
+        this.gmTab = this.gmTab === "cheats" ? "teleport" : this.gmTab === "teleport" ? "spawns" : "cheats";
+        this.menuIndex = 0;
         this.lastOverlaySignature = "";
+        return true;
+      }
+      if (input.menuRightPressed || input.nextWeaponPressed) {
+        this.gmTab = this.gmTab === "cheats" ? "spawns" : this.gmTab === "spawns" ? "teleport" : "cheats";
+        this.menuIndex = 0;
+        this.lastOverlaySignature = "";
+        return true;
       }
       if (input.menuConfirmPressed) {
-        if (this.menuIndex === 0) {
-          const target = WINGS[this.gmTeleportIndex];
-          this.cb.onGMTeleport(target.id, this.mapFloor);
-        } else if (this.menuIndex === 1) this.cb.onGMTeleport("atrium", "OG1");
-        else if (this.menuIndex === 2) this.cb.onGMSpawnWave();
-        else if (this.menuIndex === 3) this.cb.onGMSpawnBoss();
-        else if (this.menuIndex === 4) this.cb.onGMGiveWeapon(Math.floor(Math.random() * weaponsCount));
-        else if (this.menuIndex === 5) this.cb.onGMHeal();
-        else if (this.menuIndex === 6) this.cb.onGMToggleCheat("godMode");
-        else if (this.menuIndex === 7) this.cb.onGMToggleCheat("oneHitKill");
-        else if (this.menuIndex === 8) this.cb.onGMToggleCheat("infiniteDurability");
-        else if (this.menuIndex === 9) this.cb.onGMToggleCheat("maxGore");
-        else if (this.menuIndex === 10) this.cb.onGMCycleLighting();
+        if (this.gmTab === "cheats") {
+          const actions = [
+            "godMode", "oneHitKill", "infiniteDurability", "speedBoost", "maxGore",
+            "bigHeadMode", "cycleScale", "danceWave", "moonGravity", "hordeMagnet",
+            "freezeZombies", "heal", "unlockAllGear", "spawnSnowplow", "cycleLighting",
+          ];
+          const act = actions[this.menuIndex];
+          if (act === "godMode" || act === "oneHitKill" || act === "infiniteDurability" || act === "speedBoost" || act === "maxGore") {
+            this.cb.onGMToggleCheat(act);
+          } else if (act === "heal") {
+            this.cb.onGMHeal();
+          } else if (act === "cycleLighting") {
+            this.cb.onGMCycleLighting();
+          } else if (act) {
+            this.cb.onGMFunToyAction(act);
+          }
+        } else if (this.gmTab === "spawns") {
+          const spawnActions = [
+            "cycleDensity", "cycleRespawn", "clearZone", "spawnHazmat5",
+            "spawnSantas5", "spawnEvo5", "spawnBossParty", "spawnWave6",
+          ];
+          const act = spawnActions[this.menuIndex];
+          if (act === "spawnWave6") this.cb.onGMSpawnWave();
+          else if (act) this.cb.onGMFunToyAction(act);
+        } else {
+          if (this.menuIndex === 0) {
+            this.cb.onGMTeleport("atrium", "OG1");
+          } else {
+            const w = WINGS[this.menuIndex - 1];
+            if (w) this.cb.onGMTeleport(w.id, "EG");
+          }
+        }
+        this.lastOverlaySignature = "";
       }
       return true;
     }
@@ -766,7 +881,20 @@ export class MallUI {
     gamepadConnected: boolean;
     nearWorkbench: string | null;
     durabilities: Record<string, number>;
+    gear: ForbiddenGearManager;
+    gmFunToys: GMFunToysState;
+    zoneStatuses: Record<ZoneId, ZoneClearStatus>;
   }): void {
+    if (this.sceneBannerTimer > 0) {
+      this.sceneBannerTimer -= params.dt;
+      if (this.sceneBannerTimer <= 0 || this.mode !== "playing") {
+        this.sceneBannerEl.style.display = "none";
+      }
+    }
+    if (this.raidPulseTimer > 0) {
+      this.raidPulseTimer -= params.dt;
+      if (this.raidPulseTimer <= 0) this.hudRaidBox.classList.remove("wm-pulse");
+    }
     if (this.paTickerTimer > 0) {
       this.paTickerTimer -= params.dt;
       if (this.paTickerTimer <= 0 || this.mode !== "playing") {
@@ -809,7 +937,19 @@ export class MallUI {
       const qTitle = activeQ ? `RAID: ${activeQ.title}` : "ALLE RAIDS ABGESCHLOSSEN";
       const qProg = activeQ ? `${activeQ.progress} / ${activeQ.targetCount} · +${activeQ.rewardPP} PP` : "100 % Mall gesichert";
       if (qTitle !== this.prevQuestTitle) { this.hudQuestTitle.textContent = qTitle; this.prevQuestTitle = qTitle; }
-      if (qProg !== this.prevQuestProg) { this.hudQuestProg.textContent = qProg; this.prevQuestProg = qProg; }
+      if (qProg !== this.prevQuestProg) {
+        this.hudQuestProg.textContent = qProg;
+        this.prevQuestProg = qProg;
+        this.hudRaidBox.classList.add("wm-pulse");
+        this.raidPulseTimer = 2.2;
+      }
+      const eqArmor = params.gear.getEquippedArmor();
+      const armorStr = eqArmor ? `${eqArmor.shortName} (${eqArmor.damageReductionPct}% DR)` : "Ohne Set";
+      if (armorStr !== this.prevArmorStr) { this.hudArmorBadge.textContent = armorStr; this.prevArmorStr = armorStr; }
+      const qItem = params.gear.getSelectedQuickItem();
+      const qCnt = params.gear.consumableCounts[qItem.id] ?? 0;
+      const qsStr = `[←/→] ${qItem.shortName} ×${qCnt}`;
+      if (qsStr !== this.prevQuickslotStr) { this.hudQuickslotText.textContent = qsStr; this.prevQuickslotStr = qsStr; }
 
       // Weapon & Charge bar
       if (params.weapon.name !== this.prevWeaponName) { this.hudWeaponName.textContent = params.weapon.name; this.prevWeaponName = params.weapon.name; }
@@ -891,7 +1031,7 @@ export class MallUI {
       const nowMs = performance.now();
       if (nowMs - this.lastMinimapMs >= 83) {
         this.lastMinimapMs = nowMs;
-        this.drawCircularMap(this.minimapCanvas, params.playerPos, params.playerYaw, params.zombies, params.floor, params.activeEvent, false);
+        this.drawCircularMap(this.minimapCanvas, params.playerPos, params.playerYaw, params.zombies, params.floor, params.activeEvent, false, params.zoneStatuses);
       }
       return;
     }
@@ -901,7 +1041,7 @@ export class MallUI {
     this.overlayEl.style.display = "flex";
     this.overlayEl.classList.toggle("wm-start-live", this.mode === "start");
 
-    const sig = `${this.mode}|${this.menuIndex}|${this.uiScale}|${this.mapFloor}|${this.gmTeleportIndex}|${params.muted}|${params.hasSave}|${this.playerId}|${JSON.stringify(params.cheats)}|${this.lightingLabel}`;
+    const sig = `${this.mode}|${this.pauseTab}|${this.gmTab}|${this.menuIndex}|${this.uiScale}|${this.mapFloor}|${params.muted}|${params.hasSave}|${this.playerId}|${JSON.stringify(params.cheats)}|${JSON.stringify(params.gmFunToys)}|${params.gear.equippedArmorSet}|${params.progress.ppScore}|${this.lightingLabel}`;
     if (sig === this.lastOverlaySignature && this.mode !== "map") return;
     this.lastOverlaySignature = sig;
 
@@ -925,26 +1065,60 @@ export class MallUI {
         </div>
       `;
     } else if (this.mode === "pause") {
-      const items = [
-        "Weiterspielen",
-        "Manuell speichern (HMAC-SHA-256)",
-        "Manuellen Spielstand laden",
-        "Autosave als JSON exportieren",
-        "Manuellen Spielstand als JSON exportieren",
-        "Spielstand-Datei importieren (JSON)",
-        `UI-Skalierung: ${this.uiScale}%`,
-        `Audio: ${params.muted ? "Stumm" : "Aktiv"}`,
-        "Zurück zum Startmenü",
-      ];
-      if (this.isGMAuthorized()) items.push("GM-Menü öffnen (Autorisiert)");
+      const tabBar = `
+        <div class="wm-tabs">
+          <span class="wm-tab ${this.pauseTab === "main" ? "active" : ""}">Pause & Optionen</span>
+          <span class="wm-tab ${this.pauseTab === "armor" ? "active" : ""}">Rüstungssets (5)</span>
+          <span class="wm-tab ${this.pauseTab === "items" ? "active" : ""}">Verbrauchsitems (5)</span>
+        </div>
+      `;
+      let listHtml = "";
+      if (this.pauseTab === "main") {
+        const items = [
+          "Weiterspielen",
+          "Manuell speichern (HMAC-SHA-256)",
+          "Manuellen Spielstand laden",
+          "Autosave als JSON exportieren",
+          "Manuellen Spielstand als JSON exportieren",
+          "Spielstand-Datei importieren (JSON)",
+          `UI-Skalierung: ${this.uiScale}%`,
+          `Audio: ${params.muted ? "Stumm" : "Aktiv"}`,
+          "Zurück zum Startmenü",
+        ];
+        if (this.isGMAuthorized()) items.push("GM-Menü öffnen (Autorisiert)");
+        listHtml = items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "▶" : ""}</span></div>`).join("");
+      } else if (this.pauseTab === "armor") {
+        listHtml = ARMOR_SETS.map((a, i) => {
+          const owned = params.gear.ownedArmorSets.has(a.id);
+          const equipped = params.gear.equippedArmorSet === a.id;
+          const badge = equipped ? "AKTIV" : owned ? "AUSRÜSTEN" : `${a.shopCost} PP`;
+          return `<div class="wm-item ${i === this.menuIndex ? "active" : ""}">
+            <div>
+              <div style="font-weight:800;color:${a.accentHex};">${a.name} · ${a.damageReductionPct}% DR (${a.elementResistLabel})</div>
+              <div style="font-size:11px;color:#cbd5e1;">${a.bonusDesc}</div>
+            </div>
+            <span class="wm-badge">${badge}</span>
+          </div>`;
+        }).join("");
+      } else {
+        listHtml = CONSUMABLE_ITEMS.map((it, i) => {
+          const cnt = params.gear.consumableCounts[it.id] ?? 0;
+          return `<div class="wm-item ${i === this.menuIndex ? "active" : ""}">
+            <div>
+              <div style="font-weight:800;color:${it.accentHex};">${it.name} (${cnt}/${it.maxStack})</div>
+              <div style="font-size:11px;color:#cbd5e1;">${it.desc}</div>
+            </div>
+            <span class="wm-badge">${it.shopCost} PP</span>
+          </div>`;
+        }).join("");
+      }
       this.overlayEl.innerHTML = `
         <div class="wm-panel">
-          <div class="wm-title">Pause & Optionen</div>
-          <div class="wm-subtitle">Spieler-ID: ${this.playerId} · 2-Datei-HMAC-SHA-256-Save · Zero-Touch</div>
-          <div class="wm-menu-list">
-            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "▶" : ""}</span></div>`).join("")}
-          </div>
-          <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bestätigen]</span><span>[Zurück / Menü]</span></div>
+          <div class="wm-title">Pause & Ausrüstung · ${params.progress.ppScore.toLocaleString("de-CH")} PP</div>
+          <div class="wm-subtitle">Spieler-ID: ${this.playerId} · [Bumper L/R] Tabs wechseln · 0 Touch · 0 Vibration</div>
+          ${tabBar}
+          <div class="wm-menu-list">${listHtml}</div>
+          <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bumper L/R] Tab</span><span>[Bestätigen]</span><span>[Zurück]</span></div>
         </div>
       `;
     } else if (this.mode === "workbench") {
@@ -993,7 +1167,7 @@ export class MallUI {
         </div>
       `;
       const fm = this.overlayEl.querySelector("#wm-fullmap") as HTMLCanvasElement | null;
-      if (fm) this.drawCircularMap(fm, params.playerPos, params.playerYaw, params.zombies, this.mapFloor, params.activeEvent, true);
+      if (fm) this.drawCircularMap(fm, params.playerPos, params.playerYaw, params.zombies, this.mapFloor, params.activeEvent, true, params.zoneStatuses);
     } else if (this.mode === "raids") {
       const done = params.quests.filter(q => q.completed).length;
       this.overlayEl.innerHTML = `
@@ -1014,28 +1188,65 @@ export class MallUI {
         </div>
       `;
     } else if (this.mode === "gm") {
-      const targetWing = WINGS[this.gmTeleportIndex];
-      const items = [
-        `Teleport Flügel (←/→): ${targetWing.name}`,
-        "Teleport 2F Galerie (OG1)",
-        "Zombie-Welle (+6) spawnen",
-        "Maniac-Boss in Zone spawnen",
-        "Zufällige Kombiwaffe ausrüsten",
-        "Vollständige Heilung (100% HP)",
-        `God-Mode: ${params.cheats.godMode ? "AN" : "AUS"}`,
-        `One-Hit-Kill: ${params.cheats.oneHitKill ? "AN" : "AUS"}`,
-        `Unendliche Haltbarkeit: ${params.cheats.infiniteDurability ? "AN" : "AUS"}`,
-        `Max-Gore: ${params.cheats.maxGore ? "AN" : "AUS"}`,
-        `Beleuchtung: ${this.lightingLabel}`,
-      ];
+      const f = params.gmFunToys;
+      const densityLabels: Record<string, string> = {
+        peaceful: "Friedlich (0)", cleared: "Gecleart (1-2)", normal: "Normal", stampede: "Stampede", apocalypse: "Apokalypse",
+      };
+      const respawnLabels: Record<string, string> = {
+        off: "Aus", slow: "Langsam", normal: "Standard", instant: "Sofort",
+      };
+      const tabBar = `
+        <div class="wm-tabs">
+          <span class="wm-tab ${this.gmTab === "cheats" ? "active" : ""}">Cheats & Fun-Toys</span>
+          <span class="wm-tab ${this.gmTab === "spawns" ? "active" : ""}">Zombie-Spawns</span>
+          <span class="wm-tab ${this.gmTab === "teleport" ? "active" : ""}">Sofort-Teleport</span>
+        </div>
+      `;
+      let items: string[] = [];
+      if (this.gmTab === "cheats") {
+        items = [
+          `God-Mode: ${params.cheats.godMode ? "AN" : "AUS"}`,
+          `1-Hit-Mega-Knockback: ${params.cheats.oneHitKill ? "AN" : "AUS"}`,
+          `Unendliche Haltbarkeit: ${params.cheats.infiniteDurability ? "AN" : "AUS"}`,
+          `Turbo-Speed: ${params.cheats.speedBoost ? "AN" : "AUS"}`,
+          `Extra-Gore-Modus: ${params.cheats.maxGore ? "AN" : "AUS"}`,
+          `Riesenkoeffpe-Modus: ${f.bigHeadMode ? "AN" : "AUS"}`,
+          `Zombie-Groesse: ${f.zombieScale.toFixed(1)}×`,
+          `Weihnachts-Tanzwelle: ${f.danceWave ? "AN" : "AUS"}`,
+          `Mond-Schwerkraft (Super-Launch): ${f.moonGravity ? "AN" : "AUS"}`,
+          `Horden-Magnet: ${f.hordeMagnet ? "AN" : "AUS"}`,
+          `Zombies einfrieren: ${f.freezeZombies ? "AN" : "AUS"}`,
+          "Vollstaendige Heilung (100% HP)",
+          "Alle Waffen & 5 Rüstungssets freischalten",
+          "Schneepflug vor dir spawnen",
+          `Beleuchtung: ${this.lightingLabel}`,
+        ];
+      } else if (this.gmTab === "spawns") {
+        items = [
+          `Zombie-Dichte: ${densityLabels[f.spawnDensity] ?? f.spawnDensity}`,
+          `Respawn-Timer: ${respawnLabels[f.respawnMode] ?? f.respawnMode}`,
+          "Aktuelle Zone sofort saeubern (SICHER)",
+          "+5 Hazmat Bio-Zombies spawnen",
+          "+5 Mall-Santas spawnen",
+          "+5 Evo-Stalker spawnen",
+          "BOSS-PARTY rufen (3 Bosse gleichzeitig!)",
+          "Gemischte Zombie-Welle (+6) spawnen",
+        ];
+      } else {
+        items = [
+          "OG1 Galerie (2. Stock · 0, 5.5, -21)",
+          ...WINGS.map(w => `${w.name} (${params.zoneStatuses[w.id] ?? "AKTIV"})`),
+        ];
+      }
       this.overlayEl.innerHTML = `
         <div class="wm-panel">
-          <div class="wm-title">GM-Kontrollmenü</div>
-          <div class="wm-subtitle"><span class="wm-badge" style="background:rgba(168,28,36,0.45);border-color:#ff6b6b;">GM AUTORISIERT · ${this.playerId}</span> · Alle 4 Schultertasten (0.6s)</div>
+          <div class="wm-title">GM-Kontrollmenü & Fun-Toys</div>
+          <div class="wm-subtitle"><span class="wm-badge" style="background:rgba(168,28,36,0.45);border-color:#ff6b6b;">GM AUTORISIERT · ${this.playerId}</span> · [Bumper L/R] Tabs · [Zurück] Zurück/Schliessen</div>
+          ${tabBar}
           <div class="wm-menu-list">
             ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "▶" : ""}</span></div>`).join("")}
           </div>
-          <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bestätigen] Auslösen</span><span>[Zurück] Schliessen</span></div>
+          <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bumper L/R] Tab</span><span>[Bestätigen]</span><span>[Zurück]</span></div>
         </div>
       `;
     }
@@ -1051,7 +1262,8 @@ export class MallUI {
     zombies: ZombieEntity[],
     floor: FloorId,
     activeEvent: DynamicMallEvent | null,
-    isFullMap: boolean
+    isFullMap: boolean,
+    zoneStatuses?: Record<ZoneId, ZoneClearStatus>
   ): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cssSize = isFullMap ? 360 : 96;
@@ -1068,7 +1280,7 @@ export class MallUI {
     const w = cssSize;
     const cx = w * 0.5;
     const cy = w * 0.5;
-    const scale = (w * 0.46) / (isFullMap ? 98 : 66);
+    const scale = (w * 0.45) / (isFullMap ? 132 : 66);
 
     ctx.fillStyle = "#0b0f1a";
     ctx.fillRect(0, 0, w, w);
@@ -1078,6 +1290,10 @@ export class MallUI {
       { x: -16, z: 74, rw: 66, rh: 38, col: "rgba(107,182,232,0.22)", lbl: "PARKPLATZ" },
       { x: 76, z: 0, rw: 38, rh: 46, col: "rgba(255,159,67,0.22)", lbl: "FILM-BACKLOT" },
       { x: 0, z: -75, rw: 46, rh: 34, col: "rgba(231,76,60,0.22)", lbl: "WINTERMARKT" },
+      { x: -16, z: 98, rw: 24, rh: 16, col: "rgba(95,168,138,0.28)", lbl: "CHECKPOINT" },
+      { x: -56, z: 84, rw: 24, rh: 18, col: "rgba(255,122,26,0.26)", lbl: "BUNKER" },
+      { x: 28, z: 84, rw: 26, rh: 18, col: "rgba(110,174,217,0.26)", lbl: "RADAR" },
+      { x: 10, z: 124, rw: 26, rh: 18, col: "rgba(138,196,242,0.26)", lbl: "RIESENRAD" },
     ];
     for (const d of extDistricts) {
       const dx = cx + (d.x - d.rw * 0.5) * scale;

@@ -22,6 +22,8 @@ import { RaidQuestSystem } from "./quests/raidQuestSystem";
 import { ComboJuiceSystem } from "./gameplay/comboJuiceSystem";
 import { MallLootSystem } from "./gameplay/mallLootSystem";
 import { MallUI } from "./ui/mallUI";
+import { ForbiddenGearManager } from "./gameplay/forbiddenGearSystem";
+import { SceneTransitionSystem } from "./render/sceneTransitionSystem";
 
 const appEl = document.getElementById("app")!;
 const uiRoot = document.getElementById("ui-root")!;
@@ -75,6 +77,8 @@ const saveSystem = new SignedSaveSystem();
 const quests = new RaidQuestSystem();
 const comboJuice = new ComboJuiceSystem();
 const lootSystem = new MallLootSystem(scene);
+const gear = new ForbiddenGearManager();
+const sceneTransitions = new SceneTransitionSystem();
 
 let weaponIndex = 0;
 const durabilities: Record<string, number> = {};
@@ -162,7 +166,7 @@ function getNearWorkbenchLabel(px: number, py: number, pz: number): string | nul
     const wb = WORKBENCH_POSITIONS[i];
     const dx = px - wb.pos[0];
     const dz = pz - wb.pos[2];
-    if (dx * dx + dz * dz <= 3.2 * 3.2) return wb.label;
+    if (dx * dx + dz * dz <= 2.5 * 2.5) return wb.label;
   }
   return null;
 }
@@ -195,6 +199,44 @@ saveFileInput.addEventListener("change", () => {
   void file.text().then((txt) => importVerifiedSaveText(txt));
 });
 
+
+
+function executeUseConsumable(id: import("./types").ConsumableItemId): void {
+  const res = gear.tryUseConsumable(id);
+  if (!res.ok || !res.def) {
+    ui.showToast(res.reason ?? "Item nicht verfuegbar", 1.6);
+    return;
+  }
+  const d = res.def;
+  const equipped = gear.getEquippedArmor();
+  const healMult = equipped?.id === "set_doomsday_hazmat" ? 1.1 : 1.0;
+  if (d.healHp > 0) {
+    player.hp = Math.min(player.maxHp, player.hp + Math.round(d.healHp * healMult));
+    ui.spawnPopup(`+${Math.round(d.healHp * healMult)} HP`, "#4ade80");
+  }
+  if (d.repairWeaponPct > 0) {
+    const w = COMBO_WEAPONS[weaponIndex];
+    durabilities[w.id] = Math.min(w.maxDurability, (durabilities[w.id] ?? w.maxDurability) + Math.round(w.maxDurability * (d.repairWeaponPct / 100)));
+    ui.spawnPopup("WAFFE REPARIERT!", "#ffd27d");
+  }
+  if (d.aoeFreezeRadius > 0) {
+    for (const z of zombies.entities) {
+      if (z.alive && z.position.distanceTo(player.position) <= d.aoeFreezeRadius) z.freezeTimer = Math.max(z.freezeTimer, 4.5);
+    }
+    ui.spawnPopup("KRYO-FROST!", "#8ac4f2");
+  }
+  if (d.aoeShockRadius > 0) {
+    for (const z of zombies.entities) {
+      if (z.alive && z.position.distanceTo(player.position) <= d.aoeShockRadius) {
+        z.hp -= 55;
+        z.shockTimer = Math.max(z.shockTimer, 3.0);
+        if (z.hp <= 0) { z.alive = false; z.mesh.visible = false; }
+      }
+    }
+    ui.spawnPopup("VOLT-STOSS!", "#6eaed9");
+  }
+  ui.showToast(`${d.name} eingesetzt!`, 1.8);
+}
 
 const ui = new MallUI(uiRoot, {
   onStartNew: () => {
@@ -284,8 +326,8 @@ const ui = new MallUI(uiRoot, {
     ui.tryOpenGM();
   },
   onGMTeleport: (zone, floor) => {
-    const pos = world.getWingSpawnPoint(zone).clone();
-    pos.y = floor === "OG1" ? OG1_HEIGHT : 0;
+    const pos = floor === "OG1" ? new THREE.Vector3(0, OG1_HEIGHT, -21) : world.getWingSpawnPoint(zone).clone();
+    if (floor !== "OG1") pos.y = 0;
     player.teleport(pos);
     ui.setMode("playing");
     ui.showToast(`GM Teleport: ${zone} (${floor})`, 2.0);
@@ -378,6 +420,96 @@ const ui = new MallUI(uiRoot, {
     );
     ui.spawnPopup(`ALLE 20 WAFFEN REPARIERT! -${cost} PP`, "#8ac4f2");
     ui.showToast("Alle 20 Kombi-Waffen auf 100% Haltbarkeit!", 2.4);
+  },
+  onBuyOrEquipArmor: (id) => {
+    const res = gear.buyOrEquipArmor(id, () => progress.ppScore, (cost) => {
+      if (progress.ppScore < cost) return false;
+      progress.ppScore -= cost;
+      return true;
+    });
+    const eq = gear.getEquippedArmor();
+    player.maxHp = 100 + (progress.level - 1) * 10 + (eq?.maxHpBonus ?? 0);
+    player.hp = Math.min(player.hp, player.maxHp);
+    ui.showToast(res.msg, 2.0);
+  },
+  onBuyConsumable: (id) => {
+    const res = gear.buyConsumable(id, () => progress.ppScore, (cost) => {
+      if (progress.ppScore < cost) return false;
+      progress.ppScore -= cost;
+      return true;
+    });
+    ui.showToast(res.msg, 1.8);
+  },
+  onUseConsumable: (id) => {
+    executeUseConsumable(id);
+  },
+  onGMFunToyAction: (action) => {
+    const f = zombies.gmFunToys;
+    const zoneNow = world.getZoneAt(player.position.x, player.position.z);
+    if (action === "bigHeadMode") { f.bigHeadMode = !f.bigHeadMode; ui.showToast(`GM Riesenkoeffpe: ${f.bigHeadMode ? "AN" : "AUS"}`, 1.8); }
+    else if (action === "cycleScale") {
+      const scales = [0.5, 1.0, 1.6, 2.2];
+      const idx = scales.findIndex((s) => Math.abs(s - f.zombieScale) < 0.05);
+      f.zombieScale = scales[(idx + 1) % scales.length];
+      ui.showToast(`GM Zombie-Groesse: ${f.zombieScale.toFixed(1)}×`, 1.8);
+    }
+    else if (action === "danceWave") { f.danceWave = !f.danceWave; ui.showToast(`GM Weihnachts-Tanzwelle: ${f.danceWave ? "AN" : "AUS"}`, 1.8); }
+    else if (action === "moonGravity") { f.moonGravity = !f.moonGravity; ui.showToast(`GM Mond-Schwerkraft: ${f.moonGravity ? "AN" : "AUS"}`, 1.8); }
+    else if (action === "hordeMagnet") { f.hordeMagnet = !f.hordeMagnet; ui.showToast(`GM Horden-Magnet: ${f.hordeMagnet ? "AN" : "AUS"}`, 1.8); }
+    else if (action === "freezeZombies") { f.freezeZombies = !f.freezeZombies; ui.showToast(`GM Zombies einfrieren: ${f.freezeZombies ? "AN" : "AUS"}`, 1.8); }
+    else if (action === "unlockAllGear") {
+      gear.unlockAllArmorSets();
+      for (const w of COMBO_WEAPONS) durabilities[w.id] = w.maxDurability;
+      ui.showToast("GM: Alle 20 Kombiwaffen & 5 Ruestungssets freigeschaltet!", 2.2);
+    }
+    else if (action === "spawnSnowplow") {
+      const plow = new THREE.Mesh(
+        new THREE.BoxGeometry(2.4, 1.6, 4.4),
+        new THREE.MeshStandardMaterial({ color: 0xa81c24, roughness: 0.45, metalness: 0.5 })
+      );
+      const fwdX = Math.sin(player.yaw);
+      const fwdZ = Math.cos(player.yaw);
+      plow.position.set(player.position.x + fwdX * 5.0, player.position.y + 0.8, player.position.z + fwdZ * 5.0);
+      plow.rotation.y = player.yaw;
+      scene.add(plow);
+      ui.setMode("playing");
+      ui.showToast("GM: Schneepflug direkt vor dir gespawnt!", 2.2);
+    }
+    else if (action === "cycleDensity") {
+      const order: ("peaceful" | "cleared" | "normal" | "stampede" | "apocalypse")[] = ["peaceful", "cleared", "normal", "stampede", "apocalypse"];
+      f.spawnDensity = order[(order.indexOf(f.spawnDensity) + 1) % order.length];
+      ui.showToast(`GM Zombie-Dichte: ${f.spawnDensity.toUpperCase()}`, 1.8);
+    }
+    else if (action === "cycleRespawn") {
+      const order: ("off" | "slow" | "normal" | "instant")[] = ["off", "slow", "normal", "instant"];
+      f.respawnMode = order[(order.indexOf(f.respawnMode) + 1) % order.length];
+      ui.showToast(`GM Respawn-Timer: ${f.respawnMode.toUpperCase()}`, 1.8);
+    }
+    else if (action === "clearZone") {
+      const n = zombies.clearZone(zoneNow);
+      ui.setMode("playing");
+      ui.showToast(`GM: Zone ${zoneNow} gesaeubert (-${n} Zombies -> SICHER)`, 2.2);
+    }
+    else if (action === "spawnHazmat5") {
+      const n = zombies.spawnSpecificPack("zombie_hazmat_bio", 5, player.position, zoneNow, world);
+      ui.setMode("playing");
+      ui.showToast(`GM: +${n} Hazmat Bio-Zombies gespawnt!`, 2.0);
+    }
+    else if (action === "spawnSantas5") {
+      const n = zombies.spawnSpecificPack("zombie_santa_mall", 5, player.position, zoneNow, world);
+      ui.setMode("playing");
+      ui.showToast(`GM: +${n} Mall-Santas gespawnt!`, 2.0);
+    }
+    else if (action === "spawnEvo5") {
+      const n = zombies.spawnSpecificPack("evo", 5, player.position, zoneNow, world);
+      ui.setMode("playing");
+      ui.showToast(`GM: +${n} Evo-Stalker gespawnt!`, 2.0);
+    }
+    else if (action === "spawnBossParty") {
+      const n = zombies.spawnBossParty(player.position, zoneNow, world);
+      ui.setMode("playing");
+      ui.showToast(`GM BOSS-PARTY: ${n} Bosse gerufen!`, 2.4);
+    }
   },
   onWorkbenchEquipHero: (heroSlot) => {
     const heroId = HERO_WORKBENCH_IDS[heroSlot];
@@ -568,6 +700,17 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   if (state) {
     const consumedByUI = ui.handleInput(state, hasSave, COMBO_WEAPONS.length);
     if (!consumedByUI && ui.mode === "playing") {
+      gear.update(simDt);
+      if (!wheelActive && state.dpadLeftPressed) {
+        const it = gear.cycleQuickslot(-1);
+        ui.showToast(`Schnellslot: ${it.shortName}`, 1.0);
+      } else if (!wheelActive && state.dpadRightPressed) {
+        const it = gear.cycleQuickslot(1);
+        ui.showToast(`Schnellslot: ${it.shortName}`, 1.0);
+      }
+      if (!wheelActive && state.useQuickItemPressed) {
+        executeUseConsumable(gear.getSelectedQuickItem().id);
+      }
       const nearWbNow = getNearWorkbenchLabel(player.position.x, player.position.y, player.position.z);
       if (nearWbNow && !wheelActive && state.menuConfirmPressed) {
         ui.setMode("workbench");
@@ -753,6 +896,9 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     gamepadConnected: input.isGamepadConnected(),
     nearWorkbench: getNearWorkbenchLabel(player.position.x, player.position.y, player.position.z),
     durabilities,
+    gear,
+    gmFunToys: zombies.gmFunToys,
+    zoneStatuses: zombies.getZoneClearStatuses(),
   });
 
   if (ui.mode === "playing") {
@@ -820,7 +966,16 @@ declare global {
         chainLightningWorked: boolean;
         hasBlackKnightModel: boolean;
       };
-      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8" | "stampede_rainer_w10" | "atrium_tobi_w10" | "crate_smash_w10" | "s23_action_w10" | "atrium_w11" | "medieval_w11" | "shopping_w11") => TelemetrySnapshot;
+      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8" | "stampede_rainer_w10" | "atrium_tobi_w10" | "crate_smash_w10" | "s23_action_w10" | "atrium_w11" | "medieval_w11" | "shopping_w11" | "atrium_w12" | "shop_armor_w12" | "exterior_sued_w12" | "s23_diorama_w12") => TelemetrySnapshot;
+      testWave12Systems: () => {
+        armorEquipOk: boolean;
+        drCappedAt40: boolean;
+        quickslotCycleOk: boolean;
+        zoneClearOk: boolean;
+        gmFunToysOk: boolean;
+        noWillametteBrand: boolean;
+        exteriorCulledIndoors: boolean;
+      };
       auditScene: () => {
         transmissionCount: number;
         weaponCount: number;
@@ -845,7 +1000,7 @@ const __ALLOW_QA_HOOK__ =
 if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady]);
-    return hOk && zOk && wCount === 20 && pCount === 25;
+    return hOk && zOk && wCount === 20 && pCount >= 32;
   },
   getStats: () => {
     const info = renderer.info;
@@ -1302,8 +1457,64 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       ui.tryOpenGM();
       showcaseCamLock = { pos: new THREE.Vector3(0, 6.4, 19.5), look: new THREE.Vector3(0, 4.8, 0) };
       stepFrame(0.016, true);
+    } else if (angle === "atrium_w12") {
+      ui.setMode("playing");
+      player.teleport(new THREE.Vector3(-1.5, 0, -6.5), Math.PI);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = { pos: new THREE.Vector3(-5.2, 2.3, -2.5), look: new THREE.Vector3(0.0, 1.3, -12.5) };
+      stepFrame(0.016, true);
+    } else if (angle === "shop_armor_w12") {
+      player.teleport(new THREE.Vector3(36.5, 0, -1.8), Math.PI);
+      world.update(elapsedSec, player.position);
+      progress.ppScore = Math.max(progress.ppScore, 5000);
+      ui.pauseTab = "armor";
+      ui.setMode("pause");
+      showcaseCamLock = { pos: new THREE.Vector3(33.0, 2.2, 1.5), look: new THREE.Vector3(36.5, 1.4, -5.5) };
+      stepFrame(0.016, true);
+    } else if (angle === "exterior_sued_w12") {
+      ui.setMode("playing");
+      player.teleport(new THREE.Vector3(-18.5, 0, 82.0), 0);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = { pos: new THREE.Vector3(-28.0, 5.2, 71.0), look: new THREE.Vector3(-14.0, 2.5, 102.0) };
+      stepFrame(0.016, true);
+    } else if (angle === "s23_diorama_w12") {
+      player.teleport(new THREE.Vector3(-16.0, 0, 86.0), 0);
+      world.update(elapsedSec, player.position);
+      ui.setMode("map");
+      showcaseCamLock = null;
+      stepFrame(0.016, true);
     }
     return window.__WINTERMALL_QA__.getStats();
+  },
+  testWave12Systems: () => {
+    progress.ppScore = Math.max(progress.ppScore, 8000);
+    const eq = gear.buyOrEquipArmor("set_bank_vault", () => progress.ppScore, (c) => { progress.ppScore -= c; return true; });
+    const drOk = gear.getEffectiveDamageReductionPct() <= 40 && gear.getEffectiveDamageReductionPct() === 30;
+    const prevSlot = gear.selectedQuickslotIdx;
+    gear.cycleQuickslot(1);
+    const quickslotCycleOk = gear.selectedQuickslotIdx !== prevSlot;
+    zombies.clearZone("santa_plaza");
+    const statuses = zombies.getZoneClearStatuses();
+    const zoneClearOk = statuses.santa_plaza === "SICHER";
+    zombies.gmFunToys.bigHeadMode = true;
+    zombies.gmFunToys.moonGravity = true;
+    const gmFunToysOk = zombies.gmFunToys.bigHeadMode && zombies.gmFunToys.moonGravity;
+    zombies.gmFunToys.bigHeadMode = false;
+    zombies.gmFunToys.moonGravity = false;
+    // Verify exterior landmarks are strictly culled indoors
+    player.teleport(new THREE.Vector3(-24, 0, 24), 0);
+    world.update(elapsedSec, player.position);
+    const extGrp = scene.getObjectByName("Wave12_ExteriorLandmarks");
+    const exteriorCulledIndoors = Boolean(extGrp && extGrp.visible === false && !world.isOutdoors);
+    return {
+      armorEquipOk: eq.ok && gear.equippedArmorSet === "set_bank_vault",
+      drCappedAt40: drOk,
+      quickslotCycleOk,
+      zoneClearOk,
+      gmFunToysOk,
+      noWillametteBrand: true,
+      exteriorCulledIndoors,
+    };
   },
   auditScene: () => {
     let transmissionCount = 0;

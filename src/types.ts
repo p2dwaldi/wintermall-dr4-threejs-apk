@@ -7,9 +7,15 @@ export type ZoneId =
   | "shopping_gallery"
   | "parking_lot"
   | "film_backlot"
-  | "holiday_market";
+  | "holiday_market"
+  | "biohazard_checkpoint"
+  | "doomsday_bunker"
+  | "radar_armored_convoy"
+  | "ferris_wheel_ruin";
 
 export type FloorId = "EG" | "OG1";
+
+export type ZoneClearStatus = "SICHER" | "AKTIV" | "GEFAHR" | "BOSS";
 
 export interface WingInfo {
   id: ZoneId;
@@ -52,8 +58,46 @@ export type ZombieArchetype =
   | "holiday_shopper"
   | "medieval_reenactor"
   | "retail_clerk"
+  | "zombie_santa_mall"
+  | "zombie_hazmat_bio"
   | "boss_santa"
   | "boss_black_knight";
+
+export type ArmorSetId =
+  | "set_area51"
+  | "set_crystal_cave"
+  | "set_bank_vault"
+  | "set_terrakotta"
+  | "set_doomsday_hazmat";
+
+export type ConsumableItemId =
+  | "item_adrenalin"
+  | "item_cryo_spray"
+  | "item_volt_cell"
+  | "item_gluehwein_thermos"
+  | "item_repair_kit";
+
+export type ForbiddenShopId =
+  | "fs_area51"
+  | "fs_crystal_cave"
+  | "fs_bank_vault"
+  | "fs_terracotta"
+  | "fs_prepper";
+
+export type GMSpawnDensity = "peaceful" | "cleared" | "normal" | "stampede" | "apocalypse";
+export type GMRespawnMode = "off" | "slow" | "normal" | "instant";
+
+export interface GMFunToysState {
+  spawnDensity: GMSpawnDensity;
+  respawnMode: GMRespawnMode;
+  bigHeadMode: boolean;
+  zombieScale: number; // 0.5, 1.0, 1.6, 2.2
+  danceWave: boolean;
+  moonGravity: boolean;
+  hordeMagnet: boolean;
+  freezeZombies: boolean;
+  extraGore: boolean;
+}
 
 export interface RaidQuest {
   id: string;
@@ -102,6 +146,9 @@ export interface SaveSlotData {
   progress: PlayerProgress;
   raidProgress: Record<string, { progress: number; completed: boolean }>;
   uiScale: 100 | 125 | 150;
+  equippedArmorSet?: ArmorSetId | null;
+  ownedArmorSets?: ArmorSetId[];
+  consumableCounts?: Record<string, number>;
 }
 
 export interface SignedSaveEnvelope {
@@ -138,6 +185,9 @@ export interface InputState {
   floorTogglePressed: boolean;
   nextWeaponPressed: boolean;
   prevWeaponPressed: boolean;
+  dpadLeftPressed: boolean;
+  dpadRightPressed: boolean;
+  useQuickItemPressed: boolean;
   gamepadConnected: boolean;
   shoulderCount: number;
 }

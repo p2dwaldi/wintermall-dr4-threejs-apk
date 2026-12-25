@@ -208,8 +208,11 @@ export class ControllerInput {
       menuBackPressed: btnPressed(1) || keyPressed("Backspace") || keyPressed("Escape"),
       floorTogglePressed: btnPressed(3) || keyPressed("KeyG"),
       // Block RB weapon switch while LB is held!
-      nextWeaponPressed: (!lb && btnPressed(5)) || btnPressed(15) || keyPressed("BracketRight") || keyPressed("KeyE"),
-      prevWeaponPressed: btnPressed(14) || keyPressed("BracketLeft"),
+      nextWeaponPressed: (!lb && btnPressed(5)) || keyPressed("BracketRight") || keyPressed("KeyE"),
+      prevWeaponPressed: keyPressed("BracketLeft"),
+      dpadLeftPressed: btnPressed(14) || keyPressed("Digit1"),
+      dpadRightPressed: btnPressed(15) || keyPressed("Digit2"),
+      useQuickItemPressed: btnPressed(11) || keyPressed("KeyH"),
       gamepadConnected: this.gamepadConnected,
       shoulderCount,
     };

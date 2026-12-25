@@ -201,3 +201,17 @@ console.log(JSON.stringify({
     kpw: m.killsPerWeapon,
   })),
 }, null, 2));
+
+// 4. Wave 12 Forbidden Shops 1:1 Staff & Armor Sets DR Cap Check
+function auditWave12ForbiddenGear() {
+  const src = fs.readFileSync(path.join(ROOT, "src/gameplay/forbiddenGearSystem.ts"), "utf8");
+  const shopIds = [...src.matchAll(/id:\s*"(fs_[^"]+)"/g)].map(m => m[1]);
+  const empIds = [...src.matchAll(/employeeId:\s*"(emp_[^"]+)"/g)].map(m => m[1]);
+  const drVals = [...src.matchAll(/damageReductionPct:\s*(\d+)/g)].map(m => Number(m[1]));
+  const oneToOneOk = shopIds.length === 5 && empIds.length === 5 && new Set(shopIds).size === 5 && new Set(empIds).size === 5;
+  const drCapOk = drVals.length === 5 && drVals.every(v => v >= 16 && v <= 40);
+  console.log(`Wave 12 Forbidden Shops 1:1 Staff: ${shopIds.length} shops / ${empIds.length} staff -> ${oneToOneOk ? "PASS" : "FAIL"}`);
+  console.log(`Wave 12 Armor Sets DR (16-30%, cap 40%): [${drVals.join(", ")}] -> ${drCapOk ? "PASS" : "FAIL"}`);
+  if (!oneToOneOk || !drCapOk) process.exit(1);
+}
+auditWave12ForbiddenGear();
