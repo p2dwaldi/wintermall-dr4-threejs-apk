@@ -348,6 +348,13 @@ const HERO_WEAPON_URLS: Record<string, string> = {
   napalm_mace: "./models/weapons/napalm_mace.glb",
   blizzard_staff: "./models/weapons/blizzard_staff.glb",
   cryo_hammer: "./models/weapons/cryo_hammer.glb",
+  frost_gloves: "./models/weapons/frost_gloves.glb",
+  shock_bat: "./models/weapons/shock_bat.glb",
+  medieval_greatsword: "./models/weapons/medieval_greatsword.glb",
+  firework_club: "./models/weapons/firework_club.glb",
+  butcher_cleaver: "./models/weapons/butcher_cleaver.glb",
+  riot_baton_shock: "./models/weapons/riot_baton_shock.glb",
+  rebar_maul: "./models/weapons/rebar_maul.glb",
 };
 
 const heroWeaponTemplates = new Map<string, THREE.Group>();

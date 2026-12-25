@@ -1036,10 +1036,443 @@ def build_cryo_hammer():
     })
 
 
+
+# === WAVE 11: FINAL 7 BESPOKE COMBO-WEAPON GLBs (20/20 = 100%!) ===
+
+def _ensure_w11_tex(tag, base_rgb, rough_val, noise_amp, crack_mode=False, blood_mode=False, seed=11001):
+    """Generate 512px PBR disk-PNG maps (albedo, rough, ao, normal) via numpy + zlib."""
+    import numpy as np
+    import zlib
+    paths = {k: os.path.join(TEX_DIR, f"w11_{tag}_{k}.png") for k in ("albedo", "rough", "ao", "normal")}
+    if all(os.path.exists(p) for p in paths.values()):
+        return paths
+    size = 512
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
+
+    h = 0.5 + 0.14 * np.sin((x * 13.0 + y * 9.0) * math.pi * 2.0) * np.cos((x * 7.0 - y * 15.0) * math.pi * 2.0)
+    h += rng.normal(0.0, noise_amp, (size, size)).astype(np.float32)
+    if crack_mode:
+        # Sharp dark concrete fracture lines
+        c1 = np.abs(np.sin((x * 5.0 + y * 3.0 + 0.15 * np.sin(y * 18.0)) * math.pi))
+        c2 = np.abs(np.sin((x * 3.5 - y * 6.0 + 0.12 * np.cos(x * 14.0)) * math.pi))
+        cracks = np.minimum(c1, c2)
+        h -= np.clip((0.06 - cracks) * 8.0, 0.0, 0.45)
+    h = np.clip(h, 0.0, 1.0)
+
+    alb = np.zeros((size, size, 3), dtype=np.float32)
+    for ch in range(3):
+        alb[..., ch] = np.clip((base_rgb[ch] + (h - 0.5) * 46.0) / 255.0, 0.0, 1.0)
+
+    if blood_mode:
+        # Dark crimson blood spatter along cutting edge (high-x / irregular drops)
+        splat = (
+            np.exp(-((x - 0.78) ** 2 + (y - 0.35) ** 2) / 0.018)
+            + np.exp(-((x - 0.85) ** 2 + (y - 0.65) ** 2) / 0.025)
+            + np.exp(-((x - 0.68) ** 2 + (y - 0.52) ** 2) / 0.010)
+            + 0.7 * np.clip((x - 0.74) * 3.2, 0.0, 1.0) * (0.5 + 0.5 * np.sin(y * 28.0))
+        )
+        m = np.clip(splat, 0.0, 0.92)
+        alb[..., 0] = alb[..., 0] * (1.0 - m) + (122.0 / 255.0) * m
+        alb[..., 1] = alb[..., 1] * (1.0 - m) + (14.0 / 255.0) * m
+        alb[..., 2] = alb[..., 2] * (1.0 - m) + (18.0 / 255.0) * m
+
+    rgh = np.clip(rough_val - (h - 0.5) * 0.22, 0.14, 0.95)
+    ao = np.clip(0.55 + h * 0.45, 0.30, 1.0)
+    gy, gx = np.gradient(h)
+    nx, ny, nz = -gx * 2.8, -gy * 2.8, np.ones_like(h)
+    nl = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6
+    nor = np.stack([(nx / nl) * 0.5 + 0.5, (ny / nl) * 0.5 + 0.5, (nz / nl) * 0.5 + 0.5], axis=-1)
+
+    def _write_png(path, arr):
+        if arr.ndim == 2:
+            arr = np.stack([arr, arr, arr], axis=-1)
+        u8 = np.clip(arr * 255.0, 0, 255).astype(np.uint8)
+        raw = b"".join(b"\x00" + u8[r].tobytes() for r in range(size))
+        def chunk(t, d):
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+        ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+    _write_png(paths["albedo"], alb)
+    _write_png(paths["rough"], rgh)
+    _write_png(paths["ao"], ao)
+    _write_png(paths["normal"], nor)
+    return paths
+
+
+def make_w11_mat(mat_name, tag, base_rgb, metallic=0.1, rough_val=0.75, noise_amp=0.10, crack_mode=False, blood_mode=False, seed=11001):
+    maps = _ensure_w11_tex(tag, base_rgb, rough_val, noise_amp, crack_mode=crack_mode, blood_mode=blood_mode, seed=seed)
+    mat = bpy.data.materials.new(mat_name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Metallic"].default_value = metallic
+
+    def _load(p, cs):
+        img = bpy.data.images.load(p, check_existing=True)
+        img.colorspace_settings.name = cs
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = img
+        return t
+
+    t_alb = _load(maps["albedo"], "sRGB")
+    t_rgh = _load(maps["rough"], "Non-Color")
+    t_ao  = _load(maps["ao"], "Non-Color")
+    t_nor = _load(maps["normal"], "Non-Color")
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 0.50
+    nt.links.new(t_alb.outputs["Color"], mix.inputs[6])
+    nt.links.new(t_ao.outputs["Color"], mix.inputs[7])
+    nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
+    nt.links.new(t_rgh.outputs["Color"], bsdf.inputs["Roughness"])
+    nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nmap.inputs["Strength"].default_value = 0.85
+    nt.links.new(t_nor.outputs["Color"], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    ao_grp = nt.nodes.new("ShaderNodeGroup")
+    ao_grp.node_tree = _get_or_create_gltf_ao_group()
+    nt.links.new(t_ao.outputs["Color"], ao_grp.inputs["Occlusion"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+# === 13. FROST GLOVES (<= 1,000 tris) ===
+def build_frost_gloves():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["dark_steel"], P["worn_steel"], P["brass"], P["frost"]]  # 0,1,2,3
+    bm = bmesh.new()
+
+    # Inner palm grip bar at exact origin (0, 0, 0)
+    add_cyl(bm, (0, 0, 0.0), 0.022, 0.022, 0.16, segs=8, rot=(0, math.pi / 2, 0), mat_idx=0)
+    # Armored gauntlet forearm cuff Z -0.22..0.06
+    add_cyl(bm, (0, 0, -0.09), 0.068, 0.078, 0.24, segs=8, mat_idx=1)
+    # Brass wrist strap collars around cuff
+    add_ring(bm, (0, 0, -0.15), 0.074, 0.011, segs=10, tube_segs=5, mat_idx=2)
+    add_ring(bm, (0, 0, -0.03), 0.080, 0.011, segs=10, tube_segs=5, mat_idx=2)
+    # Heavy armored back-of-hand & knuckle bridge Z 0.02..0.19
+    add_box(bm, (0, 0.03, 0.09), (0.165, 0.125, 0.16), mat_idx=0)
+    add_box(bm, (0, 0.04, 0.175), (0.185, 0.105, 0.055), mat_idx=1)
+    # Crossed brass reinforcement straps over knuckle guard
+    add_box(bm, (0, 0.095, 0.10), (0.175, 0.018, 0.026), mat_idx=2)
+    add_box(bm, (0, -0.035, 0.10), (0.175, 0.018, 0.026), mat_idx=2)
+    # 4 spiked brass/steel knuckle studs + 5 jagged glowing cryo crystals erupting forward along +Z
+    for kx in (-0.063, -0.021, 0.021, 0.063):
+        add_cyl(bm, (kx, 0.045, 0.225), 0.019, 0.004, 0.07, segs=6, mat_idx=2)
+    for cx, cy, cz, rx, ry, h in (
+        ( 0.000,  0.045, 0.30,  0.00,  0.00, 0.22),
+        (-0.055,  0.050, 0.27,  0.08, -0.32, 0.18),
+        ( 0.055,  0.050, 0.27,  0.08,  0.32, 0.18),
+        (-0.082,  0.030, 0.21, -0.15, -0.62, 0.15),
+        ( 0.082,  0.030, 0.21, -0.15,  0.62, 0.15),
+    ):
+        add_cyl(bm, (cx, cy, cz), 0.027, 0.003, h, segs=6, rot=(rx, ry, 0), mat_idx=3)
+    # Ice crust collar wrapping base of crystals
+    add_box(bm, (0, 0.045, 0.195), (0.16, 0.09, 0.042), mat_idx=3)
+
+    return finalize_weapon("frost_gloves", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0.045, 0.41),
+    })
+
+
+# === 14. SHOCK BAT (<= 1,000 tris) ===
+def build_shock_bat():
+    clear_scene()
+    P = make_palette_mats()
+    copper = make_w11_mat("CopperWireMat", "copper", (196, 114, 62), metallic=0.92, rough_val=0.28, noise_amp=0.06, seed=11002)
+    mats = [P["wood"], P["dark_steel"], copper, P["brass"], P["arc"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Classic baseball bat silhouette: knob Z -0.17, grip Z 0.0, tapered barrel Z 0.24..0.94
+    add_cyl(bm, (0, 0, -0.16), 0.032, 0.026, 0.045, segs=10, mat_idx=0)
+    add_cyl(bm, (0, 0,  0.08), 0.020, 0.027, 0.44,  segs=10, mat_idx=0)
+    add_cyl(bm, (0, 0,  0.54), 0.027, 0.048, 0.48,  segs=10, mat_idx=0)
+    add_cyl(bm, (0, 0,  0.86), 0.048, 0.042, 0.16,  segs=10, mat_idx=0)
+    add_cyl(bm, (0, 0,  0.955), 0.042, 0.018, 0.035, segs=10, mat_idx=0)
+
+    # Tightly wound copper wire helix coils around the barrel (Z 0.36..0.86)
+    add_helix(bm, 0.36, 0.86, radius=0.049, turns=5.5, wire_r=0.0065, steps=34, tube_segs=4, mat_idx=2)
+
+    # 8 barbed steel nails piercing through upper barrel
+    nail_specs = [
+        (0.50, 0.0), (0.58, 1.1), (0.66, 2.2), (0.74, 0.5),
+        (0.82, 1.7), (0.88, 2.8), (0.62, 3.8), (0.78, 4.9),
+    ]
+    for nz, ang in nail_specs:
+        add_cyl(bm, (0, 0, nz), 0.0055, 0.0018, 0.18, segs=5, rot=(math.pi / 2, 0, ang), mat_idx=1)
+
+    # Strapped voltage battery pack on lower barrel (Z 0.25..0.44) + brass clamps + glowing arc leads
+    add_box(bm, (0.056, 0, 0.34), (0.056, 0.068, 0.165), mat_idx=1)
+    add_box(bm, (0.086, 0, 0.34), (0.012, 0.046, 0.11), mat_idx=4)  # glowing charge strip
+    add_ring(bm, (0, 0, 0.28), 0.058, 0.009, segs=10, tube_segs=4, mat_idx=3)
+    add_ring(bm, (0, 0, 0.40), 0.062, 0.009, segs=10, tube_segs=4, mat_idx=3)
+    add_cyl(bm, (0.045,  0.022, 0.49), 0.007, 0.007, 0.16, segs=5, rot=(0, -0.20, 0), mat_idx=4)
+    add_cyl(bm, (0.045, -0.022, 0.49), 0.007, 0.007, 0.16, segs=5, rot=(0, -0.20, 0), mat_idx=4)
+
+    return finalize_weapon("shock_bat", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 0.97),
+    })
+
+
+# === 15. MEDIEVAL GREATSWORD (<= 1,000 tris) ===
+def build_medieval_greatsword():
+    clear_scene()
+    P = make_palette_mats()
+    blood_steel = make_w11_mat("BloodSteelMat", "blood_steel", (118, 126, 138), metallic=0.88, rough_val=0.30, noise_amp=0.07, blood_mode=True, seed=11003)
+    mats = [P["wood"], P["brass"], P["worn_steel"], blood_steel, P["crimson"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Two-handed grip Z -0.24..0.14 + brass grip rings + faceted gothic pommel
+    add_cyl(bm, (0, 0, -0.05), 0.022, 0.024, 0.38, segs=8, mat_idx=0)
+    add_ring(bm, (0, 0, -0.05), 0.025, 0.007, segs=8, tube_segs=4, mat_idx=1)
+    add_cyl(bm, (0, 0, -0.27), 0.044, 0.024, 0.065, segs=8, mat_idx=1)
+    add_cyl(bm, (0, 0, -0.32), 0.012, 0.044, 0.045, segs=8, mat_idx=1)
+
+    # Ornate gilded gothic crossguard X -0.23..+0.23 at Z 0.155
+    add_box(bm, (0, 0, 0.155), (0.38, 0.048, 0.038), mat_idx=1)
+    for s in (-1.0, 1.0):
+        add_box(bm, (s * 0.21, 0, 0.185), (0.065, 0.036, 0.030), rot=(0, s * -0.55, 0), mat_idx=1)
+        add_cyl(bm, (s * 0.245, 0, 0.21), 0.022, 0.006, 0.045, segs=6, rot=(0, s * 0.9, 0), mat_idx=1)
+    # Central gothic crimson medallion on crossguard
+    add_box(bm, (0, 0, 0.155), (0.055, 0.060, 0.055), rot=(0, math.pi / 4, 0), mat_idx=4)
+
+    # Broad tapered diamond-section steel greatsword blade Z 0.17..1.42
+    sections = [
+        (0.17, 0.068, 0.018),
+        (0.36, 0.064, 0.016),
+        (0.76, 0.056, 0.014),
+        (1.16, 0.044, 0.011),
+        (1.34, 0.024, 0.007),
+    ]
+    rings = []
+    for sz, hw, ht in sections:
+        v_l = bm.verts.new((-hw, 0.0, sz))
+        v_f = bm.verts.new((0.0,  ht, sz))
+        v_r = bm.verts.new(( hw, 0.0, sz))
+        v_b = bm.verts.new((0.0, -ht, sz))
+        rings.append((v_l, v_f, v_r, v_b))
+    for i in range(len(rings) - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        for j in range(4):
+            j1 = (j + 1) % 4
+            f = bm.faces.new((r0[j], r1[j], r1[j1], r0[j1]))
+            f.material_index = 2
+    tip = bm.verts.new((0.0, 0.0, 1.44))
+    last = rings[-1]
+    for j in range(4):
+        j1 = (j + 1) % 4
+        f = bm.faces.new((last[j], tip, last[j1]))
+        f.material_index = 3
+    bm.faces.new(list(reversed(rings[0]))).material_index = 2
+
+    # Bloodied recessed fuller strip down center of both blade faces (Z 0.22..1.04)
+    add_box(bm, (0, 0, 0.63), (0.026, 0.026, 0.80), mat_idx=3)
+    # Parrying lugs (Parierhaken) at Z 0.36
+    for s in (-1.0, 1.0):
+        add_cyl(bm, (s * 0.088, 0, 0.36), 0.018, 0.004, 0.075, segs=6, rot=(0, s * 1.15, 0), mat_idx=1)
+
+    return finalize_weapon("medieval_greatsword", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 1.44),
+    })
+
+
+# === 16. FIREWORK CLUB (<= 1,000 tris) ===
+def build_firework_club():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["wood"], P["dark_steel"], P["crimson"], P["brass"], P["ember"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Heavy oak club Z -0.16..0.90
+    add_cyl(bm, (0, 0, -0.16), 0.032, 0.026, 0.05, segs=8, mat_idx=1)
+    add_cyl(bm, (0, 0,  0.10), 0.023, 0.032, 0.48, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0,  0.60), 0.032, 0.058, 0.54, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0,  0.89), 0.058, 0.044, 0.06, segs=8, mat_idx=1)
+
+    # 2 heavy brass strapping bands holding the 4 firework rockets
+    add_ring(bm, (0, 0, 0.48), 0.095, 0.012, segs=12, tube_segs=4, mat_idx=3)
+    add_ring(bm, (0, 0, 0.72), 0.102, 0.012, segs=12, tube_segs=4, mat_idx=3)
+
+    # 4 crimson/gold festive firework rockets strapped around club head + glowing ember fuses
+    for i in range(4):
+        ang = i * math.pi * 0.5 + math.pi * 0.25
+        rx, ry = math.cos(ang) * 0.076, math.sin(ang) * 0.076
+        # Rocket tube
+        add_cyl(bm, (rx, ry, 0.62), 0.028, 0.028, 0.34, segs=8, mat_idx=2)
+        # Gold/brass conical nosecone
+        add_cyl(bm, (rx, ry, 0.85), 0.032, 0.003, 0.13, segs=8, mat_idx=3)
+        # Glowing ember spark at nose tip + burning fuse at base
+        add_cyl(bm, (rx, ry, 0.92), 0.012, 0.003, 0.035, segs=6, mat_idx=4)
+        add_cyl(bm, (rx, ry, 0.42), 0.010, 0.018, 0.065, segs=6, mat_idx=4)
+        # Wooden stabilizer stick
+        add_cyl(bm, (rx * 1.15, ry * 1.15, 0.34), 0.005, 0.005, 0.24, segs=5, mat_idx=0)
+
+    return finalize_weapon("firework_club", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 0.94),
+    })
+
+
+# === 17. BUTCHER CLEAVER (<= 1,000 tris) ===
+def build_butcher_cleaver():
+    clear_scene()
+    P = make_palette_mats()
+    blood_steel = make_w11_mat("CleaverBloodSteelMat", "blood_steel", (118, 126, 138), metallic=0.88, rough_val=0.30, noise_amp=0.07, blood_mode=True, seed=11003)
+    mats = [P["wood"], P["dark_steel"], P["worn_steel"], blood_steel, P["brass"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Riveted full-tang wooden handle Z -0.15..0.16
+    add_box(bm, (0, 0, 0.005), (0.042, 0.030, 0.31), mat_idx=0)
+    add_box(bm, (-0.018, 0, 0.005), (0.012, 0.033, 0.315), mat_idx=1)  # full-tang spine
+    for rz in (-0.09, 0.0, 0.09):
+        add_cyl(bm, (0.003, 0, rz), 0.008, 0.008, 0.036, segs=6, rot=(math.pi / 2, 0, 0), mat_idx=4)
+    # Bolster collar between handle & blade
+    add_box(bm, (0.01, 0, 0.165), (0.068, 0.032, 0.030), mat_idx=1)
+
+    # Wide forged steel cleaver blade Z 0.18..0.72, X -0.025..0.21
+    # Built around a genuine pierced hanging hole centered at (0.145, 0, 0.63) with radius 0.026!
+    # Lower main blade slab (Z 0.18..0.58)
+    add_box(bm, (0.088, 0, 0.38), (0.225, 0.014, 0.40), mat_idx=2)
+    # Upper-left slab beside hanging hole (Z 0.58..0.72, X -0.025..0.115)
+    add_box(bm, (0.045, 0, 0.65), (0.140, 0.014, 0.14), mat_idx=2)
+    # Top bar above hanging hole (Z 0.665..0.72, X 0.115..0.20)
+    add_box(bm, (0.158, 0, 0.692), (0.086, 0.014, 0.056), mat_idx=2)
+    # Right bar beside hanging hole (Z 0.58..0.67, X 0.172..0.20)
+    add_box(bm, (0.186, 0, 0.625), (0.030, 0.014, 0.092), mat_idx=2)
+    # Reinforced forged spine along -X edge
+    add_box(bm, (-0.026, 0, 0.45), (0.018, 0.022, 0.545), mat_idx=1)
+    # Beveled blood-spattered razor cutting edge along +X (Z 0.18..0.71)
+    v_b0 = bm.verts.new((0.198,  0.007, 0.18))
+    v_b1 = bm.verts.new((0.198, -0.007, 0.18))
+    v_t0 = bm.verts.new((0.198,  0.007, 0.715))
+    v_t1 = bm.verts.new((0.198, -0.007, 0.715))
+    v_eb = bm.verts.new((0.236,  0.0,   0.195))
+    v_et = bm.verts.new((0.232,  0.0,   0.705))
+    for verts in (
+        (v_b0, v_eb, v_et, v_t0),
+        (v_b1, v_t1, v_et, v_eb),
+        (v_b0, v_b1, v_eb),
+        (v_t0, v_et, v_t1),
+    ):
+        bm.faces.new(verts).material_index = 3
+    # Hanging hole inner bevel ring
+    add_ring(bm, (0.145, 0, 0.625), 0.026, 0.007, segs=10, tube_segs=4, rot=(math.pi / 2, 0, 0), mat_idx=1)
+
+    return finalize_weapon("butcher_cleaver", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0.15, 0, 0.72),
+    })
+
+
+# === 18. RIOT BATON SHOCK (<= 1,000 tris) ===
+def build_riot_baton_shock():
+    clear_scene()
+    P = make_palette_mats()
+    mats = [P["dark_steel"], P["worn_steel"], P["brass"], P["crimson"], P["arc"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Ribbed tactical grip Z -0.14..0.12 + pommel cap
+    add_cyl(bm, (0, 0, -0.01), 0.024, 0.024, 0.26, segs=10, mat_idx=0)
+    add_cyl(bm, (0, 0, -0.155), 0.030, 0.024, 0.035, segs=10, mat_idx=1)
+    for rz in (-0.09, -0.04, 0.01, 0.06):
+        add_ring(bm, (0, 0, rz), 0.026, 0.005, segs=10, tube_segs=4, mat_idx=1)
+
+    # Tactical handguard D-loop protecting grip (X +0.075)
+    add_box(bm, (0.042, 0,  0.125), (0.095, 0.036, 0.022), mat_idx=0)
+    add_box(bm, (0.042, 0, -0.130), (0.090, 0.032, 0.020), mat_idx=0)
+    add_box(bm, (0.084, 0, -0.002), (0.020, 0.030, 0.265), mat_idx=0)
+
+    # Heavy security baton shaft Z 0.14..0.78 + brass collar + crimson power switch + side tonfa lug
+    add_cyl(bm, (0, 0, 0.46), 0.027, 0.029, 0.64, segs=10, mat_idx=0)
+    add_cyl(bm, (0, 0, 0.175), 0.034, 0.034, 0.045, segs=10, mat_idx=2)
+    add_box(bm, (0, 0.032, 0.24), (0.018, 0.014, 0.044), mat_idx=3)  # crimson arming switch
+    add_cyl(bm, (-0.065, 0, 0.23), 0.016, 0.018, 0.11, segs=8, rot=(0, math.pi / 2, 0), mat_idx=0)
+
+    # Flared stun head Z 0.78..0.88 + twin glowing arc-discharge prongs Z 0.88..1.04
+    add_cyl(bm, (0, 0, 0.82), 0.030, 0.048, 0.095, segs=10, mat_idx=1)
+    add_ring(bm, (0, 0, 0.865), 0.047, 0.008, segs=10, tube_segs=4, mat_idx=2)
+    for sx in (-0.030, 0.030):
+        add_box(bm, (sx, 0, 0.945), (0.016, 0.022, 0.145), mat_idx=1)
+        add_cyl(bm, (sx, 0, 1.025), 0.011, 0.003, 0.038, segs=6, mat_idx=4)
+    # Glowing electric arc bridge snapping between twin prongs
+    add_box(bm, (0, 0, 0.985), (0.052, 0.012, 0.014), rot=(0, 0.22, 0), mat_idx=4)
+    add_box(bm, (0, 0, 0.935), (0.050, 0.010, 0.012), rot=(0, -0.18, 0), mat_idx=4)
+
+    return finalize_weapon("riot_baton_shock", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 1.04),
+    })
+
+
+# === 19. REBAR MAUL (<= 1,000 tris) ===
+def build_rebar_maul():
+    clear_scene()
+    P = make_palette_mats()
+    concrete = make_w11_mat("CrackedConcreteMat", "concrete", (134, 136, 138), metallic=0.04, rough_val=0.88, noise_amp=0.14, crack_mode=True, seed=11004)
+    mats = [P["dark_steel"], P["wood"], concrete, P["worn_steel"], P["brass"]]  # 0,1,2,3,4
+    bm = bmesh.new()
+
+    # Main heavy steel rebar shaft Z -0.22..1.05 + grip wrap at (0,0,0)
+    add_cyl(bm, (0, 0, 0.42), 0.022, 0.022, 1.28, segs=8, mat_idx=0)
+    add_cyl(bm, (0, 0, 0.00), 0.029, 0.029, 0.28, segs=8, mat_idx=1)  # taped grip
+    add_cyl(bm, (0, 0, -0.23), 0.030, 0.022, 0.05, segs=8, mat_idx=3)
+
+    # 2 secondary twisted rebar rods braided alongside the main shaft + tie-wire collars
+    add_cyl(bm, ( 0.024,  0.014, 0.56), 0.012, 0.012, 0.86, segs=6, rot=( 0.04, -0.05, 0), mat_idx=3)
+    add_cyl(bm, (-0.022, -0.016, 0.60), 0.012, 0.012, 0.82, segs=6, rot=(-0.05,  0.04, 0), mat_idx=0)
+    for cz in (0.24, 0.52, 0.76):
+        add_ring(bm, (0, 0, cz), 0.036, 0.007, segs=8, tube_segs=4, mat_idx=4)
+
+    # Massive jagged chunk of cracked reinforced concrete impaled at top (Z 0.84..1.16)
+    add_box(bm, ( 0.00,  0.00, 0.99), (0.31, 0.22, 0.24), rot=( 0.06, -0.08,  0.10), mat_idx=2)
+    add_box(bm, ( 0.08,  0.03, 1.03), (0.22, 0.19, 0.21), rot=(-0.18,  0.24, -0.22), mat_idx=2)
+    add_box(bm, (-0.09, -0.02, 0.95), (0.21, 0.20, 0.20), rot=( 0.22, -0.19,  0.30), mat_idx=2)
+    add_box(bm, ( 0.02, -0.04, 1.07), (0.19, 0.16, 0.14), rot=(-0.14,  0.12,  0.42), mat_idx=2)
+
+    # Bent protruding steel rebar spikes jutting out of the broken concrete slab
+    for pos, rot, ln in (
+        (( 0.16,  0.04, 1.08), ( 0.35,  0.85, 0.0), 0.22),
+        ((-0.17, -0.03, 1.01), (-0.25, -0.95, 0.0), 0.20),
+        (( 0.04,  0.12, 1.06), (-0.90,  0.25, 0.0), 0.18),
+        ((-0.03, -0.11, 0.94), ( 0.95, -0.20, 0.0), 0.17),
+        (( 0.02,  0.01, 1.18), ( 0.18, -0.22, 0.0), 0.18),
+    ):
+        add_cyl(bm, pos, 0.011, 0.008, ln, segs=6, rot=rot, mat_idx=3)
+
+    return finalize_weapon("rebar_maul", bm, mats, {
+        "Anchor_Grip": (0, 0, 0),
+        "Anchor_Tip": (0, 0, 1.24),
+    })
+
+
 if __name__ == "__main__":
     import sys
+    wave11_only = "--wave11" in sys.argv
     wave10_only = "--wave10" in sys.argv
-    if wave10_only:
+    if wave11_only:
+        RENDER_DIR = "/tmp/wintermall_w11_renders"
+        os.makedirs(RENDER_DIR, exist_ok=True)
+        print("=== Wave 11 Final 7 Hero Combo-Weapon GLB Generator (20/20 = 100%!) ===")
+        builders = [
+            ("frost_gloves",        build_frost_gloves),
+            ("shock_bat",           build_shock_bat),
+            ("medieval_greatsword", build_medieval_greatsword),
+            ("firework_club",       build_firework_club),
+            ("butcher_cleaver",     build_butcher_cleaver),
+            ("riot_baton_shock",    build_riot_baton_shock),
+            ("rebar_maul",          build_rebar_maul),
+        ]
+        tri_limit = 1000
+    elif wave10_only:
         RENDER_DIR = "/tmp/wintermall_w10_renders"
         os.makedirs(RENDER_DIR, exist_ok=True)
         print("=== Wave 10 Hero Combo-Weapon GLB Generator (6 New Weapons -> 13/20 Total) ===")
@@ -1051,6 +1484,7 @@ if __name__ == "__main__":
             ("blizzard_staff",     build_blizzard_staff),
             ("cryo_hammer",        build_cryo_hammer),
         ]
+        tri_limit = 1100
     else:
         print("=== Wave 5 Hero Combo-Weapon GLB Generator ===")
         builders = [
@@ -1061,8 +1495,9 @@ if __name__ == "__main__":
             ("sledge_grenade", build_sledge_grenade),
             ("volt_spear",     build_volt_spear),
         ]
+        tri_limit = 1100
     for name, fn in builders:
         path, tris = fn()
-        assert tris <= 1100, f"{name} exceeded 1100 tris ({tris})"
+        assert tris <= tri_limit, f"{name} exceeded {tri_limit} tris ({tris})"
     render_weapon_showcase([n for n, _ in builders])
-    print("=== ALL 6 HERO WEAPON GLBs & RENDERS COMPLETE ===")
+    print(f"=== ALL {len(builders)} HERO WEAPON GLBs & RENDERS COMPLETE ===")

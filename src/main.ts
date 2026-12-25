@@ -820,7 +820,7 @@ declare global {
         chainLightningWorked: boolean;
         hasBlackKnightModel: boolean;
       };
-      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8" | "stampede_rainer_w10" | "atrium_tobi_w10" | "crate_smash_w10" | "s23_action_w10") => TelemetrySnapshot;
+      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8" | "stampede_rainer_w10" | "atrium_tobi_w10" | "crate_smash_w10" | "s23_action_w10" | "atrium_w11" | "medieval_w11" | "shopping_w11") => TelemetrySnapshot;
       auditScene: () => {
         transmissionCount: number;
         weaponCount: number;
@@ -845,7 +845,7 @@ const __ALLOW_QA_HOOK__ =
 if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady]);
-    return hOk && zOk && wCount === 13 && pCount === 25;
+    return hOk && zOk && wCount === 20 && pCount === 25;
   },
   getStats: () => {
     const info = renderer.info;
@@ -1043,6 +1043,50 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       ui.setMode("workbench");
       showcaseCamLock = { pos: new THREE.Vector3(wb.pos[0] + 3.2, 2.4, wb.pos[2] - 3.2), look: new THREE.Vector3(wb.pos[0], 1.2, wb.pos[2]) };
       stepFrame(0.016, true);
+    } else if (angle === "atrium_w11") {
+      ui.setMode("playing");
+      weaponIndex = 0; // Flammenschwert
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(3.2, 0, 12.8), Math.PI * 0.92);
+      player.attackDuration = 0.34;
+      player.attackTimer = 0.14;
+      player.attackIsHeavy = true;
+      gore.spawnFireWave(new THREE.Vector3(2.8, 0, 11.4), new THREE.Vector3(-0.2, 0, -0.95));
+      showcaseCamLock = { pos: new THREE.Vector3(6.8, 3.3, 18.6), look: new THREE.Vector3(0.0, 4.4, 0.0) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
+    } else if (angle === "medieval_w11") {
+      ui.setMode("playing");
+      const gsIdx = COMBO_WEAPONS.findIndex((w) => w.id === "medieval_greatsword");
+      weaponIndex = gsIdx >= 0 ? gsIdx : 0;
+      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+      player.teleport(new THREE.Vector3(25.0, 0, -25.0), -Math.PI * 0.75);
+      player.attackDuration = 0.34;
+      player.attackTimer = 0.16;
+      player.attackIsHeavy = true;
+      const knight = zombies.spawnZombie("boss_black_knight", "medieval_wing", new THREE.Vector3(28.2, 0, -28.2), "Schwarzer Ritter (Maniac)");
+      if (knight) knight.mesh.rotation.y = Math.PI * 0.25;
+      gore.spawnHitBurst(new THREE.Vector3(26.9, 1.35, -26.9), new THREE.Vector3(0.6, 0.3, -0.6), "fire", true, false);
+      showcaseCamLock = { pos: new THREE.Vector3(21.2, 2.55, -21.8), look: new THREE.Vector3(28.2, 1.5, -28.2) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
+    } else if (angle === "shopping_w11") {
+      ui.setMode("playing");
+      const rmIdx = COMBO_WEAPONS.findIndex((w) => w.id === "rebar_maul");
+      weaponIndex = rmIdx >= 0 ? rmIdx : 0;
+      player.equipWeapon(COMBO_WEAPONS[weaponIndex]);
+      player.teleport(new THREE.Vector3(33.2, 0, -0.8), Math.PI * 0.42);
+      player.attackDuration = 0.34;
+      player.attackTimer = 0.16;
+      player.attackIsHeavy = true;
+      const rainer = zombies.spawnZombie("retail_clerk", "shopping_gallery", new THREE.Vector3(36.2, 0, -1.6), "Filialleiter «Rabatt-Rainer»");
+      if (rainer) rainer.mesh.rotation.y = -Math.PI * 0.55;
+      ui.showPaTicker("MALL-PA: 90 % Räumungsverkauf in der Shopping Gallery — Filialleiter Rabatt-Rainer dreht völlig durch!", 12.0);
+      ui.showToast("EVENT-ZIEL: Besiege Filialleiter Rabatt-Rainer & sichere das Rabatt-Terminal!");
+      gore.spawnHitBurst(new THREE.Vector3(35.0, 1.3, -1.2), new THREE.Vector3(0.6, 0.3, -0.2), "ice", false, false);
+      showcaseCamLock = { pos: new THREE.Vector3(29.8, 2.35, 3.6), look: new THREE.Vector3(35.6, 1.35, -1.8) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
     } else if (angle === "stampede_rainer_w10") {
       ui.setMode("playing");
       const scytheIdx = COMBO_WEAPONS.findIndex((w) => w.id === "thermite_scythe");

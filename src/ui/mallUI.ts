@@ -235,12 +235,16 @@ export class MallUI {
         display: flex; flex-wrap: wrap; gap: 8px 14px;
       }
       .wm-toast {
-        position: absolute; top: 14%; left: 50%; transform: translateX(-50%);
+        position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%);
         background: rgba(16, 18, 28, 0.94); color: #ffd27d;
         border: 1.5px solid #ffd27d; border-radius: 10px;
-        padding: 8px 16px; font-weight: 800; font-size: 13px;
-        display: none; z-index: 45; max-width: 86vw; text-align: center;
+        padding: 7px 16px; font-weight: 800; font-size: 13px; line-height: 1.3;
+        display: none; z-index: 45; max-width: min(620px, 84vw); text-align: center;
+        white-space: normal; overflow-wrap: break-word;
         box-shadow: 0 10px 28px rgba(0,0,0,0.65);
+      }
+      @media (max-height: 460px) {
+        .wm-toast { bottom: 68px; padding: 5px 12px; font-size: 11px; max-width: 78vw; }
       }
       .wm-wheel {
         position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -268,16 +272,17 @@ export class MallUI {
         transition: transform 0.9s ease-out, opacity 0.9s ease-out;
       }
       .wm-pa-ticker {
-        align-self: center; display: none; align-items: center; gap: 8px;
+        align-self: center; display: none; align-items: center; justify-content: center; gap: 8px;
         background: linear-gradient(90deg, rgba(168, 28, 36, 0.88), rgba(18, 22, 34, 0.92), rgba(168, 28, 36, 0.88));
-        border: 1px solid rgba(255, 210, 125, 0.65); border-radius: 999px;
-        padding: 4px 14px; font-size: 12px; font-weight: 800; color: #fff6dc;
-        letter-spacing: 0.03em; max-width: min(680px, 86vw);
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        border: 1px solid rgba(255, 210, 125, 0.65); border-radius: 14px;
+        padding: 6px 14px; font-size: 12px; font-weight: 800; color: #fff6dc;
+        letter-spacing: 0.03em; max-width: min(640px, 76vw);
+        white-space: normal; line-height: 1.3; text-align: center;
+        overflow-wrap: break-word;
         box-shadow: 0 4px 16px rgba(0,0,0,0.55);
       }
       @media (max-height: 460px) {
-        .wm-pa-ticker { padding: 2px 10px; font-size: 10px; max-width: 72vw; }
+        .wm-pa-ticker { padding: 4px 10px; font-size: 10px; max-width: min(560px, 74vw); }
       }
       .wm-medal {
         position: absolute; top: 66px; left: 50%; transform: translateX(-50%);
