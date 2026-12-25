@@ -82,7 +82,7 @@ export class ZombieSystem {
   private readonly group = new THREE.Group();
   private readonly contactShadows: THREE.InstancedMesh;
   private readonly maxEntities = 64;
-  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight", THREE.Group>> = {};
+  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino", THREE.Group>> = {};
   private readonly burnVfxPool: { emitter: VolumetricFireEmitter; ownerId: number | null }[] = [];
   private readonly _hitPos = new THREE.Vector3();
   private readonly _impactDir = new THREE.Vector3();
@@ -125,7 +125,7 @@ export class ZombieSystem {
     this.spawnInitialMallPopulation();
 
     const loader = new GLTFLoader();
-    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight", url: string) =>
+    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino", url: string) =>
       new Promise<boolean>((resolve) => {
         loader.load(
           url,
@@ -151,6 +151,8 @@ export class ZombieSystem {
       loadOne("staff", "./models/zombie_staff.glb"),
       loadOne("boss", "./models/boss_maniac.glb"),
       loadOne("black_knight", "./models/boss_black_knight.glb"),
+      loadOne("evo_stalker", "./models/zombie_evo_stalker.glb"),
+      loadOne("boss_chef_gino", "./models/boss_chef_gino.glb"),
     ]).then((results) => {
       // Upgrade already-spawned zombies seamlessly to sculpted Blender GLBs
       for (const z of this.entities) {
@@ -161,8 +163,10 @@ export class ZombieSystem {
     });
   }
 
-  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" {
+  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" {
     if (archetype === "boss_black_knight") return "black_knight";
+    if (archetype === "food_chef" && isBoss) return "boss_chef_gino";
+    if (archetype === "evo") return "evo_stalker";
     if (isBoss) return "boss";
     if (
       archetype === "food_chef" ||
@@ -206,7 +210,7 @@ export class ZombieSystem {
               sm.envMapIntensity = 1.4;
               applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.68 : 0.44, 2.4);
             }
-            if (cm.name.includes("UniformMat") || cm.name.includes("CoatMat")) {
+            if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
               sm.color.setHex(spec.shirtColor);
             }
             return cm;
@@ -218,7 +222,7 @@ export class ZombieSystem {
             sm.envMapIntensity = 1.4;
             applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.68 : 0.44, 2.4);
           }
-          if (cm.name.includes("UniformMat") || (key === "shopper" && cm.name.includes("CoatMat"))) {
+          if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
             sm.color.setHex(spec.shirtColor);
           }
           mesh.material = cm;
@@ -229,9 +233,18 @@ export class ZombieSystem {
       }
     });
 
-    // Outstretched zombie arm pose (separate shoulder pivots -> zero coat stretching!)
-    if (nodes.ArmL) nodes.ArmL.rotation.x = 0.88;
-    if (nodes.ArmR) nodes.ArmR.rotation.x = 0.88;
+    // Distinct archetype limb poses (separate shoulder pivots -> zero mesh stretching!)
+    if (key === "evo_stalker") {
+      if (nodes.Torso) nodes.Torso.rotation.x = 0.24;
+      if (nodes.ArmL) nodes.ArmL.rotation.x = 1.08;
+      if (nodes.ArmR) nodes.ArmR.rotation.x = 1.08;
+    } else if (key === "boss_chef_gino") {
+      if (nodes.ArmL) nodes.ArmL.rotation.x = 0.62;
+      if (nodes.ArmR) nodes.ArmR.rotation.x = 1.18;
+    } else {
+      if (nodes.ArmL) nodes.ArmL.rotation.x = 0.88;
+      if (nodes.ArmR) nodes.ArmR.rotation.x = 0.88;
+    }
 
     z.mesh.add(clone);
     // Boss GLB is already 2.15m tall; normalize scale nicely
@@ -459,6 +472,7 @@ export class ZombieSystem {
 
     // 3. West: Festive Food Court (STRICTLY Shop-Matched Food Court Chefs & Baristas!)
     spawnInWing("food_court", ["food_chef", "food_chef", "food_barista", "food_barista", "food_chef", "food_barista"]);
+    this.spawnZombie("food_chef", "food_court", new THREE.Vector3(-37.5, 0, 0.2), "Chefkoch «Flammen-Gino»");
 
     // 4. North-East: Medieval Christmas Wing (Medieval Reenactors + BLACK KNIGHT MANIAC BOSS)
     spawnInWing("medieval_wing", ["medieval_reenactor", "medieval_reenactor", "evo", "brute", "boss_black_knight"]);
@@ -798,7 +812,8 @@ export class ZombieSystem {
       const inRenderRange = dist < 32 || (z.isBoss && dist < 44);
       z.mesh.visible = inRenderRange;
       if (!inRenderRange) continue;
-      const visibleNow = z.isBoss ? dist < 32 : (dist < 16.5 && visibleRegularCount < 6);
+      const regCap = playerPos.y > 3.0 ? 3 : 5;
+      const visibleNow = z.isBoss ? dist < 30 : (dist < 16.5 && visibleRegularCount < regCap);
       if (visibleNow && !z.isBoss) visibleRegularCount++;
       z.mesh.visible = visibleNow;
       if (!visibleNow) {

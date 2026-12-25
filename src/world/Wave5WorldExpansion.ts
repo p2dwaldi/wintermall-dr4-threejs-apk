@@ -367,25 +367,47 @@ function loadMilaMallProps(
     },
   ];
 
+  const mDummy = new THREE.Object3D();
+  const mFinal = new THREE.Matrix4();
   const tasks = specs.map(
     (sp) =>
       new Promise<boolean>((resolve) => {
         loader.load(
           sp.url,
           (gltf) => {
+            gltf.scene.updateMatrixWorld(true);
+            const prims: { geo: THREE.BufferGeometry; mat: THREE.Material; localMat: THREE.Matrix4 }[] = [];
             gltf.scene.traverse((obj) => {
               if ((obj as THREE.Mesh).isMesh) {
                 const m = obj as THREE.Mesh;
-                m.castShadow = true;
-                m.receiveShadow = true;
                 ensureUV2(m.geometry);
+                const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+                if (mat) prims.push({ geo: m.geometry, mat, localMat: m.matrixWorld.clone() });
               }
             });
+            const byTarget = new Map<THREE.Group, typeof sp.placements>();
             for (const pl of sp.placements) {
-              const inst = gltf.scene.clone(true);
-              inst.position.set(pl.pos[0], pl.pos[1], pl.pos[2]);
-              inst.rotation.set(pl.rx ?? 0, pl.ry, pl.rz ?? 0);
-              pl.target.add(inst);
+              let arr = byTarget.get(pl.target);
+              if (!arr) { arr = []; byTarget.set(pl.target, arr); }
+              arr.push(pl);
+            }
+            for (const [target, list] of byTarget.entries()) {
+              for (const pr of prims) {
+                const inst = new THREE.InstancedMesh(pr.geo, pr.mat, list.length);
+                inst.castShadow = true;
+                inst.receiveShadow = true;
+                for (let i = 0; i < list.length; i++) {
+                  const pl = list[i];
+                  mDummy.position.set(pl.pos[0], pl.pos[1], pl.pos[2]);
+                  mDummy.rotation.set(pl.rx ?? 0, pl.ry, pl.rz ?? 0);
+                  mDummy.scale.set(1, 1, 1);
+                  mDummy.updateMatrix();
+                  mFinal.multiplyMatrices(mDummy.matrix, pr.localMat);
+                  inst.setMatrixAt(i, mFinal);
+                }
+                inst.instanceMatrix.needsUpdate = true;
+                target.add(inst);
+              }
             }
             resolve(true);
           },
@@ -401,7 +423,7 @@ function loadMilaMallProps(
 /**
  * 4. Compact, Atmospheric, Distance-Culled Exterior Districts (parking_lot, film_backlot, holiday_market)
  */
-function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; flickerMats: THREE.MeshStandardMaterial[]; parkingGroup: THREE.Group } {
+function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; flickerMats: THREE.MeshStandardMaterial[]; parkingGroup: THREE.Group; backlotGroup: THREE.Group; marketGroup: THREE.Group } {
   const chunks: CulledChunk[] = [];
   const flickerMats: THREE.MeshStandardMaterial[] = [];
   const dummy = new THREE.Object3D();
@@ -411,9 +433,18 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   parking.name = "Exterior_ParkingLot";
   parking.add(makeExitPortal(-14, 51.5, 0, "PARKING EXIT", "BLACK FRIDAY LOT"));
 
+  const asphaltTex = getPBRTextures("snowyAsphalt", 12, 8);
   const snowAsphalt = new THREE.Mesh(
     ensureUV2(new THREE.PlaneGeometry(74, 46)),
-    new THREE.MeshStandardMaterial({ color: 0x262e3c, roughness: 0.86, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({
+      map: asphaltTex.map,
+      normalMap: asphaltTex.normalMap,
+      roughnessMap: asphaltTex.roughnessMap,
+      aoMap: asphaltTex.aoMap,
+      color: 0xdbe6f4,
+      roughness: 0.82,
+      metalness: 0.06,
+    })
   );
   snowAsphalt.rotation.x = -Math.PI / 2;
   snowAsphalt.position.set(-16, -0.02, 74);
@@ -433,26 +464,32 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   patchInst.instanceMatrix.needsUpdate = true;
   parking.add(patchInst);
 
-  const carPos: [number, number, number, boolean][] = [
-    [-26, 62, 0.35, false], [-8, 66, -0.55, true], [-34, 73, 1.2, false], [-18, 76, 0.15, true],
-    [4, 65, -0.9, false], [-2, 79, 0.85, false], [-38, 84, -0.3, true], [-22, 87, 1.5, false],
-    [-6, 89, -1.1, false], [10, 77, 0.42, true],
-  ];
-  const carBodyInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(4.2, 0.88, 1.9)), new THREE.MeshStandardMaterial({ color: 0x3b485c, metalness: 0.62, roughness: 0.44 }), carPos.length);
-  const carTopInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(2.3, 0.65, 1.65)), new THREE.MeshStandardMaterial({ color: 0x161d2b, metalness: 0.35, roughness: 0.22 }), carPos.length);
-  carPos.forEach(([cx, cz, ry, flipped], i) => {
-    dummy.position.set(cx, flipped ? 0.62 : 0.56, cz);
-    dummy.rotation.set(flipped ? Math.PI * 0.82 : 0, ry, flipped ? 0.2 : 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    carBodyInst.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(cx, flipped ? 0.35 : 1.22, cz);
-    dummy.updateMatrix();
-    carTopInst.setMatrixAt(i, dummy.matrix);
+  // Subtle emissive headlight cones on 3 abandoned running CC0 sedans (1 DrawCall!)
+  const beamGeo = ensureUV2(new THREE.ConeGeometry(1.15, 5.2, 8, 1, true));
+  beamGeo.rotateX(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffe4a8,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
   });
-  carBodyInst.instanceMatrix.needsUpdate = true;
-  carTopInst.instanceMatrix.needsUpdate = true;
-  parking.add(carBodyInst, carTopInst);
+  const beamInst = new THREE.InstancedMesh(beamGeo, beamMat, 3);
+  const beamCoords: [number, number, number][] = [
+    [-26, 62, 0.35],
+    [-34, 73, 1.2],
+    [4, 65, -0.9],
+  ];
+  beamCoords.forEach(([bx, bz, ry], i) => {
+    dummy.position.set(bx + Math.sin(ry) * 4.4, 0.65, bz + Math.cos(ry) * 4.4);
+    dummy.rotation.set(0, ry, 0);
+    dummy.scale.set(1, 0.45, 1);
+    dummy.updateMatrix();
+    beamInst.setMatrixAt(i, dummy.matrix);
+  });
+  beamInst.instanceMatrix.needsUpdate = true;
+  parking.add(beamInst);
 
   const plowG = new THREE.Group();
   plowG.position.set(-16, 0, 68.5);
@@ -503,9 +540,18 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   backlot.name = "Exterior_FilmBacklot";
   backlot.add(makeExitPortal(52.5, 0, -Math.PI / 2, "STUDIO BACKLOT", "EAST EXTERIOR"));
 
+  const backlotTex = getPBRTextures("snowyAsphalt", 8, 10);
   const backlotFloor = new THREE.Mesh(
     ensureUV2(new THREE.PlaneGeometry(46, 54)),
-    new THREE.MeshStandardMaterial({ color: 0x2a303b, roughness: 0.84, metalness: 0.08 })
+    new THREE.MeshStandardMaterial({
+      map: backlotTex.map,
+      normalMap: backlotTex.normalMap,
+      roughnessMap: backlotTex.roughnessMap,
+      aoMap: backlotTex.aoMap,
+      color: 0xc8d4e4,
+      roughness: 0.84,
+      metalness: 0.08,
+    })
   );
   backlotFloor.rotation.x = -Math.PI / 2;
   backlotFloor.position.set(76, -0.02, 0);
@@ -542,16 +588,7 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   craneArm.rotation.z = 0.34;
   backlot.add(ramp, craneArm);
 
-  const crateInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(1.3, 1.3, 1.3)), braceMat, 10);
-  for (let i = 0; i < 10; i++) {
-    dummy.position.set(64 + (i % 4) * 6.5, 0.65 + (i >= 7 ? 1.3 : 0), -9 + (i % 3) * 8.5);
-    dummy.rotation.set(0, i * 0.5, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    crateInst.setMatrixAt(i, dummy.matrix);
-  }
-  crateInst.instanceMatrix.needsUpdate = true;
-  backlot.add(crateInst);
+  // Backlot storage crates furnished by upgraded CC0 PBR+AO storage_crate.glb
 
   parent.add(backlot);
   chunks.push({ zone: "film_backlot", group: backlot, center: new THREE.Vector3(76, 0, 0), cullRadius: 56 });
@@ -561,9 +598,18 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   market.name = "Exterior_HolidayMarket";
   market.add(makeExitPortal(0, -52.5, Math.PI, "HOLIDAY MARKET", "NORTH PLAZA"));
 
+  const mktTex = getPBRTextures("snowyAsphalt", 10, 8);
   const mktFloor = new THREE.Mesh(
     ensureUV2(new THREE.PlaneGeometry(54, 42)),
-    new THREE.MeshStandardMaterial({ color: 0x2a3342, roughness: 0.85 })
+    new THREE.MeshStandardMaterial({
+      map: mktTex.map,
+      normalMap: mktTex.normalMap,
+      roughnessMap: mktTex.roughnessMap,
+      aoMap: mktTex.aoMap,
+      color: 0xd4e2f2,
+      roughness: 0.84,
+      metalness: 0.05,
+    })
   );
   mktFloor.rotation.x = -Math.PI / 2;
   mktFloor.position.set(0, -0.02, -74);
@@ -617,7 +663,309 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   parent.add(market);
   chunks.push({ zone: "holiday_market", group: market, center: new THREE.Vector3(0, 0, -75), cullRadius: 56 });
 
-  return { chunks, flickerMats, parkingGroup: parking };
+  return { chunks, flickerMats, parkingGroup: parking, backlotGroup: backlot, marketGroup: market };
+}
+
+
+interface CC0Placement {
+  target: THREE.Group;
+  pos: [number, number, number];
+  ry: number;
+  scale?: number;
+  rx?: number;
+  rz?: number;
+  tint?: number;
+}
+
+/**
+ * 5. Wave 6: Drop-In of 16.Jana's 12 Upgraded PBR+AO CC0 Props via per-primitive InstancedMesh batching!
+ * Keeps Draw Calls ultra-low (e.g. 10 Parking Lot sedans = 5 DC total, 24 Food Court chairs = 1 DC total!).
+ */
+function loadCC0Props(
+  atriumParent: THREE.Group,
+  outerRing: THREE.Group,
+  wingGroups: Record<string, THREE.Group>,
+  parkingGroup: THREE.Group,
+  backlotGroup: THREE.Group,
+  marketGroup: THREE.Group
+): Promise<number> {
+  const loader = new GLTFLoader();
+
+  // Build Food Court 8 tables + 24 chairs (3 chairs per table, slight Black-Friday chaos angles)
+  const fcTables: CC0Placement[] = [];
+  const fcChairs: CC0Placement[] = [];
+  const fcBaseX = -38.5;
+  for (let row = 0; row < 4; row++) {
+    const tx = fcBaseX - 6.0 + row * 4.2;
+    for (const side of [-2.4, 2.4]) {
+      const tz = side;
+      const rotJitter = ((row * 3 + (side > 0 ? 1 : 0)) % 3 - 1) * 0.08;
+      fcTables.push({ target: wingGroups.food_court, pos: [tx, 0, tz], ry: rotJitter, scale: 2.0 });
+      fcChairs.push({ target: wingGroups.food_court, pos: [tx - 0.55, 0, tz - 0.92], ry: 0.15 + rotJitter, scale: 2.0 });
+      fcChairs.push({ target: wingGroups.food_court, pos: [tx + 0.55, 0, tz - 0.92], ry: -0.22 + rotJitter, scale: 2.0 });
+      const tipped = row === 1 && side < 0;
+      fcChairs.push({
+        target: wingGroups.food_court,
+        pos: [tx, 0, tz + 0.98],
+        ry: Math.PI + rotJitter * 2,
+        rx: tipped ? 1.25 : 0,
+        scale: 2.0,
+      });
+    }
+  }
+
+  // Build 10 Real CC0 Parking Lot Sedans in 4 weathered colors (5 DC total!)
+  const carColors = [0xf08c96, 0x9ec8f2, 0x8cd0b0, 0xf2f6fc];
+  const sedanLayout: [number, number, number, boolean][] = [
+    [-26, 62, 0.35, false], [-8, 66, -0.55, false], [-34, 73, 1.2, false], [-18, 76, 0.15, true],
+    [4, 65, -0.9, false], [-2, 79, 0.85, false], [-38, 84, -0.3, false], [-22, 87, 1.5, false],
+    [-6, 89, -1.1, false], [10, 77, 0.42, true],
+  ];
+  const sedanPlacements: CC0Placement[] = sedanLayout.map(([cx, cz, ry, angled], i) => ({
+    target: parkingGroup,
+    pos: [cx, 0, cz],
+    ry,
+    rz: angled ? 0.14 : 0,
+    scale: 1.7,
+    tint: carColors[i % carColors.length],
+  }));
+
+  const specs: { url: string; placements: CC0Placement[] }[] = [
+    {
+      url: "./models/cc0/mall_cash_register.glb",
+      placements: [
+        // Atrium Holiday Kiosks + Shopping Gallery + Santa Plaza
+        { target: atriumParent, pos: [11.2, 0.92, -9.8], ry: -0.78, scale: 0.72 },
+        { target: atriumParent, pos: [-11.2, 0.92, -9.8], ry: 0.78, scale: 0.72 },
+        { target: wingGroups.shopping_gallery, pos: [33.5, 0.0, -4.2], ry: 0, scale: 1.85 },
+        { target: wingGroups.shopping_gallery, pos: [41.5, 0.0, -4.2], ry: 0, scale: 1.85 },
+        { target: wingGroups.shopping_gallery, pos: [37.5, 0.0, 4.2], ry: Math.PI, scale: 1.85 },
+        { target: wingGroups.santa_plaza, pos: [-5.1, 0.0, -33.5], ry: Math.PI / 2, scale: 1.8 },
+        { target: wingGroups.santa_plaza, pos: [5.1, 0.0, -33.5], ry: -Math.PI / 2, scale: 1.8 },
+      ],
+    },
+    {
+      url: "./models/cc0/mall_shop_shelf.glb",
+      placements: [
+        // Shopping Gallery & Santa Plaza retail walls
+        { target: wingGroups.shopping_gallery, pos: [31.2, 0, -6.2], ry: 0, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [36.2, 0, -6.2], ry: 0, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [41.2, 0, -6.2], ry: 0, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [31.2, 0, 6.2], ry: Math.PI, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [36.2, 0, 6.2], ry: Math.PI, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [41.2, 0, 6.2], ry: Math.PI, scale: 2.0 },
+        { target: wingGroups.santa_plaza, pos: [-6.4, 0, -38.5], ry: Math.PI / 2, scale: 2.0 },
+        { target: wingGroups.santa_plaza, pos: [6.4, 0, -38.5], ry: -Math.PI / 2, scale: 2.0 },
+      ],
+    },
+    { url: "./models/cc0/foodcourt_table.glb", placements: fcTables },
+    { url: "./models/cc0/foodcourt_chair.glb", placements: fcChairs },
+    {
+      url: "./models/cc0/atrium_potted_plant.glb",
+      placements: [
+        // Atrium ring walkways (8) + Outer Promenade Ring (8)
+        ...Array.from({ length: 8 }, (_, i) => {
+          const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+          return { target: atriumParent, pos: [Math.cos(a) * 18.2, 0, Math.sin(a) * 18.2] as [number, number, number], ry: -a, scale: 2.0 };
+        }),
+        ...Array.from({ length: 8 }, (_, i) => {
+          const a = (i / 8) * Math.PI * 2;
+          return { target: outerRing, pos: [Math.cos(a) * 45.2, 0, Math.sin(a) * 45.2] as [number, number, number], ry: -a, scale: 2.0 };
+        }),
+      ],
+    },
+    {
+      url: "./models/cc0/mall_trashcan.glb",
+      placements: [
+        { target: atriumParent, pos: [6.5, 0, 15.8], ry: 0.4, scale: 2.0 },
+        { target: atriumParent, pos: [-6.5, 0, 15.8], ry: -0.4, scale: 2.0 },
+        { target: atriumParent, pos: [15.8, 0, -6.5], ry: 1.2, scale: 2.0 },
+        { target: atriumParent, pos: [-15.8, 0, -6.5], ry: -1.2, scale: 2.0 },
+        { target: outerRing, pos: [33.5, 0, 33.5], ry: 0.78, scale: 2.0 },
+        { target: outerRing, pos: [-33.5, 0, 33.5], ry: -0.78, scale: 2.0 },
+        { target: outerRing, pos: [33.5, 0, -33.5], ry: 2.35, scale: 2.0 },
+        { target: outerRing, pos: [-33.5, 0, -33.5], ry: -2.35, scale: 2.0 },
+        { target: wingGroups.food_court, pos: [-31.0, 0, -5.2], ry: 0, scale: 2.0 },
+        { target: wingGroups.food_court, pos: [-45.0, 0, 5.2], ry: Math.PI, scale: 2.0 },
+        { target: wingGroups.security_shelter, pos: [-23.5, 0, 22.0], ry: 0.8, scale: 2.0 },
+        { target: wingGroups.shopping_gallery, pos: [30.5, 0, 4.6], ry: -0.3, scale: 2.0 },
+      ],
+    },
+    {
+      url: "./models/cc0/mall_christmas_tree.glb",
+      placements: [
+        { target: atriumParent, pos: [-16.2, 0, 4.8], ry: 0.3, scale: 1.25 },
+        { target: atriumParent, pos: [16.2, 0, 4.8], ry: -0.3, scale: 1.25 },
+        { target: wingGroups.santa_plaza, pos: [-5.6, 0, -45.5], ry: 0.4, scale: 1.35 },
+        { target: wingGroups.santa_plaza, pos: [5.6, 0, -45.5], ry: -0.4, scale: 1.35 },
+        { target: marketGroup, pos: [-9.5, 0, -64.0], ry: 0.2, scale: 1.4 },
+        { target: marketGroup, pos: [9.5, 0, -64.0], ry: -0.5, scale: 1.4 },
+        { target: marketGroup, pos: [0.0, 0, -75.0], ry: 0.9, scale: 1.6 },
+      ],
+    },
+    {
+      url: "./models/cc0/mall_snowman.glb",
+      placements: [
+        { target: wingGroups.santa_plaza, pos: [-3.8, 0, -42.5], ry: 0.35, scale: 1.2 },
+        { target: wingGroups.santa_plaza, pos: [3.8, 0, -42.5], ry: -0.35, scale: 1.2 },
+        { target: marketGroup, pos: [-7.0, 0, -70.5], ry: 0.5, scale: 1.25 },
+        { target: marketGroup, pos: [7.0, 0, -70.5], ry: -0.5, scale: 1.25 },
+        { target: marketGroup, pos: [-4.0, 0, -82.0], ry: 0.15, scale: 1.15 },
+      ],
+    },
+    {
+      url: "./models/cc0/mall_gift_present.glb",
+      placements: [
+        ...Array.from({ length: 8 }, (_, i) => {
+          const a = (i / 8) * Math.PI * 2 + 0.25;
+          const r = 4.6 + (i % 2) * 0.9;
+          return { target: atriumParent, pos: [Math.cos(a) * r, 0, Math.sin(a) * r] as [number, number, number], ry: a * 1.4, scale: 1.15 + (i % 3) * 0.2 };
+        }),
+        { target: wingGroups.santa_plaza, pos: [-2.4, 0, -44.0], ry: 0.3, scale: 1.25 },
+        { target: wingGroups.santa_plaza, pos: [2.4, 0, -44.0], ry: -0.6, scale: 1.35 },
+        { target: wingGroups.santa_plaza, pos: [-1.5, 0, -45.2], ry: 1.1, scale: 1.1 },
+        { target: wingGroups.santa_plaza, pos: [1.5, 0, -45.2], ry: 0.8, scale: 1.2 },
+        { target: marketGroup, pos: [-2.2, 0, -74.5], ry: 0.4, scale: 1.3 },
+        { target: marketGroup, pos: [2.2, 0, -74.5], ry: -0.4, scale: 1.2 },
+        { target: marketGroup, pos: [0.0, 0, -73.0], ry: 0.9, scale: 1.4 },
+      ],
+    },
+    {
+      url: "./models/cc0/storage_crate.glb",
+      placements: [
+        // Security Shelter supply stacks
+        { target: wingGroups.security_shelter, pos: [-26.2, 0, 29.8], ry: 0.2, scale: 1.35 },
+        { target: wingGroups.security_shelter, pos: [-27.4, 0, 30.8], ry: -0.35, scale: 1.35 },
+        { target: wingGroups.security_shelter, pos: [-26.6, 0.96, 30.2], ry: 0.5, scale: 1.25 },
+        { target: wingGroups.security_shelter, pos: [-31.0, 0, 25.2], ry: 0.78, scale: 1.35 },
+        // Film-Set Backlot (replaces plain brown boxes!)
+        ...Array.from({ length: 10 }, (_, i) => ({
+          target: backlotGroup,
+          pos: [64 + (i % 4) * 6.5, i >= 7 ? 1.05 : 0, -9 + (i % 3) * 8.5] as [number, number, number],
+          ry: i * 0.55,
+          scale: 1.5,
+        })),
+        // Holiday Market Loading Dock behind delivery truck
+        { target: marketGroup, pos: [-4.8, 0, -85.0], ry: 0.2, scale: 1.4 },
+        { target: marketGroup, pos: [4.8, 0, -85.0], ry: -0.3, scale: 1.4 },
+        { target: marketGroup, pos: [-4.8, 1.0, -85.0], ry: 0.55, scale: 1.3 },
+        { target: marketGroup, pos: [5.5, 0, -86.2], ry: 0.1, scale: 1.4 },
+      ],
+    },
+    { url: "./models/cc0/parking_sedan.glb", placements: sedanPlacements },
+    {
+      url: "./models/cc0/parking_traffic_cone.glb",
+      placements: [
+        // Framing Mall Parking Exit, Snowplow & Barricades
+        { target: parkingGroup, pos: [-19.5, 0, 54.5], ry: 0, scale: 1.2 },
+        { target: parkingGroup, pos: [-16.5, 0, 55.2], ry: 0.4, scale: 1.2 },
+        { target: parkingGroup, pos: [-11.5, 0, 55.2], ry: -0.3, scale: 1.2 },
+        { target: parkingGroup, pos: [-8.5, 0, 54.5], ry: 0.2, scale: 1.2 },
+        { target: parkingGroup, pos: [-21.0, 0, 67.0], ry: 0.1, scale: 1.2 },
+        { target: parkingGroup, pos: [-19.5, 0, 70.5], ry: 0.5, scale: 1.2 },
+        { target: parkingGroup, pos: [-12.0, 0, 71.2], ry: -0.2, scale: 1.2 },
+        { target: parkingGroup, pos: [-10.5, 0, 66.5], ry: 0.3, scale: 1.2 },
+        { target: parkingGroup, pos: [-28.5, 0, 69.0], ry: 0, scale: 1.2 },
+        { target: parkingGroup, pos: [-4.0, 0, 72.5], ry: 0.8, scale: 1.2 },
+        { target: backlotGroup, pos: [57.5, 0, -4.5], ry: 0.2, scale: 1.2 },
+        { target: backlotGroup, pos: [57.5, 0, 4.5], ry: -0.2, scale: 1.2 },
+        { target: marketGroup, pos: [-4.5, 0, -56.0], ry: 0, scale: 1.2 },
+        { target: marketGroup, pos: [4.5, 0, -56.0], ry: 0, scale: 1.2 },
+      ],
+    },
+  ];
+
+  const dummy = new THREE.Object3D();
+  const finalMat = new THREE.Matrix4();
+  const colorTmp = new THREE.Color();
+
+  const tasks = specs.map(
+    (sp) =>
+      new Promise<boolean>((resolve) => {
+        loader.load(
+          sp.url,
+          (gltf) => {
+            gltf.scene.updateMatrixWorld(true);
+            const prims: { geo: THREE.BufferGeometry; mat: THREE.Material; localMat: THREE.Matrix4 }[] = [];
+            gltf.scene.traverse((obj) => {
+              if ((obj as THREE.Mesh).isMesh) {
+                const m = obj as THREE.Mesh;
+                ensureUV2(m.geometry);
+                const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+                if (mat) {
+                  prims.push({ geo: m.geometry, mat, localMat: m.matrixWorld.clone() });
+                }
+              }
+            });
+
+            // Group placements by target chunk so distance culling stays 100% intact!
+            const byTarget = new Map<THREE.Group, CC0Placement[]>();
+            for (const pl of sp.placements) {
+              let arr = byTarget.get(pl.target);
+              if (!arr) {
+                arr = [];
+                byTarget.set(pl.target, arr);
+              }
+              arr.push(pl);
+            }
+
+            for (const [target, list] of byTarget.entries()) {
+              const hasTint = list.some((p) => p.tint !== undefined);
+              for (const pr of prims) {
+                const useMat = pr.mat.clone();
+                const sm = useMat as THREE.MeshStandardMaterial;
+                if (sm.isMeshStandardMaterial) {
+                  sm.envMapIntensity = 1.65;
+                  if (sp.url.includes("parking_sedan")) {
+                    sm.color.setHex(0xffffff);
+                    sm.emissive.setHex(0x24344d);
+                    sm.emissiveIntensity = 0.42;
+                    sm.roughness = 0.44;
+                    sm.metalness = 0.25;
+                  } else if (sp.url.includes("foodcourt_table")) {
+                    sm.color.setHex(0xf0dec6);
+                    sm.emissive.setHex(0x2b2016);
+                    sm.emissiveIntensity = 0.28;
+                  } else if (sp.url.includes("foodcourt_chair")) {
+                    sm.color.setHex(0xd8b48a);
+                    sm.emissive.setHex(0x261b12);
+                    sm.emissiveIntensity = 0.26;
+                  } else if (sp.url.includes("parking_traffic_cone")) {
+                    sm.emissive.setHex(0x4a2208);
+                    sm.emissiveIntensity = 0.32;
+                  }
+                }
+                const inst = new THREE.InstancedMesh(pr.geo, useMat, list.length);
+                inst.castShadow = true;
+                inst.receiveShadow = true;
+                for (let i = 0; i < list.length; i++) {
+                  const pl = list[i];
+                  const sc = pl.scale ?? 1;
+                  dummy.position.set(pl.pos[0], pl.pos[1], pl.pos[2]);
+                  dummy.rotation.set(pl.rx ?? 0, pl.ry, pl.rz ?? 0);
+                  dummy.scale.set(sc, sc, sc);
+                  dummy.updateMatrix();
+                  finalMat.multiplyMatrices(dummy.matrix, pr.localMat);
+                  inst.setMatrixAt(i, finalMat);
+                  if (hasTint) {
+                    colorTmp.setHex(pl.tint ?? 0xffffff);
+                    inst.setColorAt(i, colorTmp);
+                  }
+                }
+                inst.instanceMatrix.needsUpdate = true;
+                if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+                target.add(inst);
+              }
+            }
+            resolve(true);
+          },
+          undefined,
+          () => resolve(false)
+        );
+      })
+  );
+
+  return Promise.all(tasks).then((res) => res.filter(Boolean).length);
 }
 
 export function buildWave5WorldExpansion(
@@ -645,8 +993,10 @@ export function buildWave5WorldExpansion(
   }
 
   buildElenaVignettes(parent, wingGroups, contactShadows);
-  const { chunks: extChunks, flickerMats, parkingGroup } = buildExteriorDistricts(parent);
-  const propsReady = loadMilaMallProps(parent, wingGroups, parkingGroup);
+  const { chunks: extChunks, flickerMats, parkingGroup, backlotGroup, marketGroup } = buildExteriorDistricts(parent);
+  const milaReady = loadMilaMallProps(parent, wingGroups, parkingGroup);
+  const cc0Ready = loadCC0Props(parent, outerRing, wingGroups, parkingGroup, backlotGroup, marketGroup);
+  const propsReady = Promise.all([milaReady, cc0Ready]).then(([a, b]) => a + b);
   wingChunks.push({ zone: "shopping_gallery", group: outerRing, center: new THREE.Vector3(0, 0, 0), cullRadius: -24 });
   return { chunks: [...wingChunks, ...extChunks], flickerMats, propsReady };
 }

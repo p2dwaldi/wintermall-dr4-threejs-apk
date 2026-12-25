@@ -629,7 +629,7 @@ declare global {
         chainLightningWorked: boolean;
         hasBlackKnightModel: boolean;
       };
-      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel") => TelemetrySnapshot;
+      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel") => TelemetrySnapshot;
       auditScene: () => {
         transmissionCount: number;
         weaponCount: number;
@@ -649,7 +649,7 @@ declare global {
 window.__WINTERMALL_QA__ = {
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady]);
-    return hOk && zOk && wCount === 7 && pCount === 4;
+    return hOk && zOk && wCount === 7 && pCount === 16;
   },
   getStats: () => {
     const info = renderer.info;
@@ -832,6 +832,51 @@ window.__WINTERMALL_QA__ = {
       showcaseCamLock = { pos: new THREE.Vector3(0, 3.6, 20.5), look: new THREE.Vector3(0, 4.2, 0) };
       zombies.update(0.001, player.position, world, true, gore);
       stepFrame(0.016, true);
+    } else if (angle === "atrium_w6") {
+      ui.setMode("playing");
+      // Equip frost_halberd and frame richly furnished Atrium + Shopping Gallery entrance (CC0 plants, trashcans, gifts, trees, Mila kiosk + CC0 cash register, Elena snowdrift)
+      const halIdx = COMBO_WEAPONS.findIndex(w => w.id === "frost_halberd");
+      if (halIdx >= 0) { weaponIndex = halIdx; player.equipWeapon(COMBO_WEAPONS[halIdx]); }
+      player.teleport(new THREE.Vector3(6.8, 0, 8.2), 0.72);
+      showcaseCamLock = { pos: new THREE.Vector3(-1.5, 4.1, 16.8), look: new THREE.Vector3(14.5, 1.6, -2.5) };
+      zombies.update(0.001, player.position, world, true, gore);
+      stepFrame(0.016, true);
+    } else if (angle === "food_court_gino") {
+      ui.setMode("playing");
+      weaponIndex = 0; // Flammenschwert
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(-33.8, 0, 0.2), -Math.PI / 2);
+      player.attackDuration = 0.34;
+      player.attackTimer = 0.18;
+      player.attackIsHeavy = true;
+      // Ensure Mini-Boss Chefkoch Flammen-Gino & an Evo Stalker are right in front of Hank amidst CC0 tables/chairs & Mila food counters!
+      let gino = zombies.entities.find(z => z.alive && z.archetype === "food_chef" && z.isBoss);
+      if (!gino) {
+        gino = zombies.spawnZombie("food_chef", "food_court", new THREE.Vector3(-37.8, 0, -0.4), "Chefkoch «Flammen-Gino»") ?? undefined;
+      }
+      if (gino) {
+        gino.position.set(-37.6, 0, -0.3);
+        gino.mesh.position.copy(gino.position);
+        gino.yaw = Math.PI / 2;
+        gino.mesh.rotation.y = gino.yaw;
+        gino.burnTimer = 3.5;
+      }
+      const stalker = zombies.spawnZombie("evo", "food_court", new THREE.Vector3(-36.4, 0, 1.55));
+      if (stalker) {
+        stalker.yaw = Math.PI * 0.65;
+        stalker.mesh.rotation.y = stalker.yaw;
+      }
+      gore.spawnHitBurst(new THREE.Vector3(-36.9, 1.3, 0.2), new THREE.Vector3(-1, 0.35, 0), "fire", true, true);
+      gore.spawnFloorDecal(-36.5, 0, -0.2, 0.85);
+      gore.spawnFloorDecal(-35.6, 0, 1.1, 0.72);
+      comboJuice.streakCount = 19;
+      comboJuice.streakTimer = 3.6;
+      comboJuice.activeTierLabel = "FEUER-TAIFUN (1.75×)";
+      comboJuice.activeTierColor = "#ff7a1a";
+      ui.spawnPopup("CHEFKOCH FLAMMEN-GINO! +120 PP", "#ff7a1a");
+      showcaseCamLock = { pos: new THREE.Vector3(-29.8, 2.8, 3.8), look: new THREE.Vector3(-37.8, 1.45, -0.2) };
+      zombies.update(0.001, player.position, world, true, gore);
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
     } else if (angle === "atrium_w5") {
       ui.setMode("playing");
       // Equip new Hero Weapon (tesla_axe, index 2) and frame Elena's Broken Skylight Snowdrift + Mila's Holiday Kiosk & Carts!
@@ -846,7 +891,7 @@ window.__WINTERMALL_QA__ = {
       const sawIdx = COMBO_WEAPONS.findIndex(w => w.id === "candy_chainsaw");
       if (sawIdx >= 0) { weaponIndex = sawIdx; player.equipWeapon(COMBO_WEAPONS[sawIdx]); }
       player.teleport(new THREE.Vector3(-15.5, 0, 63.0), 0.15);
-      showcaseCamLock = { pos: new THREE.Vector3(-9.5, 5.4, 54.5), look: new THREE.Vector3(-17.5, 1.5, 70.5) };
+      showcaseCamLock = { pos: new THREE.Vector3(-5.8, 4.8, 56.2), look: new THREE.Vector3(-19.5, 1.3, 69.5) };
       zombies.update(0.001, player.position, world, true, gore);
       stepFrame(0.016, true);
     } else if (angle === "film_backlot") {

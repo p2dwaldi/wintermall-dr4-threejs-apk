@@ -115,7 +115,8 @@ type TexturePreset =
   | "fabricDark"
   | "pineFoliage"
   | "giftWrap"
-  | "festiveBanner";
+  | "festiveBanner"
+  | "snowyAsphalt";
 
 
 const POLYHAVEN_MAP: Partial<Record<TexturePreset, { prefix: string; tint?: string }>> = {
@@ -222,7 +223,8 @@ export function getPBRTextures(
     fabricDark: 113,
     pineFoliage: 131,
     giftWrap: 149,
-    festiveBanner: 163
+    festiveBanner: 163,
+    snowyAsphalt: 917
   };
   const seed = seedMap[preset];
 
@@ -377,6 +379,32 @@ export function getPBRTextures(
         }
         ao = 0.80 + n * 0.18;
         h = 0.45 + n * 0.2;
+      } else if (preset === "snowyAsphalt") {
+        // Weathered dark winter parking-lot asphalt with aggregate grit, faded stall lines & snow drifts
+        const grit = valueNoise(nx * 92, ny * 92, seed + 5);
+        const macro = fbm(nx * 6, ny * 6, seed + 17, 4);
+        const crack = Math.abs(fbm(nx * 14, ny * 14, seed + 41, 3) - 0.5);
+        const snowMask = Math.max(0, Math.min(1, (macro - 0.49) * 3.8));
+        const stallLine = (Math.abs(nx - 0.08) < 0.016 || Math.abs(nx - 0.92) < 0.016) && ny > 0.1 && ny < 0.9;
+        let ar = 36 + grit * 24 + macro * 14;
+        let ag = 42 + grit * 24 + macro * 16;
+        let ab = 54 + grit * 26 + macro * 18;
+        if (crack < 0.025) { ar *= 0.55; ag *= 0.55; ab *= 0.58; }
+        if (stallLine) {
+          ar = ar * 0.35 + 215 * 0.65;
+          ag = ag * 0.35 + 188 * 0.65;
+          ab = ab * 0.35 + 96 * 0.65;
+        }
+        // Blend windswept cold snow/frost over asphalt
+        const sr = 205 + grit * 24;
+        const sg = 222 + grit * 20;
+        const sb = 242 + grit * 12;
+        r = ar * (1 - snowMask) + sr * snowMask;
+        g = ag * (1 - snowMask) + sg * snowMask;
+        b = ab * (1 - snowMask) + sb * snowMask;
+        rough = (0.84 - grit * 0.12) * (1 - snowMask) + (0.68 + grit * 0.18) * snowMask;
+        ao = crack < 0.025 ? 0.52 : (0.76 + grit * 0.16 + snowMask * 0.08);
+        h = 0.35 + grit * 0.25 + snowMask * 0.38 - (crack < 0.025 ? 0.28 : 0);
       }
 
       aImg.data[idx] = Math.max(0, Math.min(255, Math.round(r)));

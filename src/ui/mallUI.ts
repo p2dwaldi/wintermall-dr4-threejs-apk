@@ -338,7 +338,7 @@ export class MallUI {
           <div class="wm-bar"><div id="wm-dur-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#1d5e3a,#ffd27d);"></div></div>
           <div style="display:flex;justify-content:space-between;font-size:12px;color:#cfd6e4;margin-top:2px;">
             <span id="wm-dur-txt">Haltbarkeit 100%</span>
-            <span>LB Rad · RB Nächste</span>
+            <span>[Bumper L] Rad · [Bumper R] Nächste</span>
           </div>
           <div id="wm-charge-wrap" class="wm-bar" style="display:none;height:5px;margin-top:3px;">
             <div id="wm-charge-fill" class="wm-bar-fill" style="background:#ff7b29;"></div>
@@ -825,16 +825,16 @@ export class MallUI {
           <div class="wm-title">Pause & Optionen</div>
           <div class="wm-subtitle">Spieler-ID: ${this.playerId} · 2-Datei-HMAC-SHA-256-Save · Zero-Touch</div>
           <div class="wm-menu-list">
-            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "A" : ""}</span></div>`).join("")}
+            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "▶" : ""}</span></div>`).join("")}
           </div>
-          <div class="wm-hint"><span>D-Pad ↑/↓ Wählen</span><span>A Bestätigen</span><span>B / Start Zurück</span></div>
+          <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bestätigen]</span><span>[Zurück / Menü]</span></div>
         </div>
       `;
     } else if (this.mode === "map") {
       this.overlayEl.innerHTML = `
         <div class="wm-panel" style="text-align:center;">
           <div class="wm-title">Mall-Übersichtskarte (${this.mapFloor})</div>
-          <div class="wm-subtitle">D-Pad ←/→ oder Y: Etage wechseln (EG / OG1) · B / Karte: Schliessen</div>
+          <div class="wm-subtitle">[Steuerkreuz ←/→] Etage wechseln (EG / OG1) · [Zurück / Karte] Schliessen</div>
           <canvas id="wm-fullmap" width="360" height="360" style="width:min(360px,52dvh);height:min(360px,52dvh);margin:10px auto;display:block;border-radius:50%;border:2px solid rgba(255,210,125,0.5);"></canvas>
           <div class="wm-hint" style="justify-content:center;">
             <span>● Gold: Hank</span><span>◆ Gelb: Event</span><span>☠ Rot: Boss</span><span>▬ Gold: Rolltreppe</span>
@@ -848,7 +848,7 @@ export class MallUI {
       this.overlayEl.innerHTML = `
         <div class="wm-panel">
           <div class="wm-title">Mall-Raids & Medaillen (${done}/${params.quests.length})</div>
-          <div class="wm-subtitle">Medaillen freigeschaltet: ${params.progress.medals.length} / 8 · B / D-Pad ↓: Schliessen</div>
+          <div class="wm-subtitle">Medaillen freigeschaltet: ${params.progress.medals.length} / 8 · [Zurück / Steuerkreuz ↓] Schliessen</div>
           <div class="wm-menu-list">
             ${params.quests.map(q => `
               <div class="wm-item ${q.completed ? "" : "active"}">
@@ -880,11 +880,11 @@ export class MallUI {
       this.overlayEl.innerHTML = `
         <div class="wm-panel">
           <div class="wm-title">GM-Kontrollmenü</div>
-          <div class="wm-subtitle"><span class="wm-badge" style="background:rgba(168,28,36,0.45);border-color:#ff6b6b;">GM AUTORISIERT · ${this.playerId}</span> · LB+RB+LT+RT (0.6s)</div>
+          <div class="wm-subtitle"><span class="wm-badge" style="background:rgba(168,28,36,0.45);border-color:#ff6b6b;">GM AUTORISIERT · ${this.playerId}</span> · Alle 4 Schultertasten (0.6s)</div>
           <div class="wm-menu-list">
-            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "A" : ""}</span></div>`).join("")}
+            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "▶" : ""}</span></div>`).join("")}
           </div>
-          <div class="wm-hint"><span>D-Pad ↑/↓ Wählen</span><span>A Auslösen</span><span>B Schliessen</span></div>
+          <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bestätigen] Auslösen</span><span>[Zurück] Schliessen</span></div>
         </div>
       `;
     }

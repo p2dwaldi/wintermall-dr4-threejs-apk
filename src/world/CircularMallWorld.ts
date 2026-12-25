@@ -60,6 +60,11 @@ export const STAIR_RAMPS: RampDef[] = [
 export class CircularMallWorld {
   public readonly group = new THREE.Group();
   public readonly dirLight: THREE.DirectionalLight;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly _indoorSky = new THREE.Color(0x1b2638);
+  private readonly _indoorGround = new THREE.Color(0x121620);
+  private readonly _outdoorSky = new THREE.Color(0x638bc2);
+  private readonly _outdoorGround = new THREE.Color(0x222c3f);
   public readonly pointLights: THREE.PointLight[] = [];
   private lightShafts: THREE.Mesh[] = [];
   private treeStar!: THREE.Mesh;
@@ -86,8 +91,8 @@ export class CircularMallWorld {
     scene.background = new THREE.Color(0x121620);
 
     // Lower Hemisphere ambient fill by ~38% (0.34 -> 0.21) so OG1 balcony shadows drop into rich midnight #121620 / #1B2638
-    const hemi = new THREE.HemisphereLight(0x1b2638, 0x121620, 0.21);
-    this.group.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0x1b2638, 0x121620, 0.21);
+    this.group.add(this.hemiLight);
 
     // Main skylight DirectionalLight with tight PCFSoftShadowMap frustum
     this.dirLight = new THREE.DirectionalLight(0xffcf94, 1.38);
@@ -727,12 +732,7 @@ export class CircularMallWorld {
         rCounter.position.set(6.5, 0.58, 2);
         wg.add(rCounter);
 
-        // 8 Food Court seating tables
-        for (let row = 0; row < 4; row++) {
-          const z = -8 + row * 5.2;
-          tableMatrices.push(toWorld(-2.4, 0.45, z, 0, 1.2, 1.0, 1.2));
-          tableMatrices.push(toWorld(2.4, 0.45, z, 0, 1.2, 1.0, 1.2));
-        }
+        // Food Court seating clusters furnished by upgraded CC0 PBR+AO foodcourt_table.glb & foodcourt_chair.glb
       } else if (wing.id === "medieval_wing") {
         // Stone Gothic Arch Pillars + Banquet Tables + Armor Display Pedestals
         for (let i = 0; i < 3; i++) {
@@ -1348,6 +1348,13 @@ export class CircularMallWorld {
     this.dirLight.target.position.set(playerPos.x, 0, playerPos.z);
     this.dirLight.position.set(playerPos.x + 14, 30, playerPos.z + 10);
     this.dirLight.target.updateMatrixWorld();
+
+    // Soft cold winter moonlight fill outdoors (Parking Lot / Film Backlot / Holiday Market) without extra lights
+    const distFromCenter = Math.hypot(playerPos.x, playerPos.z);
+    const outBlend = THREE.MathUtils.clamp((distFromCenter - 49) / 8, 0, 1);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.21, 0.64, outBlend);
+    this.hemiLight.color.lerpColors(this._indoorSky, this._outdoorSky, outBlend);
+    this.hemiLight.groundColor.lerpColors(this._indoorGround, this._outdoorGround, outBlend);
 
     if (this.snowMesh && this.snowPositions.length > 0) {
       for (let i = 0; i < this.snowPositions.length; i++) {
