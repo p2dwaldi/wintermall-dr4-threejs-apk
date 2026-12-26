@@ -119,18 +119,19 @@ export const WEATHER_TIME_PRESETS: Record<WeatherTimePresetId, WeatherTimePreset
 
 
 export const WAVE22_ZONE_LOOKDEV = {
-  atrium:           { exposure: 0.96, fogHex: 0x141B29, fogDensity: 0.0108, hemiSky: 0x90C6F2, hemiGround: 0x3F2D1B, hemiInt: 0.70, keyHex: 0xFFE0B0, keyInt: 1.08, rimHex: 0xD4AF6A, rimStr: 0.32 },
-  food_court:       { exposure: 0.98, fogHex: 0x1E1713, fogDensity: 0.0092, hemiSky: 0xFFC973, hemiGround: 0x382316, hemiInt: 0.76, keyHex: 0xFFD28A, keyInt: 1.12, rimHex: 0xFF9E44, rimStr: 0.30 },
-  gallery:          { exposure: 0.95, fogHex: 0x171E2C, fogDensity: 0.0120, hemiSky: 0x98CBEF, hemiGround: 0x332924, hemiInt: 0.68, keyHex: 0xF5DEC0, keyInt: 1.02, rimHex: 0x9AD2F5, rimStr: 0.32 },
-  forbidden_shop:   { exposure: 0.94, fogHex: 0x161B26, fogDensity: 0.0132, hemiSky: 0x8EBCE0, hemiGround: 0x262022, hemiInt: 0.62, keyHex: 0xE8C9A4, keyInt: 0.96, rimHex: 0xD49B2A, rimStr: 0.34 },
-  security_shelter: { exposure: 0.99, fogHex: 0x1D1814, fogDensity: 0.0078, hemiSky: 0xFFD18A, hemiGround: 0x3B281A, hemiInt: 0.80, keyHex: 0xFFD79A, keyInt: 1.05, rimHex: 0xFFB85C, rimStr: 0.28 },
-  staff_corridor:   { exposure: 0.91, fogHex: 0x131D1B, fogDensity: 0.0170, hemiSky: 0x7AA89A, hemiGround: 0x1C2220, hemiInt: 0.55, keyHex: 0xB8DCD0, keyInt: 0.84, rimHex: 0x7CC4AE, rimStr: 0.34 },
-  loading_bay:      { exposure: 0.92, fogHex: 0x17212E, fogDensity: 0.0152, hemiSky: 0x86A9C9, hemiGround: 0x212832, hemiInt: 0.60, keyHex: 0xB5D1EB, keyInt: 0.92, rimHex: 0x8EB8DC, rimStr: 0.35 },
-  ug_basement:      { exposure: 0.88, fogHex: 0x150F13, fogDensity: 0.0205, hemiSky: 0x7D4449, hemiGround: 0x1E1B20, hemiInt: 0.56, keyHex: 0xB06A6E, keyInt: 0.72, rimHex: 0xC83840, rimStr: 0.38 },
-  biohazard_bunker: { exposure: 0.89, fogHex: 0x1A1811, fogDensity: 0.0190, hemiSky: 0xB89342, hemiGround: 0x1D1F1B, hemiInt: 0.52, keyHex: 0xD9B25F, keyInt: 0.82, rimHex: 0xD9A436, rimStr: 0.38 },
-  parking_night:    { exposure: 0.95, fogHex: 0x101B2D, fogDensity: 0.0132, hemiSky: 0x8AC4F2, hemiGround: 0x26364D, hemiInt: 0.74, keyHex: 0x9ECBFF, keyInt: 1.08, rimHex: 0x9CD4FF, rimStr: 0.38 },
-  parking_storm:    { exposure: 0.91, fogHex: 0x243245, fogDensity: 0.0230, hemiSky: 0xA8C6DF, hemiGround: 0x344254, hemiInt: 0.80, keyHex: 0xB9D4EB, keyInt: 0.88, rimHex: 0xCBE4FA, rimStr: 0.42 },
-  parking_dawn:     { exposure: 1.01, fogHex: 0x282534, fogDensity: 0.0102, hemiSky: 0xF0B98D, hemiGround: 0x354863, hemiInt: 0.86, keyHex: 0xFFCAA0, keyInt: 1.26, rimHex: 0xFFD1A3, rimStr: 0.35 },
+  // Wave 24 Gritty DR4 (Willamette Memorial Megaplex) Mood: deep shadows, cool midnight skylight vs warm neon storefronts!
+  atrium:           { exposure: 0.89, fogHex: 0x0C111C, fogDensity: 0.0124, hemiSky: 0x5682B4, hemiGround: 0x1A1614, hemiInt: 0.38, keyHex: 0xE8C89E, keyInt: 1.18, rimHex: 0x9ABCE0, rimStr: 0.30 },
+  food_court:       { exposure: 0.90, fogHex: 0x15100D, fogDensity: 0.0108, hemiSky: 0xD49E5A, hemiGround: 0x1E1510, hemiInt: 0.42, keyHex: 0xF0BE78, keyInt: 1.16, rimHex: 0xE88B3C, rimStr: 0.28 },
+  gallery:          { exposure: 0.89, fogHex: 0x0F1522, fogDensity: 0.0132, hemiSky: 0x628CB8, hemiGround: 0x1C1816, hemiInt: 0.38, keyHex: 0xDEC4A4, keyInt: 1.08, rimHex: 0x84B6DF, rimStr: 0.30 },
+  forbidden_shop:   { exposure: 0.88, fogHex: 0x0E121B, fogDensity: 0.0145, hemiSky: 0x5C84AA, hemiGround: 0x181416, hemiInt: 0.36, keyHex: 0xD4B28A, keyInt: 1.02, rimHex: 0xC48A28, rimStr: 0.32 },
+  security_shelter: { exposure: 0.92, fogHex: 0x16120F, fogDensity: 0.0092, hemiSky: 0xD8AE74, hemiGround: 0x221A14, hemiInt: 0.48, keyHex: 0xEAC084, keyInt: 1.08, rimHex: 0xE5A254, rimStr: 0.26 },
+  staff_corridor:   { exposure: 0.88, fogHex: 0x0D1413, fogDensity: 0.0180, hemiSky: 0x5C887B, hemiGround: 0x141918, hemiInt: 0.36, keyHex: 0x9EC4B8, keyInt: 0.90, rimHex: 0x6AA894, rimStr: 0.32 },
+  loading_bay:      { exposure: 0.89, fogHex: 0x101824, fogDensity: 0.0160, hemiSky: 0x6488AC, hemiGround: 0x161C24, hemiInt: 0.38, keyHex: 0x9EBAD6, keyInt: 0.96, rimHex: 0x7CA6CA, rimStr: 0.32 },
+  ug_basement:      { exposure: 0.86, fogHex: 0x110B0E, fogDensity: 0.0215, hemiSky: 0x6B383D, hemiGround: 0x161418, hemiInt: 0.38, keyHex: 0xA45C60, keyInt: 0.78, rimHex: 0xB83238, rimStr: 0.36 },
+  biohazard_bunker: { exposure: 0.88, fogHex: 0x14130D, fogDensity: 0.0195, hemiSky: 0x9C7C38, hemiGround: 0x161814, hemiInt: 0.36, keyHex: 0xC8A252, keyInt: 0.88, rimHex: 0xC89432, rimStr: 0.36 },
+  parking_night:    { exposure: 0.90, fogHex: 0x0B1322, fogDensity: 0.0140, hemiSky: 0x5E92C4, hemiGround: 0x182232, hemiInt: 0.42, keyHex: 0x8AB8EC, keyInt: 1.14, rimHex: 0x86BCEB, rimStr: 0.34 },
+  parking_storm:    { exposure: 0.88, fogHex: 0x192434, fogDensity: 0.0235, hemiSky: 0x7E9DB8, hemiGround: 0x222C3A, hemiInt: 0.48, keyHex: 0x9EBBD4, keyInt: 0.94, rimHex: 0xB2CEE6, rimStr: 0.38 },
+  parking_dawn:     { exposure: 0.94, fogHex: 0x1E1B28, fogDensity: 0.0110, hemiSky: 0xC89874, hemiGround: 0x243246, hemiInt: 0.54, keyHex: 0xE6B48C, keyInt: 1.24, rimHex: 0xE6B892, rimStr: 0.32 },
 } as const;
 
 export interface SceneLookdevPreset {

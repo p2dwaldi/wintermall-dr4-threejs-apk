@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { InputState, WeaponDef } from "../types";
 import { CircularMallWorld } from "../world/CircularMallWorld";
-import { ensureUV2, getContactShadowTexture, getPBRTextures, getCharacterMicroDetailBump } from "../world/proceduralTextures";
+import { ensureUV2, getContactShadowTexture, getPBRTextures, getCharacterMicroDetailBump, tuneCharacterMaterialRealism } from "../world/proceduralTextures";
 import { buildWeaponMesh, updateWeaponVFX } from "../weapons/comboWeapons";
 import { applyFresnelRim } from "../render/fresnelRim";
 import { SwingArcTrail } from "../vfx/volumetricFireVFX";
@@ -254,10 +254,8 @@ export class HankPlayer {
               for (const m of mats) {
                 const sm = m as THREE.MeshStandardMaterial;
                 if (sm && sm.isMeshStandardMaterial) {
-                  sm.envMapIntensity = 1.22;
-                  if (!sm.bumpMap && !isMicroDetail) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.022; }
-                  applyFresnelRim(sm, 0xffd1a3, 0.32, 2.5);
-                  sm.needsUpdate = true;
+                  tuneCharacterMaterialRealism(sm);
+                  applyFresnelRim(sm, 0xffd1a3, 0.24, 2.8);
                 }
               }
             }

@@ -7,7 +7,7 @@ import { CircularMallWorld, WINGS } from "../world/CircularMallWorld";
 import { DR4GoreSystem } from "../vfx/dr4GoreSystem";
 import { applyFresnelRim } from "../render/fresnelRim";
 import { VolumetricFireEmitter } from "../vfx/volumetricFireVFX";
-import { ensureUV2, getContactShadowTexture, getPBRTextures, getCharacterMicroDetailBump } from "../world/proceduralTextures";
+import { ensureUV2, getContactShadowTexture, getPBRTextures, getCharacterMicroDetailBump, tuneCharacterMaterialRealism } from "../world/proceduralTextures";
 
 export interface ZombieEntity {
   burnVfx?: VolumetricFireEmitter;
@@ -273,9 +273,9 @@ export class ZombieSystem {
             const cm = m.clone();
             const sm = cm as THREE.MeshStandardMaterial;
             if (sm.isMeshStandardMaterial) {
-              sm.envMapIntensity = 1.18;
-              if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.024; }
-              applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.38 : 0.28, 2.4);
+              tuneCharacterMaterialRealism(sm);
+              if (!z.isBoss) sm.color.multiplyScalar(0.84);
+              applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.30 : 0.22, 2.6);
               z.hitMaterials.push(sm);
             }
             if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
@@ -287,9 +287,9 @@ export class ZombieSystem {
           const cm = mesh.material.clone();
           const sm = cm as THREE.MeshStandardMaterial;
           if (sm.isMeshStandardMaterial) {
-            sm.envMapIntensity = 1.18;
-            if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.024; }
-            applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.38 : 0.28, 2.4);
+            tuneCharacterMaterialRealism(sm);
+            if (!z.isBoss) sm.color.multiplyScalar(0.84);
+            applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.30 : 0.22, 2.6);
             z.hitMaterials.push(sm);
           }
           if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {

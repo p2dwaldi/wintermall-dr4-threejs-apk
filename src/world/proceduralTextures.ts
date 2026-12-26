@@ -201,31 +201,31 @@ export function createTerrazzoMarbleTextures(size = 512): {
   const tiles = 4;
   const step = size / tiles;
 
-  // 1) Grout base (matte)
-  aCtx.fillStyle = "#6B5F50";
+  // 1) Wave 24 Gritty DR4 Dark Slate Mall Terrazzo grout base (matte charcoal)
+  aCtx.fillStyle = "#20242c";
   aCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = "rgb(200,200,200)"; // roughness ~0.78
+  rCtx.fillStyle = "rgb(235,235,235)"; // roughness ~0.92
   rCtx.fillRect(0, 0, size, size);
-  oCtx.fillStyle = "rgb(142,142,142)";
+  oCtx.fillStyle = "rgb(108,108,108)";
   oCtx.fillRect(0, 0, size, size);
-  height.fill(0.16);
+  height.fill(0.14);
 
   let seed = 1337;
   const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
-  // 2) 4x4 warm Marble-Terrazzo tiles (ZERO harsh black speckles!)
+  // 2) 4x4 Weathered Dark Slate-Stone Mall Terrazzo tiles (real Willamette Megaplex zombie-outbreak grit!)
   for (let ty = 0; ty < tiles; ty++) {
     for (let tx = 0; tx < tiles; tx++) {
       const x = tx * step + 2;
       const y = ty * step + 2;
       const w = step - 4;
       const h = step - 4;
-      const v = Math.floor((rand() - 0.5) * 10);
-      aCtx.fillStyle = `rgb(${202 + v}, ${184 + v}, ${152 + v})`;
+      const v = Math.floor((rand() - 0.5) * 14);
+      aCtx.fillStyle = `rgb(${82 + v}, ${86 + v}, ${94 + v})`;
       aCtx.fillRect(x, y, w, h);
 
-      // Polished tile roughness (0.26-0.34, subtle foot-traffic variation)
-      const rv = Math.floor(66 + rand() * 20);
+      // Scuffed wax vs grimy traffic roughness variation (0.24-0.54)
+      const rv = Math.floor(64 + rand() * 76);
       rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
       rCtx.fillRect(x, y, w, h);
 
@@ -263,8 +263,19 @@ export function createTerrazzoMarbleTextures(size = 512): {
         aCtx.fillStyle = rand() > 0.5 ? "rgba(235,224,205,0.13)" : "rgba(148,132,110,0.11)";
         aCtx.fillRect(x + rand() * w, y + rand() * h, 1.5 + rand() * 2, 1.5 + rand() * 2);
       }
-      // Subtle chamfer highlight
-      aCtx.strokeStyle = "rgba(238,228,208,0.22)";
+      // Outbreak grime scuffs & occasional dried rust-blood smear near worn tile edges
+      if (rand() > 0.45) {
+        const gx = x + rand() * w;
+        const gy = y + rand() * h;
+        const gr = 18 + rand() * 34;
+        const grimeG = aCtx.createRadialGradient(gx, gy, 2, gx, gy, gr);
+        grimeG.addColorStop(0, rand() > 0.65 ? "rgba(62, 18, 20, 0.24)" : "rgba(18, 20, 26, 0.28)");
+        grimeG.addColorStop(1, "rgba(0, 0, 0, 0)");
+        aCtx.fillStyle = grimeG;
+        aCtx.fillRect(x, y, w, h);
+      }
+      // Subtle weathered chamfer edge
+      aCtx.strokeStyle = "rgba(150,162,178,0.14)";
       aCtx.lineWidth = 1;
       aCtx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
       aCtx.restore();
@@ -301,36 +312,50 @@ export function createWinterAsphaltTextures(size = 512): {
       const grain = (hash2d(x, y, 917) - 0.5) * 18;
       const micro = (hash2d(x >> 1, y >> 1, 931) - 0.5) * 10;
 
-      // Base bitumen #1E2228 .. #2B3038
-      let r = 36 + grain + micro;
-      let g = 41 + grain + micro;
-      let b = 49 + grain + micro;
-      let rough = 0.76 + (hash2d(x, y, 947) - 0.5) * 0.14;
+      // Wave 24 Anti-Plastic Rule #4: True 3-Stage Wet Winter Asphalt
+      // Stage 1: Dry salt-dusted asphalt patches (roughness ~0.92)
+      // Stage 2: Damp darkened tire tracks along the entrance approach (roughness ~0.58)
+      // Stage 3: Thin reflective icy meltwater puddles in low depressions (roughness ~0.14)
+      let r = 38 + grain + micro;
+      let g = 42 + grain + micro;
+      let b = 50 + grain + micro;
+      let rough = 0.90 + (hash2d(x, y, 947) - 0.5) * 0.06;
       let ao = 0.86 + (hash2d(x >> 1, y >> 1, 953) - 0.5) * 0.12;
       let h = 0.48 + (grain + micro) * 0.009;
 
-      // Two straight parallel wet rubber tire tracks (x ~ 0.34 and 0.66)
-      const trackA = Math.exp(-Math.pow((nx - 0.34) / 0.065, 2));
-      const trackB = Math.exp(-Math.pow((nx - 0.66) / 0.065, 2));
-      const track = Math.min(1, trackA + trackB);
-      if (track > 0.04) {
-        r = r * (1 - track * 0.42) + 22 * (track * 0.42);
-        g = g * (1 - track * 0.42) + 25 * (track * 0.42);
-        b = b * (1 - track * 0.42) + 31 * (track * 0.42);
-        rough = rough * (1 - track * 0.65) + 0.26 * (track * 0.65);
-        h -= track * 0.06;
+      // Stage 1: Dry road-salt dusted outer margins & ridges (r ~0.92)
+      const edgeDist = Math.min(nx, 1 - nx);
+      if (edgeDist < 0.22) {
+        const edgeFactor = (1 - edgeDist / 0.22);
+        const streak = 0.52 + 0.48 * valueNoise(nx * 24, ny * 6, 977);
+        const saltAlpha = Math.min(0.36, edgeFactor * edgeFactor * streak * 0.40);
+        r = r * (1 - saltAlpha) + 162 * saltAlpha;
+        g = g * (1 - saltAlpha) + 170 * saltAlpha;
+        b = b * (1 - saltAlpha) + 182 * saltAlpha;
+        rough = Math.max(rough, 0.92);
       }
 
-      // Linear road-salt & slush edge streaks along outer margins (x < 18% & x > 82%)
-      const edgeDist = Math.min(nx, 1 - nx);
-      if (edgeDist < 0.18) {
-        const edgeFactor = (1 - edgeDist / 0.18);
-        const streak = 0.55 + 0.45 * valueNoise(nx * 24, ny * 6, 977);
-        const saltAlpha = Math.min(0.32, edgeFactor * edgeFactor * streak * 0.36);
-        r = r * (1 - saltAlpha) + 155 * saltAlpha;
-        g = g * (1 - saltAlpha) + 167 * saltAlpha;
-        b = b * (1 - saltAlpha) + 180 * saltAlpha;
-        rough = rough * (1 - saltAlpha) + 0.45 * saltAlpha;
+      // Stage 2: Damp darkened tire tracks (x ~ 0.34 and 0.66, r ~0.58)
+      const trackA = Math.exp(-Math.pow((nx - 0.34) / 0.075, 2));
+      const trackB = Math.exp(-Math.pow((nx - 0.66) / 0.075, 2));
+      const track = Math.min(1, trackA + trackB);
+      if (track > 0.04) {
+        r = r * (1 - track * 0.40) + 20 * (track * 0.40);
+        g = g * (1 - track * 0.40) + 23 * (track * 0.40);
+        b = b * (1 - track * 0.40) + 29 * (track * 0.40);
+        rough = rough * (1 - track * 0.85) + 0.58 * (track * 0.85);
+        h -= track * 0.05;
+      }
+
+      // Stage 3: Thin reflective icy meltwater puddles in low spots (r ~0.14)
+      const puddleN = fbm(nx * 3.8 + 0.7, ny * 3.8 + 1.2, 967, 3);
+      const puddle = Math.max(0, Math.min(1, (0.37 - puddleN) * 9.5));
+      if (puddle > 0.02) {
+        r = r * (1 - puddle * 0.52) + 10 * (puddle * 0.52);
+        g = g * (1 - puddle * 0.52) + 16 * (puddle * 0.52);
+        b = b * (1 - puddle * 0.52) + 26 * (puddle * 0.52);
+        rough = rough * (1 - puddle) + 0.14 * puddle;
+        h = h * (1 - puddle * 0.85) + 0.14 * puddle;
       }
 
       // Clean worn yellow parking bay line (#D4A024, 14px wide, ~15% scuff wear)
@@ -616,24 +641,33 @@ export function getPBRTextures(
         const scuff = fbm(nx * 6, ny * 6, seed + 17, 3);
 
         if (grout) {
-          r = 68; g = 64; b = 60;
-          rough = 0.88;
-          ao = 0.48;
-          h = 0.15;
+          r = 34; g = 36; b = 42;
+          rough = 0.92;
+          ao = 0.42;
+          h = 0.12;
         } else {
-          const base = 178 + (n1 - 0.5) * 30;
-          r = base + 8;
-          g = base + 2;
-          b = base - 8;
-          if (fleck > 0.88) {
-            r *= 0.62; g *= 0.58; b *= 0.54;
+          // Wave 24 Gritty DR4 Weathered Slate-Stone Mall Terrazzo (kills bright white dollhouse floor!)
+          const grime = fbm(nx * 4.5 + 2.1, ny * 4.5 + 1.4, seed + 29, 3);
+          const smear = fbm(nx * 10.5, ny * 10.5, seed + 53, 3);
+          const base = 98 + (n1 - 0.5) * 26 - grime * 22;
+          r = base - 2;
+          g = base + 1;
+          b = base + 6;
+          if (fleck > 0.86) {
+            r *= 0.56; g *= 0.56; b *= 0.60;
           } else if (fleck < 0.07) {
-            r = Math.min(255, r + 26); g = Math.min(255, g + 22); b = Math.min(255, b + 14);
+            r = Math.min(180, r + 18); g = Math.min(184, g + 18); b = Math.min(192, b + 20);
           }
-          // Scuffed waxed roughness variation
-          rough = 0.18 + scuff * 0.34;
-          ao = 0.90 + n1 * 0.1;
-          h = 0.55 + n1 * 0.12 - scuff * 0.08;
+          // Subtle dried outbreak scuff/rust-blood smudges in worn tile spots
+          if (smear > 0.68 && grime > 0.52) {
+            const smAmt = Math.min(1, (smear - 0.68) * 4.2);
+            r = r * (1 - smAmt * 0.45) + 58 * (smAmt * 0.45);
+            g = g * (1 - smAmt * 0.62) + 20 * (smAmt * 0.62);
+            b = b * (1 - smAmt * 0.62) + 22 * (smAmt * 0.62);
+          }
+          rough = 0.22 + scuff * 0.36;
+          ao = 0.82 + n1 * 0.14 - grime * 0.10;
+          h = 0.52 + n1 * 0.12 - scuff * 0.08;
         }
       } else if (preset === "darkWood") {
         const planks = 6;
@@ -760,31 +794,51 @@ export function getPBRTextures(
         ao = 0.80 + n * 0.18;
         h = 0.45 + n * 0.2;
       } else if ((preset as TexturePreset) === "snowyAsphalt") {
-        // Weathered dark winter parking-lot asphalt with aggregate grit, faded stall lines & snow drifts
-        const grit = valueNoise(nx * 92, ny * 92, seed + 5);
-        const macro = fbm(nx * 6, ny * 6, seed + 17, 4);
+        // Wave 24 Anti-Plastic Rule #4: True 3-Stage Wet Winter Asphalt
+        // Stage 1: Dry salt-dusted asphalt patches (r ~0.92)
+        // Stage 2: Damp darkened tire tracks along the entrance approach (r ~0.58)
+        // Stage 3: Thin reflective icy meltwater puddles in low spots (r ~0.14)
+        const grit = valueNoise(nx * 96, ny * 96, seed + 5);
+        const macro = fbm(nx * 5.5, ny * 5.5, seed + 17, 4);
+        const puddleField = fbm(nx * 4.2 + 1.3, ny * 4.2 + 0.7, seed + 73, 4);
         const crack = Math.abs(fbm(nx * 14, ny * 14, seed + 41, 3) - 0.5);
-        const snowMask = Math.max(0, Math.min(1, (macro - 0.49) * 3.8));
-        const stallLine = (Math.abs(nx - 0.08) < 0.016 || Math.abs(nx - 0.92) < 0.016) && ny > 0.1 && ny < 0.9;
-        let ar = 36 + grit * 24 + macro * 14;
-        let ag = 42 + grit * 24 + macro * 16;
-        let ab = 54 + grit * 26 + macro * 18;
-        if (crack < 0.025) { ar *= 0.55; ag *= 0.55; ab *= 0.58; }
+        const trackA = Math.exp(-Math.pow((nx - 0.32) / 0.095, 2));
+        const trackB = Math.exp(-Math.pow((nx - 0.68) / 0.095, 2));
+        const tireDamp = Math.max(trackA, trackB) * (0.72 + 0.28 * valueNoise(nx * 12, ny * 18, seed + 91));
+        const puddleMask = Math.max(0, Math.min(1, (0.37 - puddleField) * 8.5));
+        const saltDust = Math.max(0, Math.min(1, (macro - 0.56) * 4.2)) * (1 - tireDamp * 0.85) * (1 - puddleMask);
+        const stallLine = (Math.abs(nx - 0.08) < 0.015 || Math.abs(nx - 0.92) < 0.015) && ny > 0.08 && ny < 0.92;
+
+        let ar = 40 + grit * 24 + macro * 12;
+        let ag = 44 + grit * 24 + macro * 14;
+        let ab = 54 + grit * 26 + macro * 16;
+        if (crack < 0.024) { ar *= 0.52; ag *= 0.52; ab *= 0.56; }
         if (stallLine) {
-          ar = ar * 0.35 + 215 * 0.65;
-          ag = ag * 0.35 + 188 * 0.65;
-          ab = ab * 0.35 + 96 * 0.65;
+          ar = ar * 0.38 + 214 * 0.62;
+          ag = ag * 0.38 + 184 * 0.62;
+          ab = ab * 0.38 + 92 * 0.62;
         }
-        // Blend windswept cold snow/frost over asphalt
-        const sr = 205 + grit * 24;
-        const sg = 222 + grit * 20;
-        const sb = 242 + grit * 12;
-        r = ar * (1 - snowMask) + sr * snowMask;
-        g = ag * (1 - snowMask) + sg * snowMask;
-        b = ab * (1 - snowMask) + sb * snowMask;
-        rough = (0.84 - grit * 0.12) * (1 - snowMask) + (0.68 + grit * 0.18) * snowMask;
-        ao = crack < 0.025 ? 0.52 : (0.76 + grit * 0.16 + snowMask * 0.08);
-        h = 0.35 + grit * 0.25 + snowMask * 0.38 - (crack < 0.025 ? 0.28 : 0);
+        ar = ar * (1 - saltDust * 0.55) + (188 + grit * 26) * (saltDust * 0.55);
+        ag = ag * (1 - saltDust * 0.55) + (196 + grit * 24) * (saltDust * 0.55);
+        ab = ab * (1 - saltDust * 0.55) + (210 + grit * 20) * (saltDust * 0.55);
+
+        const dampDark = 1 - tireDamp * 0.38;
+        ar *= dampDark;
+        ag *= dampDark;
+        ab *= dampDark * 1.04;
+
+        const puddleDark = 1 - puddleMask * 0.50;
+        r = ar * puddleDark + 12 * puddleMask;
+        g = ag * puddleDark + 18 * puddleMask;
+        b = ab * puddleDark + 30 * puddleMask;
+
+        const rDry = 0.90 + grit * 0.05;
+        const rDamp = 0.58 - grit * 0.04;
+        const rStage12 = rDry * (1 - tireDamp) + rDamp * tireDamp;
+        rough = rStage12 * (1 - puddleMask) + 0.14 * puddleMask;
+
+        ao = crack < 0.024 ? 0.48 : (0.74 + grit * 0.14 - puddleMask * 0.12);
+        h = (0.38 + grit * 0.24 - (crack < 0.024 ? 0.28 : 0)) * (1 - puddleMask * 0.85) + 0.12 * puddleMask;
       }
 
       aImg.data[idx] = Math.max(0, Math.min(255, Math.round(r)));
@@ -898,11 +952,22 @@ export function createStorefrontGlowMap(tintHex: string, dimOutbreak = false): H
     ctx.fillRect(0, 0, 256, 256);
   }
 
-  // 3) Subtle shelf/display silhouettes in the lower third for real storefront depth
-  ctx.fillStyle = "rgba(14,16,22,0.52)";
-  ctx.fillRect(18, 162, 62, 74);
-  ctx.fillRect(98, 148, 58, 88);
-  ctx.fillRect(174, 168, 64, 68);
+  // 3) Wave 24 Anti-Plastic Rule #1: Deep stocked Christmas shop interior silhouettes, warm shelves & dark recessed valance
+  ctx.fillStyle = "rgba(8,10,16,0.72)";
+  ctx.fillRect(0, 0, 256, 22);
+  ctx.fillStyle = "rgba(10,12,18,0.68)";
+  ctx.fillRect(14, 152, 66, 86);
+  ctx.fillRect(94, 136, 68, 102);
+  ctx.fillRect(174, 158, 68, 80);
+  ctx.fillStyle = dimOutbreak ? "rgba(165,68,68,0.28)" : "rgba(255,216,150,0.40)";
+  ctx.fillRect(18, 174, 58, 5);
+  ctx.fillRect(18, 202, 58, 5);
+  ctx.fillRect(98, 162, 60, 5);
+  ctx.fillRect(98, 194, 60, 5);
+  ctx.fillRect(178, 180, 60, 5);
+  ctx.fillStyle = "rgba(10,13,20,0.60)";
+  ctx.fillRect(83, 0, 6, 256);
+  ctx.fillRect(167, 0, 6, 256);
   return c;
 }
 
@@ -1010,4 +1075,263 @@ export function getWovenLinenTexture(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   _wovenLinenTex = tex;
   return tex;
+}
+
+
+// === WAVE 24: Anti-Plastic 3D Structure & Character Material Realism Helpers ===
+
+let _shoppingBagTex: THREE.CanvasTexture | null = null;
+export function getShoppingBagTexture(): THREE.CanvasTexture {
+  if (_shoppingBagTex) return _shoppingBagTex;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#dfd7ca";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 2) {
+    for (let x = 0; x < 256; x += 4) {
+      const h = Math.sin(x * 19.3 + y * 47.1) * 43758.5453;
+      const f = h - Math.floor(h);
+      const v = Math.round(206 + f * 26);
+      ctx.fillStyle = `rgb(${v},${v - 4},${v - 10})`;
+      ctx.fillRect(x, y, 4, 2);
+    }
+  }
+  ctx.fillStyle = "rgba(24,20,18,0.18)";
+  ctx.fillRect(0, 0, 256, 30);
+  ctx.fillStyle = "rgba(18,16,14,0.38)";
+  ctx.fillRect(0, 30, 256, 3);
+  ctx.fillStyle = "rgba(20,18,16,0.24)";
+  ctx.fillRect(36, 0, 3, 256);
+  ctx.fillRect(217, 0, 3, 256);
+  ctx.fillStyle = "rgba(220,182,102,0.78)";
+  ctx.fillRect(24, 96, 208, 6);
+  ctx.fillRect(24, 152, 208, 4);
+  ctx.strokeStyle = "rgba(228,196,120,0.82)";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(64, 108, 128, 38);
+  ctx.fillStyle = "rgba(242,226,184,0.86)";
+  ctx.font = "bold 18px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("WINTERMALL", 128, 127);
+  const botGrad = ctx.createLinearGradient(0, 208, 0, 256);
+  botGrad.addColorStop(0, "rgba(0,0,0,0)");
+  botGrad.addColorStop(1, "rgba(12,10,8,0.40)");
+  ctx.fillStyle = botGrad;
+  ctx.fillRect(0, 208, 256, 48);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _shoppingBagTex = tex;
+  return tex;
+}
+
+let _giftParcelTex: THREE.CanvasTexture | null = null;
+export function getGiftParcelTexture(): THREE.CanvasTexture {
+  if (_giftParcelTex) return _giftParcelTex;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#dad0c2";
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = "rgba(255,255,255,0.14)";
+  ctx.lineWidth = 2;
+  for (let i = -256; i < 512; i += 14) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 256, 256);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(18,12,8,0.32)";
+  ctx.fillRect(108, 0, 44, 256);
+  ctx.fillRect(0, 108, 256, 44);
+  const ribGradV = ctx.createLinearGradient(112, 0, 144, 0);
+  ribGradV.addColorStop(0, "#9e7420");
+  ribGradV.addColorStop(0.5, "#dfc06a");
+  ribGradV.addColorStop(1, "#8e661c");
+  ctx.fillStyle = ribGradV;
+  ctx.fillRect(112, 0, 32, 256);
+  const ribGradH = ctx.createLinearGradient(0, 112, 0, 144);
+  ribGradH.addColorStop(0, "#9e7420");
+  ribGradH.addColorStop(0.5, "#dfc06a");
+  ribGradH.addColorStop(1, "#8e661c");
+  ctx.fillStyle = ribGradH;
+  ctx.fillRect(0, 112, 256, 32);
+  ctx.fillStyle = "#e6cc82";
+  ctx.beginPath();
+  ctx.arc(128, 128, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#765212";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _giftParcelTex = tex;
+  return tex;
+}
+
+let _concretePillarTex: THREE.CanvasTexture | null = null;
+export function getWeatheredConcretePillarTexture(): THREE.CanvasTexture {
+  if (_concretePillarTex) return _concretePillarTex;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#626973";
+  ctx.fillRect(0, 0, 256, 512);
+  for (let y = 0; y < 512; y += 3) {
+    for (let x = 0; x < 256; x += 3) {
+      const h = Math.sin(x * 13.7 + y * 31.3) * 43758.5453;
+      const f = h - Math.floor(h);
+      const blotch = Math.sin(x * 0.045) * Math.cos(y * 0.025) * 10;
+      const v = Math.max(38, Math.min(172, Math.round(96 + (f - 0.5) * 32 + blotch)));
+      ctx.fillStyle = `rgb(${v},${v + 3},${v + 7})`;
+      ctx.fillRect(x, y, 3, 3);
+    }
+  }
+  for (const sy of [96, 208, 320, 428]) {
+    ctx.fillStyle = "rgba(18,22,28,0.52)";
+    ctx.fillRect(0, sy, 256, 3);
+    ctx.fillStyle = "rgba(210,218,228,0.16)";
+    ctx.fillRect(0, sy + 3, 256, 2);
+    for (const tx of [48, 128, 208]) {
+      ctx.fillStyle = "rgba(16,20,26,0.65)";
+      ctx.beginPath();
+      ctx.arc(tx, sy - 24, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const grimeGrad = ctx.createLinearGradient(0, 368, 0, 512);
+  grimeGrad.addColorStop(0, "rgba(24,28,34,0.0)");
+  grimeGrad.addColorStop(0.55, "rgba(204,214,224,0.30)");
+  grimeGrad.addColorStop(1, "rgba(18,22,28,0.64)");
+  ctx.fillStyle = grimeGrad;
+  ctx.fillRect(0, 368, 256, 144);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  _concretePillarTex = tex;
+  return tex;
+}
+
+let _hazardChevronTex: THREE.CanvasTexture | null = null;
+export function getHazardChevronTexture(): THREE.CanvasTexture {
+  if (_hazardChevronTex) return _hazardChevronTex;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#d89c22";
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillStyle = "#161920";
+  for (let x = -128; x < 384; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 128);
+    ctx.lineTo(x + 30, 128);
+    ctx.lineTo(x + 94, 0);
+    ctx.lineTo(x + 64, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = "rgba(16,18,22,0.60)";
+  ctx.fillRect(0, 0, 256, 8);
+  ctx.fillRect(0, 120, 256, 8);
+  for (let i = 0; i < 40; i++) {
+    const sx = (i * 37) % 256;
+    const sy = 14 + ((i * 53) % 98);
+    ctx.fillStyle = "rgba(255,244,210,0.14)";
+    ctx.fillRect(sx, sy, 14, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(2, 1);
+  tex.needsUpdate = true;
+  _hazardChevronTex = tex;
+  return tex;
+}
+
+export function createPaperShoppingBagGeometry(): THREE.BufferGeometry {
+  const body = new THREE.BoxGeometry(0.34, 0.40, 0.16, 1, 1, 1);
+  const pos = body.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ny = y + 0.20;
+    const t = ny / 0.40;
+    const sx = 1.04 - t * 0.14;
+    const sz = 1.06 - t * 0.26;
+    pos.setXYZ(i, x * sx, ny, z * sz);
+  }
+  body.computeVertexNormals();
+  const handleParts: THREE.BufferGeometry[] = [body];
+  for (const zSide of [-0.052, 0.052]) {
+    const arch = new THREE.TorusGeometry(0.055, 0.008, 3, 4, Math.PI);
+    arch.translate(0, 0.395, zSide);
+    handleParts.push(arch);
+  }
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  for (const g of handleParts) {
+    const ng = g.index ? g.toNonIndexed() : g;
+    const p = ng.attributes.position;
+    const n = ng.attributes.normal;
+    const u = ng.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      positions.push(p.getX(i), p.getY(i), p.getZ(i));
+      normals.push(n.getX(i), n.getY(i), n.getZ(i));
+      uvs.push(u ? u.getX(i) : 0.1, u ? u.getY(i) : 0.05);
+    }
+    if (ng !== g) ng.dispose();
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  merged.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  return ensureUV2(merged);
+}
+
+export function tuneCharacterMaterialRealism(sm: THREE.MeshStandardMaterial): void {
+  const n = (sm.name || "").toLowerCase();
+  const isEyeOrGlass = n.includes("sclera") || n.includes("iris") || n.includes("pupil") || n.includes("eye") || n.includes("visor") || n.includes("glass");
+  if (isEyeOrGlass) {
+    sm.roughness = Math.min(sm.roughness, 0.24);
+    sm.envMapIntensity = 1.25;
+    sm.needsUpdate = true;
+    return;
+  }
+  const isMetal = n.includes("metal") || n.includes("brass") || n.includes("gold") || n.includes("buckle") || n.includes("sidearm") || n.includes("filter") || sm.metalness > 0.55;
+  const isLeather = n.includes("leather") || n.includes("boot") || n.includes("glove") || n.includes("belt") || n.includes("rubber") || n.includes("tape");
+  const isSkin = n.includes("skin") || n.includes("face") || n.includes("lip") || n.includes("hand");
+  if (isMetal) {
+    sm.roughness = Math.max(0.28, Math.min(0.42, sm.roughness || 0.34));
+    sm.envMapIntensity = 1.28;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.014; }
+  } else if (isLeather) {
+    sm.roughness = Math.max(0.34, Math.min(0.42, sm.roughness || 0.38));
+    sm.metalness = Math.min(sm.metalness, 0.10);
+    sm.envMapIntensity = 1.02;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.022; }
+  } else if (isSkin) {
+    sm.roughness = Math.max(0.56, Math.min(0.64, sm.roughness || 0.60));
+    sm.metalness = 0.0;
+    sm.envMapIntensity = 0.72;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.018; }
+  } else {
+    sm.roughness = Math.max(0.82, Math.min(0.90, sm.roughness || 0.86));
+    sm.metalness = Math.min(sm.metalness, 0.04);
+    sm.envMapIntensity = 0.82;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.026; }
+  }
+  sm.needsUpdate = true;
 }

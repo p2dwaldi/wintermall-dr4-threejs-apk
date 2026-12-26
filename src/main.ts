@@ -51,7 +51,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.96;
+renderer.toneMappingExposure = 0.89;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 appEl.appendChild(renderer.domElement);
 
@@ -164,7 +164,7 @@ const progress: PlayerProgress = {
 
 // Wave 4 STYLE.md Lighting Presets (NO Neon Overdrive!)
 const lightingPresets = [
-  { name: "Midnight Horror", exposure: 0.95, fogColor: 0x161d2b, fogDensity: 0.012, dirIntensity: 1.38 },
+  { name: "Midnight Horror", exposure: 0.89, fogColor: 0x161d2b, fogDensity: 0.012, dirIntensity: 1.38 },
   { name: "Warm Festive",    exposure: 1.04, fogColor: 0x141824, fogDensity: 0.0115, dirIntensity: 1.65 },
 ];
 let lightingIdx = 0;
@@ -2400,6 +2400,43 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
         z.mesh.visible = true;
       }
       showcaseCamLock = { pos: new THREE.Vector3(-32.8, 2.10, 2.4), look: new THREE.Vector3(-33.6, 1.05, -4.4) };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w24_character_realism_trio") {
+      // Wave 24 Panel 4: Close-up Character Realism Trio (Hank + Ana + Hunched Zombie & Mall-Santa in moody DR4 Atrium light!)
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0; // Flammenschwert
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(5.6, 0, 10.6), Math.PI * 0.16);
+      anaCompanion.applySaveState({ unlocked: true, active: true, questStage: 3 });
+      anaCompanion.position.set(7.2, 0, 10.8);
+      anaCompanion.yaw = -Math.PI * 0.18;
+      anaCompanion.root.position.copy(anaCompanion.position);
+      anaCompanion.root.visible = true;
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      let santa = zombies.entities.find((z) => z.alive && z.archetype === "zombie_santa_mall");
+      if (!santa) santa = zombies.spawnZombie("zombie_santa_mall", "atrium", new THREE.Vector3(8.45, 0, 9.8)) ?? undefined;
+      if (santa) {
+        santa.zone = "atrium";
+        santa.position.set(8.45, 0, 9.8);
+        santa.yaw = -Math.PI * 0.25;
+        santa.walkPhase = 0.85;
+        santa.mesh.position.copy(santa.position);
+        santa.mesh.rotation.y = santa.yaw;
+        santa.mesh.visible = true;
+      }
+      const shopper = zombies.entities.find((z) => z.alive && !z.isBoss && z !== santa);
+      if (shopper) {
+        shopper.zone = "atrium";
+        shopper.position.set(4.15, 0, 9.85);
+        shopper.yaw = Math.PI * 0.28;
+        shopper.walkPhase = 2.15;
+        shopper.mesh.position.copy(shopper.position);
+        shopper.mesh.rotation.y = shopper.yaw;
+        shopper.mesh.visible = true;
+      }
+      showcaseCamLock = { pos: new THREE.Vector3(6.4, 1.52, 14.35), look: new THREE.Vector3(6.35, 1.05, 10.2) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
     } else if (angle === "w23_s23_pause_legend_150") {
       // Wave 23 Panel 4: S23 Ultra 915x412 Pause Menu Brand-Free Controller Legend + 150% HUD Scale Proof!

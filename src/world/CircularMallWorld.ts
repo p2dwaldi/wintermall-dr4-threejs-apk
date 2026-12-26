@@ -2,7 +2,7 @@ import { applySPOMRelief } from "../render/spomShader";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WingInfo, ZoneId, FloorId } from "../types";
-import { ensureUV2, getContactShadowTexture, getPBRTextures , getStorefrontGlowTexture } from "./proceduralTextures";
+import { ensureUV2, getContactShadowTexture, getPBRTextures, getStorefrontGlowTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry } from "./proceduralTextures";
 import { buildWave5WorldExpansion, CulledChunk } from "./Wave5WorldExpansion";
 import { buildWave12Expansion, Wave12ExpansionHandle } from "./Wave12Expansion";
 import { createWave13UndergroundWorld, getWave13FloorHeight, resolveWave13Collision, Wave13UndergroundHandle } from "./Wave13UndergroundWorld";
@@ -249,16 +249,16 @@ export class CircularMallWorld {
       envMapIntensity: 1.25
     });
     const plasterMat = this.makePBRMat("snowPlaster", 8, 2, {
-      color: 0xeae2d4,
-      roughness: 0.92,
-      envMapIntensity: 0.9
+      color: 0x767d88,
+      roughness: 0.93,
+      envMapIntensity: 0.66
     });
     const woodMat = this.makePBRMat("darkWood", 4, 2, {
       roughness: 0.85,
       envMapIntensity: 1.0
     });
     const chromeMat = this.makePBRMat("gunmetal", 2, 2, {
-      color: 0xdce4ee,
+      color: 0x9aa4b2,
       metalness: 0.92,
       roughness: 0.28,
       envMapIntensity: 1.65
@@ -424,6 +424,89 @@ export class CircularMallWorld {
       tallInst.instanceMatrix.needsUpdate = true;
       tallInst.receiveShadow = true;
       this.group.add(tallInst);
+
+      // Wave 24 Anti-Plastic Rule #1: Recessed dark brushed-aluminum storefront mullions + stocked Christmas shop display windows on Atrium EG & OG1 bays (+2 DC total!)
+      const mullionMat = new THREE.MeshStandardMaterial({
+        color: 0x1a202a,
+        roughness: 0.36,
+        metalness: 0.78,
+        envMapIntensity: 1.25,
+      });
+      const frameParts: THREE.BufferGeometry[] = [];
+      const fw = Math.min(wallSegW - 1.2, 7.6);
+      const fh = 3.45;
+      const fd = 0.28;
+      const topBar = new THREE.BoxGeometry(fw, 0.16, fd); topBar.translate(0, fh * 0.5 - 0.08, 0);
+      const botBar = new THREE.BoxGeometry(fw, 0.20, fd); botBar.translate(0, -fh * 0.5 + 0.10, 0);
+      const leftPost = new THREE.BoxGeometry(0.16, fh, fd); leftPost.translate(-fw * 0.5 + 0.08, 0, 0);
+      const rightPost = new THREE.BoxGeometry(0.16, fh, fd); rightPost.translate(fw * 0.5 - 0.08, 0, 0);
+      const mulL = new THREE.BoxGeometry(0.10, fh - 0.32, fd * 0.85); mulL.translate(-fw * 0.17, 0, 0.02);
+      const mulR = new THREE.BoxGeometry(0.10, fh - 0.32, fd * 0.85); mulR.translate(fw * 0.17, 0, 0.02);
+      frameParts.push(topBar, botBar, leftPost, rightPost, mulL, mulR);
+      const fPos: number[] = [], fNorm: number[] = [], fUv: number[] = [];
+      for (const fp of frameParts) {
+        const ng = fp.index ? fp.toNonIndexed() : fp;
+        const pa = ng.attributes.position, na = ng.attributes.normal, ua = ng.attributes.uv;
+        for (let k = 0; k < pa.count; k++) {
+          fPos.push(pa.getX(k), pa.getY(k), pa.getZ(k));
+          fNorm.push(na.getX(k), na.getY(k), na.getZ(k));
+          fUv.push(ua ? ua.getX(k) : 0, ua ? ua.getY(k) : 0);
+        }
+        if (ng !== fp) ng.dispose();
+        fp.dispose();
+      }
+      const frameGeo = new THREE.BufferGeometry();
+      frameGeo.setAttribute("position", new THREE.Float32BufferAttribute(fPos, 3));
+      frameGeo.setAttribute("normal", new THREE.Float32BufferAttribute(fNorm, 3));
+      frameGeo.setAttribute("uv", new THREE.Float32BufferAttribute(fUv, 2));
+      ensureUV2(frameGeo);
+
+      const bayGlassGeo = new THREE.PlaneGeometry(fw - 0.28, fh - 0.30);
+      const bayGlassTex = getStorefrontGlowTexture("#FFD288", false);
+      const bayGlassMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: bayGlassTex,
+        emissive: 0xffffff,
+        emissiveMap: bayGlassTex,
+        emissiveIntensity: 0.34,
+        roughness: 0.18,
+        metalness: 0.14,
+        envMapIntensity: 1.35,
+      });
+
+      const bayCount = tallWallMats.length * 2;
+      const frameInst = new THREE.InstancedMesh(frameGeo, mullionMat, bayCount);
+      const glassInst = new THREE.InstancedMesh(bayGlassGeo, bayGlassMat, bayCount);
+      const bayTintPalette = [0xffcf82, 0xe8b468, 0xffdba0, 0x7cb8a4, 0xd49a58, 0x62262a];
+      const bCol = new THREE.Color();
+      let bi = 0;
+      const tmpPos = new THREE.Vector3();
+      const tmpQuat = new THREE.Quaternion();
+      const tmpScale = new THREE.Vector3();
+      const inward = new THREE.Vector3();
+      for (let idx = 0; idx < tallWallMats.length; idx++) {
+        tallWallMats[idx].decompose(tmpPos, tmpQuat, tmpScale);
+        inward.set(-tmpPos.x, 0, -tmpPos.z).normalize();
+        for (const levelY of [2.15, OG1_HEIGHT + 2.15]) {
+          dummy.position.set(tmpPos.x + inward.x * 0.50, levelY, tmpPos.z + inward.z * 0.50);
+          dummy.quaternion.copy(tmpQuat);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          frameInst.setMatrixAt(bi, dummy.matrix);
+
+          dummy.position.set(tmpPos.x + inward.x * 0.48, levelY, tmpPos.z + inward.z * 0.48);
+          dummy.quaternion.copy(tmpQuat);
+          dummy.rotateY(Math.PI);
+          dummy.updateMatrix();
+          glassInst.setMatrixAt(bi, dummy.matrix);
+          glassInst.setColorAt(bi, bCol.setHex(bayTintPalette[bi % bayTintPalette.length]));
+          bi++;
+        }
+      }
+      frameInst.instanceMatrix.needsUpdate = true;
+      glassInst.instanceMatrix.needsUpdate = true;
+      if (glassInst.instanceColor) glassInst.instanceColor.needsUpdate = true;
+      this.group.add(frameInst, glassInst);
     }
 
     // Instanced rotunda pillars (1 DrawCall!)
@@ -769,7 +852,7 @@ export class CircularMallWorld {
     });
     const stoneMat = this.makePBRMat("medievalStone", 6, 3, { roughness: 0.9, envMapIntensity: 0.85 });
     const shelterMat = this.makePBRMat("concreteShelter", 5, 5, { roughness: 0.85, envMapIntensity: 0.9 });
-    const plasterMat = this.makePBRMat("snowPlaster", 6, 2, { color: 0xe3dac9, roughness: 0.9 });
+    const plasterMat = this.makePBRMat("snowPlaster", 6, 2, { color: 0x7a808c, roughness: 0.92 });
     // Wave 9 Lookdev: Darkened Food Court & interior ceilings (~30% toward #1A1E28 for dramatic DR4 interior depth)
     const darkFoodCeilingMat = this.makePBRMat("snowPlaster", 6, 2, { color: 0x353b48, roughness: 0.94, envMapIntensity: 0.42 });
     const darkWingCeilingMat = this.makePBRMat("snowPlaster", 6, 2, { color: 0x5c616c, roughness: 0.92, envMapIntensity: 0.55 });
@@ -1379,39 +1462,7 @@ export class CircularMallWorld {
     });
     this.group.add(benchSeats, benchLegs);
 
-    // D. Overturned Metal Shopping Carts (Dead Rising 4 Black Friday chaos!)
-    const cartSpots: { x: number; z: number; rotY: number; tip: number }[] = [
-      { x: -6.4, z: 10.6, rotY: 0.4, tip: 1.38 },
-      { x: 7.2, z: 12.2, rotY: -1.1, tip: 1.42 },
-      { x: -12.8, z: 3.5, rotY: 2.1, tip: 0.0 },
-      { x: 13.4, z: -2.6, rotY: 0.8, tip: 1.40 },
-      { x: -4.2, z: -12.5, rotY: -0.7, tip: 1.36 },
-      { x: 5.8, z: -14.2, rotY: 1.8, tip: 0.0 },
-      { x: 29.0, z: 2.2, rotY: 0.5, tip: 1.4 },
-      { x: -30.0, z: -2.8, rotY: -1.4, tip: 1.38 },
-      { x: 2.5, z: -31.5, rotY: 2.3, tip: 1.42 },
-      { x: 21.5, z: -22.0, rotY: 0.2, tip: 0.0 },
-    ];
-    const cartBasketGeo = ensureUV2(new THREE.BoxGeometry(0.62, 0.52, 0.92));
-    const cartFrameGeo = ensureUV2(new THREE.BoxGeometry(0.58, 0.14, 0.88));
-    const cartMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b0, metalness: 0.88, roughness: 0.28, wireframe: false });
-    const cartBaskets = new THREE.InstancedMesh(cartBasketGeo, cartMat, cartSpots.length);
-    const cartFrames = new THREE.InstancedMesh(cartFrameGeo, metalMat, cartSpots.length);
-    cartBaskets.castShadow = true;
-    cartSpots.forEach((c, i) => {
-      _e.set(0, c.rotY, c.tip);
-      _q.setFromEuler(_e);
-      _s.set(1, 1, 1);
-      const cy = c.tip > 0.5 ? 0.34 : 0.64;
-      _p.set(c.x, cy, c.z);
-      _m.compose(_p, _q, _s);
-      cartBaskets.setMatrixAt(i, _m);
-      _p.set(c.x, c.tip > 0.5 ? 0.28 : 0.22, c.z);
-      _m.compose(_p, _q, _s);
-      cartFrames.setMatrixAt(i, _m);
-      this.contactShadowInstances.push({ x: c.x, y: 0.015, z: c.z, sx: 1.25, sz: 1.25 });
-    });
-    this.group.add(cartBaskets, cartFrames);
+    // D. Wave 24 Anti-Plastic Rule #3: Removed archaic solid-box procedural carts (replaced by Mila's sculpted wireframe prop_shopping_cart.glb, -2 DC!)
 
     // E. Potted Snow-Dusted Pine Planters around Atrium & Wings
     const planterSpots: [number, number][] = [];
@@ -1468,31 +1519,55 @@ export class CircularMallWorld {
     });
     this.group.add(kiosks, kioskRoofs);
 
-    // G. Scattered Gift Boxes, Shopping Bags & Fallen Sale Signs (Black Friday clutter)
-    const clutterCount = 34;
-    const boxGeo = ensureUV2(new THREE.BoxGeometry(0.46, 0.36, 0.42));
-    const bagGeo = ensureUV2(new THREE.BoxGeometry(0.32, 0.44, 0.16));
-    const boxes = new THREE.InstancedMesh(boxGeo, giftGoldMat, clutterCount);
-    const bags = new THREE.InstancedMesh(bagGeo, bagGreenMat, clutterCount);
+    // G. Wave 24 Anti-Plastic Rule #3: Crisp Wrapped Gift Parcels & Tapered Paper Shopping Bags (0 giant cubes!)
+    const clutterCount = 26;
+    const boxGeo = ensureUV2(new THREE.BoxGeometry(0.34, 0.24, 0.30));
+    const parcelMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: getGiftParcelTexture(),
+      roughness: 0.74,
+      metalness: 0.08,
+      envMapIntensity: 0.82,
+    });
+    const bagGeo = createPaperShoppingBagGeometry();
+    const paperBagMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: getShoppingBagTexture(),
+      roughness: 0.84,
+      metalness: 0.02,
+      envMapIntensity: 0.70,
+    });
+    const boxes = new THREE.InstancedMesh(boxGeo, parcelMat, clutterCount);
+    const bags = new THREE.InstancedMesh(bagGeo, paperBagMat, clutterCount);
+    const parcelColors = [0x822026, 0x204832, 0x9a7834, 0xb2a694, 0x621c22];
+    const bagColors = [0x802026, 0x224634, 0xa89c88, 0x947432, 0x561e24];
+    const cTmp = new THREE.Color();
     for (let i = 0; i < clutterCount; i++) {
       const a = (i * 2.17) % (Math.PI * 2);
-      const rad = 6.2 + ((i * 3.7) % 16.5);
+      const rad = 7.2 + ((i * 3.7) % 14.5);
       const cx = Math.cos(a) * rad;
       const cz = Math.sin(a) * rad;
-      _e.set((i % 3 === 0 ? 0.35 : 0), a * 1.7, (i % 4 === 0 ? 0.4 : 0));
+      const bs = 0.74 + (i % 4) * 0.09;
+      _e.set(0, a * 1.7, 0);
       _q.setFromEuler(_e);
-      _s.setScalar(0.75 + (i % 4) * 0.22);
-      _p.set(cx, 0.18, cz);
+      _s.set(bs, bs, bs);
+      _p.set(cx, 0.12 * bs, cz);
       _m.compose(_p, _q, _s);
       boxes.setMatrixAt(i, _m);
+      boxes.setColorAt(i, cTmp.setHex(parcelColors[i % parcelColors.length]));
 
-      _e.set(1.35, a + 0.8, 0.2);
+      const tipped = i % 2 === 0;
+      const bScale = 0.86 + (i % 3) * 0.08;
+      _e.set(tipped ? 1.48 : 0, a + 0.8, tipped ? 0.12 : (i % 3 === 0 ? 0.06 : -0.05));
       _q.setFromEuler(_e);
-      _s.setScalar(0.85 + (i % 3) * 0.18);
-      _p.set(cx + 0.65, 0.10, cz - 0.52);
+      _s.set(bScale, bScale, bScale);
+      _p.set(cx + 0.58, tipped ? 0.082 : 0.005, cz - 0.46);
       _m.compose(_p, _q, _s);
       bags.setMatrixAt(i, _m);
+      bags.setColorAt(i, cTmp.setHex(bagColors[i % bagColors.length]));
     }
+    if (boxes.instanceColor) boxes.instanceColor.needsUpdate = true;
+    if (bags.instanceColor) bags.instanceColor.needsUpdate = true;
     this.group.add(boxes, bags);
 
     // H. Wave 22 (Luna Lookdev): Glowing Recessed Shopfront Display Windows (256x256 emissive interior spots + shelf silhouettes, em <= 0.38, 0 extra DC, 0 transmission!)

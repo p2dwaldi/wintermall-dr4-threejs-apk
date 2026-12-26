@@ -5,7 +5,7 @@ import type { ZombieEntity, ZombieSystem } from "../entities/zombieSystem";
 import type { Wave14CinemaVfx } from "../render/wave14CinemaVfx";
 import type { SoundEngine } from "../audio/soundEngine";
 import { applyFresnelRim } from "../render/fresnelRim";
-import { getContactShadowTexture, getCharacterMicroDetailBump } from "../world/proceduralTextures";
+import { getContactShadowTexture, getCharacterMicroDetailBump , tuneCharacterMaterialRealism } from "../world/proceduralTextures";
 
 export const ANA_VIP_LOUNGE_POS = new THREE.Vector3(15.8, 5.5, -14.2);
 export const ANA_SAFEHOUSE_POS = new THREE.Vector3(-26.5, 0.0, 26.5);
@@ -202,9 +202,8 @@ export class AnaCompanionSystem {
           for (const mat of mats) {
             if (mat && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
               const sm = mat as THREE.MeshStandardMaterial;
-              sm.envMapIntensity = 1.22;
-              if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.020; }
-              applyFresnelRim(sm, 0xffb36b, 0.34, 2.6);
+              tuneCharacterMaterialRealism(sm);
+              applyFresnelRim(sm, 0xffb36b, 0.24, 2.8);
             }
           }
         }

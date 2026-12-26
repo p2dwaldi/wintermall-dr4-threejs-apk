@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ZoneId } from "../types";
-import { ensureUV2, getPBRTextures, getBrushedSteelTexture, getWovenLinenTexture } from "./proceduralTextures";
+import { ensureUV2, getPBRTextures, getBrushedSteelTexture, getWovenLinenTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry } from "./proceduralTextures";
 
 export interface CulledChunk {
   zone: ZoneId;
@@ -344,19 +344,30 @@ function buildElenaVignettes(
   tornGarland.rotation.set(0.18, 0, -0.28);
   atriumParent.add(tornGarland);
 
-  const giftGeo = ensureUV2(new THREE.BoxGeometry(0.85, 0.85, 0.85));
-  const giftInst = new THREE.InstancedMesh(giftGeo, velvetMat, 7);
+  const giftParcelMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: getGiftParcelTexture(),
+    roughness: 0.74,
+    metalness: 0.08,
+    envMapIntensity: 0.82,
+  });
+  const giftGeo = ensureUV2(new THREE.BoxGeometry(0.46, 0.34, 0.42));
+  const giftInst = new THREE.InstancedMesh(giftGeo, giftParcelMat, 7);
+  const giftPalette = [0x822026, 0x204832, 0x9a7834, 0x641c24, 0x8e6c2c, 0x224432, 0x761e26];
+  const gCol = new THREE.Color();
   const giftOffsets: [number, number, number, number][] = [
-    [0, 0.42, 0, 0.2], [0.95, 0.42, 0.3, 0.7], [-0.9, 0.42, 0.4, 1.1],
-    [0.2, 0.42, -0.95, 0.4], [0.15, 1.24, 0.1, 0.5], [1.4, 0.34, -0.7, 1.3], [-1.3, 0.34, -0.5, 0.8],
+    [0, 0.17, 0, 0.2], [0.58, 0.17, 0.24, 0.7], [-0.56, 0.17, 0.28, 1.1],
+    [0.14, 0.17, -0.56, 0.4], [0.08, 0.50, 0.06, 0.5], [0.92, 0.15, -0.44, 1.3], [-0.88, 0.15, -0.36, 0.8],
   ];
   giftOffsets.forEach(([ox, oy, oz, ry], i) => {
     dummy.position.set(gx + ox, oy, gz + oz);
-    dummy.rotation.set(i >= 5 ? 0.5 : 0, ry, i >= 5 ? 0.4 : 0);
-    dummy.scale.setScalar(i >= 5 ? 0.75 : 1.0);
+    dummy.rotation.set(i >= 5 ? 0.32 : 0, ry, i >= 5 ? 0.28 : 0);
+    dummy.scale.setScalar(i >= 5 ? 0.82 : 0.96);
     dummy.updateMatrix();
     giftInst.setMatrixAt(i, dummy.matrix);
+    giftInst.setColorAt(i, gCol.setHex(giftPalette[i % giftPalette.length]));
   });
+  if (giftInst.instanceColor) giftInst.instanceColor.needsUpdate = true;
   giftInst.instanceMatrix.needsUpdate = true;
   atriumParent.add(giftInst);
 
@@ -724,8 +735,8 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
       aoMap: asphaltTex.aoMap,
       color: 0xffffff,
       roughness: 1.0,
-      metalness: 0.04,
-      envMapIntensity: 1.15,
+      metalness: 0.05,
+      envMapIntensity: 1.48,
     })
   );
   snowAsphalt.rotation.x = -Math.PI / 2;
@@ -1695,22 +1706,28 @@ export function buildWave5WorldExpansion(
   wingChunks.push({ zone: "shopping_gallery", group: outerRing, center: new THREE.Vector3(0, 0, 0), cullRadius: -38 });
   // Wave 23 (Sandro "Mall nöd so leer"): +1 DC Blackest-Friday Shopping Bags + +1 DC Overhead Holiday Festoon Bulbs
   {
-    const bagGeo = ensureUV2(new THREE.BoxGeometry(0.36, 0.44, 0.18));
-    const bagMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.76, metalness: 0.08, envMapIntensity: 1.05 });
+    const bagGeo = createPaperShoppingBagGeometry();
+    const bagMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: getShoppingBagTexture(),
+      roughness: 0.84,
+      metalness: 0.02,
+      envMapIntensity: 0.70,
+    });
     const bagSpots: [number, number, number, number, number][] = [
-      [8.6, 7.8, 0.4, 0, 0xb81d24], [9.2, 7.4, 1.2, 1.38, 0xd4a024], [-9.4, 8.2, -0.6, 0, 0x1b5e3a],
-      [-10.2, 8.8, 0.8, 1.42, 0xb81d24], [12.4, -7.8, 0.5, 0, 0x243b6b], [13.0, -8.3, -1.1, 1.4, 0xd4a024],
-      [-12.2, -8.4, 0.2, 0, 0xb81d24], [-11.5, -9.0, 2.1, 1.35, 0x1b5e3a], [6.2, 13.8, -0.5, 0, 0xd4a024],
-      [-6.8, 13.5, 0.9, 1.4, 0xb81d24], [14.8, 2.4, 1.1, 0, 0x243b6b], [-14.8, -2.2, -0.8, 0, 0xb81d24],
-      [7.4, -12.6, 0.3, 1.4, 0xd4a024], [-7.8, -12.8, -1.2, 0, 0x1b5e3a], [15.4, 6.2, 0.7, 0, 0xb81d24],
-      [-15.2, 5.8, -0.4, 1.36, 0xd4a024],
-      [29.5, -4.2, 0.3, 0, 0xb81d24], [30.1, -4.5, 1.4, 1.4, 0xd4a024], [34.8, 4.6, -0.7, 0, 0x243b6b],
-      [35.4, 4.9, 0.6, 1.38, 0xb81d24], [38.5, -4.8, 1.1, 0, 0x1b5e3a], [41.2, 4.4, -0.3, 0, 0xd4a024],
-      [43.6, -3.8, 0.9, 1.4, 0xb81d24], [46.2, 3.8, -1.1, 0, 0x243b6b],
-      [-29.2, -3.8, 0.5, 0, 0xb81d24], [-32.4, 3.9, -0.8, 1.4, 0xd4a024], [-36.2, -4.2, 0.2, 0, 0x1b5e3a],
-      [-39.4, 4.1, 1.3, 0, 0xb81d24], [-42.8, -3.6, -0.6, 1.38, 0x243b6b], [-45.4, 3.4, 0.7, 0, 0xd4a024],
-      [-4.8, -34.0, 0.4, 0, 0xb81d24], [4.8, -35.5, -0.7, 1.4, 0xd4a024],
-      [22.5, -24.5, 0.6, 0, 0x1b5e3a], [29.0, -26.2, -0.5, 0, 0xb81d24],
+      [8.6, 7.8, 0.4, 0, 0x822228], [9.2, 7.4, 1.2, 1.38, 0x9c7b34], [-9.4, 8.2, -0.6, 0, 0x204a34],
+      [-10.2, 8.8, 0.8, 1.42, 0x822228], [12.4, -7.8, 0.5, 0, 0x2c3c54], [13.0, -8.3, -1.1, 1.4, 0x9c7b34],
+      [-12.2, -8.4, 0.2, 0, 0x822228], [-11.5, -9.0, 2.1, 1.35, 0x204a34], [6.2, 13.8, -0.5, 0, 0x9c7b34],
+      [-6.8, 13.5, 0.9, 1.4, 0x822228], [14.8, 2.4, 1.1, 0, 0x2c3c54], [-14.8, -2.2, -0.8, 0, 0x822228],
+      [7.4, -12.6, 0.3, 1.4, 0x9c7b34], [-7.8, -12.8, -1.2, 0, 0x204a34], [15.4, 6.2, 0.7, 0, 0x822228],
+      [-15.2, 5.8, -0.4, 1.36, 0x9c7b34],
+      [29.5, -4.2, 0.3, 0, 0x822228], [30.1, -4.5, 1.4, 1.4, 0x9c7b34], [34.8, 4.6, -0.7, 0, 0x2c3c54],
+      [35.4, 4.9, 0.6, 1.38, 0x822228], [38.5, -4.8, 1.1, 0, 0x204a34], [41.2, 4.4, -0.3, 0, 0x9c7b34],
+      [43.6, -3.8, 0.9, 1.4, 0x822228], [46.2, 3.8, -1.1, 0, 0x2c3c54],
+      [-29.2, -3.8, 0.5, 0, 0x822228], [-32.4, 3.9, -0.8, 1.4, 0x9c7b34], [-36.2, -4.2, 0.2, 0, 0x204a34],
+      [-39.4, 4.1, 1.3, 0, 0x822228], [-42.8, -3.6, -0.6, 1.38, 0x2c3c54], [-45.4, 3.4, 0.7, 0, 0x9c7b34],
+      [-4.8, -34.0, 0.4, 0, 0x822228], [4.8, -35.5, -0.7, 1.4, 0x9c7b34],
+      [22.5, -24.5, 0.6, 0, 0x204a34], [29.0, -26.2, -0.5, 0, 0x822228],
     ];
     const bagInst = new THREE.InstancedMesh(bagGeo, bagMat, bagSpots.length);
     bagInst.name = "Wave23_BlackFridayShoppingBags";
@@ -1719,9 +1736,9 @@ export function buildWave5WorldExpansion(
     const bCol = new THREE.Color();
     for (let i = 0; i < bagSpots.length; i++) {
       const [bx, bz, ry, rz, hex] = bagSpots[i];
-      bDummy.position.set(bx, rz > 0.5 ? 0.10 : 0.22, bz);
-      bDummy.rotation.set(0, ry, rz);
-      bDummy.scale.set(0.92 + (i % 3) * 0.12, 0.9 + (i % 2) * 0.16, 0.95);
+      bDummy.position.set(bx, rz > 0.5 ? 0.085 : 0.005, bz);
+      bDummy.rotation.set(0, ry, rz > 0.5 ? 1.48 : (i % 3 === 0 ? 0.06 : -0.04));
+      bDummy.scale.set(0.88 + (i % 3) * 0.08, 0.88 + (i % 2) * 0.10, 0.92);
       bDummy.updateMatrix();
       bagInst.setMatrixAt(i, bDummy.matrix);
       bagInst.setColorAt(i, bCol.setHex(hex));

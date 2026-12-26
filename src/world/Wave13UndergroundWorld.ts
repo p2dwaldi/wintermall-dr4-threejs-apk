@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { ensureUV2, getPBRTextures } from "./proceduralTextures";
+import { ensureUV2, getHazardChevronTexture, getPBRTextures, getWeatheredConcretePillarTexture } from "./proceduralTextures";
 
 export const UG_FLOOR_Y = -5.5;
 export const UG_CEILING_Y = -1.1;
@@ -337,10 +337,24 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     envMapIntensity: 1.25,
   });
 
+  const hazardTex = getHazardChevronTexture();
   const hazardMat = new THREE.MeshStandardMaterial({
-    color: 0xd4a024,
-    roughness: 0.62,
+    color: 0xffffff,
+    map: hazardTex,
+    roughness: 0.38,
+    metalness: 0.28,
+    envMapIntensity: 1.25,
+  });
+
+  const concretePillarTex = getWeatheredConcretePillarTexture();
+  const exteriorPillarMat = new THREE.MeshStandardMaterial({
+    color: 0xc2c8d0,
+    map: concretePillarTex,
+    aoMap: concretePbr.aoMap,
+    normalMap: concretePbr.normalMap,
+    roughness: 0.90,
     metalness: 0.02,
+    envMapIntensity: 0.85,
   });
 
   const puddleMat = new THREE.MeshStandardMaterial({
@@ -513,13 +527,34 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     rampWallR.rotation.x = -rampSlope;
     ugGarageGroup.add(rampDeck, rampWallL, rampWallR);
 
-    // Exterior visible ramp mouth on Parking Lot (so player sees where to drive down!)
-    const entryPortal = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(8.8, 0.9, 1.2)), hazardMat);
-    entryPortal.position.set(8.0, 3.6, 58.0);
-    const entryPillarL = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.7, 3.8, 1.2)), ugWallMat);
-    entryPillarL.position.set(3.9, 1.9, 58.0);
-    const entryPillarR = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.7, 3.8, 1.2)), ugWallMat);
-    entryPillarR.position.set(12.1, 1.9, 58.0);
+    // Wave 24 Anti-Plastic Rule #2 & #4: Weathered poured-concrete Parking Lot ramp pillars + chamfered base plinths + reflective hazard chevron bands
+    const entryPortal = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(8.8, 0.72, 1.22)), hazardMat);
+    entryPortal.position.set(8.0, 3.62, 58.0);
+    const entryPillarGeo = ensureUV2(new THREE.BoxGeometry(0.76, 3.8, 1.2));
+    const entryPillars = new THREE.InstancedMesh(entryPillarGeo, exteriorPillarMat, 2);
+    const plinthGeo = ensureUV2(new THREE.CylinderGeometry(0.74, 0.92, 0.56, 4));
+    plinthGeo.rotateY(Math.PI / 4);
+    const plinthInst = new THREE.InstancedMesh(plinthGeo, exteriorPillarMat, 2);
+    const chevronBandGeo = ensureUV2(new THREE.BoxGeometry(0.82, 0.54, 1.26));
+    const chevronInst = new THREE.InstancedMesh(chevronBandGeo, hazardMat, 2);
+    const pDummy = new THREE.Object3D();
+    [3.9, 12.1].forEach((px, idx) => {
+      pDummy.position.set(px, 1.9, 58.0);
+      pDummy.scale.set(1, 1, 1);
+      pDummy.updateMatrix();
+      entryPillars.setMatrixAt(idx, pDummy.matrix);
+      pDummy.position.set(px, 0.28, 58.0);
+      pDummy.scale.set(1.0, 1.0, 1.32);
+      pDummy.updateMatrix();
+      plinthInst.setMatrixAt(idx, pDummy.matrix);
+      pDummy.position.set(px, 1.18, 58.0);
+      pDummy.scale.set(1, 1, 1);
+      pDummy.updateMatrix();
+      chevronInst.setMatrixAt(idx, pDummy.matrix);
+    });
+    entryPillars.instanceMatrix.needsUpdate = true;
+    plinthInst.instanceMatrix.needsUpdate = true;
+    chevronInst.instanceMatrix.needsUpdate = true;
     const entrySignTex = makeSignTexture(
       ["TIEFGARAGE B1 · EINFAHRT", "SCHNEEPFLUG-RAMPE (34m)"],
       "#141820",
@@ -527,12 +562,12 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       "#f8fafc"
     );
     const entrySign = new THREE.Mesh(
-      new THREE.PlaneGeometry(6.8, 1.4),
+      new THREE.PlaneGeometry(6.8, 1.35),
       new THREE.MeshStandardMaterial({ map: entrySignTex, emissiveMap: entrySignTex, emissive: 0xffffff, emissiveIntensity: 0.36, roughness: 0.4 })
     );
-    entrySign.position.set(8.0, 3.6, 58.65);
+    entrySign.position.set(8.0, 3.62, 58.66);
     const entryDeck = rampDeck.clone();
-    rampEntryGroup.add(entryPortal, entryPillarL, entryPillarR, entrySign, entryDeck);
+    rampEntryGroup.add(entryPortal, entryPillars, plinthInst, chevronInst, entrySign, entryDeck);
   }
 
   // =========================================================================
