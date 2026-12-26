@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { getIrregularBloodSplatterTexture } from "../world/proceduralTextures";
 
 export type VfxElement = "fire" | "ice" | "electric" | "explosive" | "physical";
 
@@ -303,16 +304,18 @@ export class Wave14CinemaVfx {
     if (this.bloodDropMesh.instanceColor) this.bloodDropMesh.instanceColor.needsUpdate = true;
     this.group.add(this.bloodDropMesh);
 
-    // --- 6. FIFO 64-Cap Glossy Floor Blood Decals ---
-    const decalGeo = new THREE.CircleGeometry(0.58, 12);
+    // --- 6. FIFO 64-Cap Irregular DR4 Floor Blood Splatter Decals (Zero Geometric Circles!) ---
+    const decalGeo = new THREE.PlaneGeometry(1.42, 1.42);
     decalGeo.rotateX(-Math.PI / 2);
     const decalMat = new THREE.MeshStandardMaterial({
-      color: 0x5e0b12,
-      roughness: 0.10,
+      map: getIrregularBloodSplatterTexture(),
+      color: 0xffffff,
+      roughness: 0.30,
       metalness: 0.04,
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.05,
       transparent: true,
-      opacity: 0.88,
+      alphaTest: 0.04,
+      opacity: 0.92,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,

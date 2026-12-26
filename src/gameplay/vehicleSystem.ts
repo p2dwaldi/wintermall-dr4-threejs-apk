@@ -409,20 +409,25 @@ export class VehicleSystem {
         (oneHitKill ? 9999 : v.baseDamage) *
         (v.turboTimer > 0 ? 1.6 : 1.0) *
         (v.overdriveTimer > 0 ? 1.4 : 1.0);
-      this._hitPos.set(
-        v.pos.x + this._fwd.x * (v.kind === "snowplow" ? 2.1 : 0.8),
-        v.pos.y + 0.8,
-        v.pos.z + this._fwd.z * (v.kind === "snowplow" ? 2.1 : 0.8)
-      );
-      const hitPos = this._hitPos;
+      // Wave 25 Hitbox Calibration: Exact Oriented Bounding Box (OBB) matching Snowplow, Security Cart & Lawnmower chassis!
+      const fwdOff = v.kind === "snowplow" ? 2.15 : v.kind === "security_cart" ? 1.05 : 0.72;
+      const halfW = v.kind === "snowplow" ? 1.42 : v.kind === "security_cart" ? 0.78 : 0.52;
+      const halfD = v.kind === "snowplow" ? 1.25 : v.kind === "security_cart" ? 0.95 : 0.62;
+      const cx = v.pos.x + this._fwd.x * fwdOff;
+      const cz = v.pos.z + this._fwd.z * fwdOff;
+      const rightX = -this._fwd.z;
+      const rightZ = this._fwd.x;
       let idx = 0;
       for (const z of zombies.entities) {
         idx++;
         if (!z.alive || !z.mesh.visible) continue;
         if (Math.abs(z.position.y - v.pos.y) > 2.0) continue;
         if (this.hitCooldownMap.has(idx)) continue;
-        const d = Math.hypot(z.position.x - hitPos.x, z.position.z - hitPos.z);
-        if (d <= v.hitRadius + 0.55) {
+        const rx = z.position.x - cx;
+        const rz = z.position.z - cz;
+        const localFwd = Math.abs(rx * this._fwd.x + rz * this._fwd.z);
+        const localSide = Math.abs(rx * rightX + rz * rightZ);
+        if (localFwd <= halfD + z.radius && localSide <= halfW + z.radius) {
           this.hitCooldownMap.set(idx, 0.35);
           z.hp -= dmg;
           z.hitFlashTimer = 0.22;

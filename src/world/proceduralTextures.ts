@@ -952,20 +952,43 @@ export function createStorefrontGlowMap(tintHex: string, dimOutbreak = false): H
     ctx.fillRect(0, 0, 256, 256);
   }
 
-  // 3) Wave 24 Anti-Plastic Rule #1: Deep stocked Christmas shop interior silhouettes, warm shelves & dark recessed valance
-  ctx.fillStyle = "rgba(8,10,16,0.72)";
-  ctx.fillRect(0, 0, 256, 22);
-  ctx.fillStyle = "rgba(10,12,18,0.68)";
-  ctx.fillRect(14, 152, 66, 86);
-  ctx.fillRect(94, 136, 68, 102);
-  ctx.fillRect(174, 158, 68, 80);
-  ctx.fillStyle = dimOutbreak ? "rgba(165,68,68,0.28)" : "rgba(255,216,150,0.40)";
-  ctx.fillRect(18, 174, 58, 5);
-  ctx.fillRect(18, 202, 58, 5);
-  ctx.fillRect(98, 162, 60, 5);
-  ctx.fillRect(98, 194, 60, 5);
-  ctx.fillRect(178, 180, 60, 5);
-  ctx.fillStyle = "rgba(10,13,20,0.60)";
+  // 3) Wave 25 Real Shopping-Center Interior Depth: stocked shelves, clothing racks, glowing SALE neon & display mannequins
+  ctx.fillStyle = "rgba(8,10,16,0.78)";
+  ctx.fillRect(0, 0, 256, 24);
+  // Warm interior ceiling strip lights
+  ctx.fillStyle = dimOutbreak ? "rgba(255,150,120,0.55)" : "rgba(255,236,195,0.85)";
+  ctx.fillRect(22, 10, 54, 5);
+  ctx.fillRect(100, 10, 56, 5);
+  ctx.fillRect(180, 10, 54, 5);
+  // Glowing neon SALE sign inside window bay
+  ctx.fillStyle = "rgba(195,28,36,0.88)";
+  ctx.fillRect(102, 46, 52, 22);
+  ctx.fillStyle = "rgba(255,238,200,0.95)";
+  ctx.font = "bold 13px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("SALE", 128, 62);
+  // Deep stocked retail shelving units & hanging clothes silhouettes
+  ctx.fillStyle = "rgba(12,14,22,0.76)";
+  ctx.fillRect(12, 118, 68, 128);
+  ctx.fillRect(94, 110, 68, 136);
+  ctx.fillRect(176, 122, 68, 124);
+  // Lit shelf strips with merchandise silhouettes
+  const shelfLit = dimOutbreak ? "rgba(195,85,78,0.42)" : "rgba(255,214,148,0.62)";
+  ctx.fillStyle = shelfLit;
+  for (const sy of [138, 166, 194, 222]) {
+    ctx.fillRect(16, sy, 60, 5);
+    ctx.fillRect(98, sy - 6, 60, 5);
+    ctx.fillRect(180, sy + 2, 60, 5);
+  }
+  // Merchandise boxes / hanging silhouettes on shelves
+  ctx.fillStyle = "rgba(26,30,42,0.82)";
+  for (let i = 0; i < 9; i++) {
+    const mx = 18 + i * 24 + (i % 3) * 3;
+    ctx.fillRect(mx, 126 + (i % 2) * 28, 12, 12);
+    ctx.fillRect(mx + 4, 182 + (i % 3) * 14, 10, 14);
+  }
+  // Subtle interior glass divider posts
+  ctx.fillStyle = "rgba(10,13,20,0.68)";
   ctx.fillRect(83, 0, 6, 256);
   ctx.fillRect(167, 0, 6, 256);
   return c;
@@ -1318,20 +1341,90 @@ export function tuneCharacterMaterialRealism(sm: THREE.MeshStandardMaterial): vo
     sm.envMapIntensity = 1.28;
     if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.014; }
   } else if (isLeather) {
-    sm.roughness = Math.max(0.34, Math.min(0.42, sm.roughness || 0.38));
-    sm.metalness = Math.min(sm.metalness, 0.10);
-    sm.envMapIntensity = 1.02;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.022; }
+    // Wave 25 Anti-Doll: weathered matte-satin leather (roughness 0.68-0.78, zero plastic sheen!)
+    sm.roughness = Math.max(0.68, Math.min(0.78, sm.roughness || 0.72));
+    sm.metalness = Math.min(sm.metalness, 0.05);
+    sm.envMapIntensity = 0.74;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.024; }
   } else if (isSkin) {
-    sm.roughness = Math.max(0.56, Math.min(0.64, sm.roughness || 0.60));
+    sm.roughness = Math.max(0.62, Math.min(0.70, sm.roughness || 0.66));
     sm.metalness = 0.0;
-    sm.envMapIntensity = 0.72;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.018; }
+    sm.envMapIntensity = 0.62;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.020; }
   } else {
-    sm.roughness = Math.max(0.82, Math.min(0.90, sm.roughness || 0.86));
-    sm.metalness = Math.min(sm.metalness, 0.04);
-    sm.envMapIntensity = 0.82;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.026; }
+    sm.roughness = Math.max(0.84, Math.min(0.92, sm.roughness || 0.88));
+    sm.metalness = Math.min(sm.metalness, 0.03);
+    sm.envMapIntensity = 0.72;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.028; }
   }
   sm.needsUpdate = true;
+}
+
+// === WAVE 25: Irregular Dark Dried Blood Splatter & Smeared Drag Decal Texture (Zero Geometric Circles!) ===
+let _bloodSplatterTex: THREE.CanvasTexture | null = null;
+export function getIrregularBloodSplatterTexture(): THREE.CanvasTexture {
+  if (_bloodSplatterTex) return _bloodSplatterTex;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Irregular jagged central pool made of overlapping offset organic blobs
+  const cx = 128, cy = 128;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.beginPath();
+  const lobes = 28;
+  for (let i = 0; i <= lobes; i++) {
+    const a = (i / lobes) * Math.PI * 2;
+    const jag = 0.55 + 0.28 * Math.sin(a * 3.0 + 0.7) + 0.18 * Math.cos(a * 7.0 - 1.1) + 0.12 * Math.sin(a * 11.0 + 2.3);
+    const rad = 52 * jag;
+    const px = Math.cos(a) * rad * 1.18;
+    const py = Math.sin(a) * rad * 0.86;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, 72);
+  grad.addColorStop(0.0, "rgba(74, 6, 9, 0.96)");
+  grad.addColorStop(0.55, "rgba(96, 10, 14, 0.90)");
+  grad.addColorStop(0.85, "rgba(56, 10, 12, 0.72)");
+  grad.addColorStop(1.0, "rgba(42, 8, 10, 0.0)");
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
+
+  // Smeared directional drag streaks & splatter tails
+  for (let i = 0; i < 16; i++) {
+    const a = (i * 2.39996) + 0.25;
+    const dist = 36 + (i % 5) * 14;
+    const len = 18 + (i % 4) * 12;
+    const w = 2.4 + (i % 3) * 1.8;
+    ctx.save();
+    ctx.translate(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist);
+    ctx.rotate(a);
+    ctx.fillStyle = i % 2 === 0 ? "rgba(82, 8, 11, 0.86)" : "rgba(58, 9, 11, 0.78)";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, len * 0.5, w, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Fine arterial satellite droplets & dried grime flecks
+  for (let i = 0; i < 42; i++) {
+    const a = i * 1.913;
+    const r = 48 + ((i * 23) % 68);
+    const dr = 1.6 + (i % 5) * 1.1;
+    ctx.fillStyle = i % 3 === 0 ? "rgba(64, 7, 10, 0.84)" : "rgba(98, 12, 16, 0.82)";
+    ctx.beginPath();
+    ctx.ellipse(cx + Math.cos(a) * r, cy + Math.sin(a) * r, dr * 1.35, dr * 0.75, a, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _bloodSplatterTex = tex;
+  return tex;
 }

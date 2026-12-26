@@ -338,23 +338,24 @@ export class MallLootSystem {
       });
     });
 
+    // Wave 25 (Nora Veto #4): Mount kitchen steam valves flush along back service wall with weathered cast iron (ZERO neon orange rings!)
     const valveCoords: [number, number, number][] = [
-      [-32.0, 0, -3.8],
-      [-37.5, 0,  3.8],
-      [-42.5, 0, -3.0],
+      [-35.8, 0, -6.2],
+      [-41.5, 0,  6.2],
+      [-45.2, 0, -6.2],
     ];
     valveCoords.forEach(([x, y, z], idx) => {
       const g = new THREE.Group();
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.35, 8), pipeMat);
-      pipe.position.y = 0.68;
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 1.25, 8), pipeMat);
+      pipe.position.y = 0.62;
       const glowMat = new THREE.MeshStandardMaterial({
-        color: 0xff5a1f,
-        emissive: 0xff3b10,
-        emissiveIntensity: 1.9,
-        roughness: 0.30,
-        metalness: 0.55,
+        color: 0x6e1e1a,
+        emissive: 0x4a120e,
+        emissiveIntensity: 0.24,
+        roughness: 0.48,
+        metalness: 0.68,
       });
-      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.055, 6, 12), glowMat);
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.032, 5, 10), glowMat);
       wheel.position.set(0, 1.15, 0.18);
       g.add(pipe, wheel);
       g.position.set(x, y, z);

@@ -28,6 +28,7 @@ export interface ZombieEntity {
   damage: number;
   radius: number;
   attackCooldown: number;
+  attackWindup: number;
   staggerTimer: number;
   hitFlashTimer: number;
   emberPulseTimer: number;
@@ -311,6 +312,25 @@ export class ZombieSystem {
     z.glbHasPosedArms = Boolean(armLQ && (Math.abs(armLQ.x) > 0.12 || Math.abs(armLQ.y) > 0.12 || Math.abs(armLQ.z) > 0.12));
     z.glbRestQuats = restQuats;
 
+    // Wave 25 (Nora Veto #4): Equip Chefkoch Flammen-Gino with a real DR4 Stainless-Steel Butcher Cleaver!
+    if (key === "boss_chef_gino" && nodes.ArmR) {
+      const cleaver = new THREE.Group();
+      cleaver.name = "ChefGino_ButcherCleaver";
+      const bladeMat = new THREE.MeshStandardMaterial({ color: 0xb8c2cc, roughness: 0.28, metalness: 0.88, envMapIntensity: 1.35 });
+      const edgeBloodMat = new THREE.MeshStandardMaterial({ color: 0x6e0e14, roughness: 0.24, metalness: 0.22 });
+      const handleMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.78, metalness: 0.05 });
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.20, 0.055), handleMat);
+      handle.position.set(0, 0.02, 0);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.34, 0.17), bladeMat);
+      blade.position.set(0, 0.27, 0.045);
+      const bloodEdge = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.30, 0.032), edgeBloodMat);
+      bloodEdge.position.set(0, 0.27, 0.122);
+      cleaver.add(handle, blade, bloodEdge);
+      cleaver.position.set(0, -0.58, 0.06);
+      cleaver.rotation.set(Math.PI * 0.42, 0, 0.12);
+      nodes.ArmR.add(cleaver);
+    }
+
     z.mesh.add(clone);
     z.mesh.scale.setScalar(z.isBoss ? 1.0 : spec.scale);
     z.glbNodes = nodes;
@@ -480,6 +500,7 @@ export class ZombieSystem {
       damage: overrideName && !spec.isBoss ? Math.round(spec.damage * 1.4) : spec.damage,
       radius: 0.45 * spec.scale,
       attackCooldown: 0,
+      attackWindup: 0,
       staggerTimer: 0,
       hitFlashTimer: 0,
       emberPulseTimer: 0,
@@ -1164,18 +1185,26 @@ export class ZombieSystem {
 
       if (z.staggerTimer <= 0 && dist < aggroDist && Math.abs(playerPos.y - z.position.y) < 3.0) {
         z.yaw = Math.atan2(dx, dz);
-        const attackRange = z.isBoss ? 2.4 : 1.55;
-        if (dist > attackRange) {
+        const attackRange = z.isBoss ? (z.radius + 1.35) : (z.radius + 0.98);
+        if (z.attackWindup > 0) {
+          z.attackWindup -= dt;
+          if (z.attackWindup <= 0) {
+            z.attackWindup = 0;
+            z.attackCooldown = z.isBoss ? 1.35 : 1.15;
+            if (!godMode && dist <= attackRange + 0.35) {
+              playerDamageTaken += z.damage;
+            }
+          }
+        } else if (dist > attackRange) {
           const step = z.speed * speedMult * dt;
           z.position.x += (dx / dist) * step;
           z.position.z += (dz / dist) * step;
           z.walkPhase += dt * z.speed * 2.6 * speedMult;
         } else if (z.attackCooldown <= 0) {
-          z.attackCooldown = z.isBoss ? 1.45 : 1.25;
-          if (!godMode) {
-            playerDamageTaken += z.damage;
-          }
+          z.attackWindup = z.isBoss ? 0.48 : 0.36;
         }
+      } else {
+        z.attackWindup = 0;
       }
 
       world.resolveCollision(z.position, z.radius);
@@ -1251,25 +1280,35 @@ export class ZombieSystem {
           );
         }
 
+        const windupRaise = z.attackWindup > 0 ? Math.sin(Math.min(1, z.attackWindup / 0.42) * Math.PI) * 0.85 : 0;
+        const idleSway = Math.sin(this.elapsedTime * (1.7 + seed * 0.6) + z.id * 1.3) * 0.10;
         if (z.glbHasPosedArms && rq?.ArmL && rq?.ArmR) {
-          // Premultiply in Torso parent space so Z lowers arms from T-pose & Y reaches forward cleanly!
           if (n.ArmL) {
-            this._armEuler.set(0.10, 0.52 + lunge * 0.40 - stride * 0.14, -0.82 - seed * 0.16);
+            this._armEuler.set(0.14 + idleSway, 0.55 + lunge * 0.42 - stride * 0.16, -0.88 - seed * 0.16);
             this._armQuat.setFromEuler(this._armEuler);
             n.ArmL.quaternion.copy(this._armQuat).multiply(rq.ArmL);
           }
           if (n.ArmR) {
-            this._armEuler.set(-0.08, -0.78 - lunge * (isChef ? 0.62 : 0.48) + stride * 0.16, 0.72 + seed2 * 0.16);
+            this._armEuler.set(-0.12 - windupRaise * 0.5, -0.78 - lunge * (isChef ? 0.65 : 0.48) + stride * 0.18, 0.78 + seed2 * 0.16);
             this._armQuat.setFromEuler(this._armEuler);
             n.ArmR.quaternion.copy(this._armQuat).multiply(rq.ArmR);
           }
         } else {
-          const dropL = isStalker ? -0.58 : z.isBoss ? -0.78 : -0.72 - seed * 0.28;
-          const dropR = isStalker ? -0.66 : z.isBoss ? -0.70 : -0.64 - seed2 * 0.30;
-          const reachL = (isStalker ? 0.92 : z.isBoss ? 0.62 : 0.52 + seed * 0.34) - stride * 0.18 + lunge * 0.42;
-          const reachR = (isStalker ? 0.82 : z.isBoss ? 0.84 : 0.68 + seed2 * 0.28) + stride * 0.20 + lunge * 0.55;
-          if (n.ArmL) n.ArmL.rotation.set(0.14 + breath * 1.5, reachL, dropL + sway * 0.06);
-          if (n.ArmR) n.ArmR.rotation.set(-0.12 - breath * 1.5, -reachR, -dropR - sway * 0.06);
+          // Wave 25 ZERO T-POSE FIX (Verified 3D math): Blender T/A-pose arms extend along +X (ArmL) and -X (ArmR)!
+          // In YZX order: Z drops +X/-X arms DOWN (-1.12 / +1.12 rad = ~65-75 deg), then Y swings them FORWARD (+Z: -Y for ArmL, +Y for ArmR)!
+          const isSanta = z.archetype === "zombie_santa_mall" || z.archetype === "boss_santa";
+          const dropZL = -(isSanta ? 1.34 : isStalker ? 1.12 : z.isBoss ? 1.24 : 1.22 + seed * 0.18) + sway * 0.06;
+          const dropZR =  (isSanta ? 1.30 : isStalker ? 1.16 : z.isBoss ? 1.20 : 1.18 + seed2 * 0.20) - sway * 0.06;
+          const fwdYL = -(isSanta ? 0.88 : isStalker ? 0.95 : z.isBoss ? 0.72 : 0.58 + seed * 0.42) - lunge * 0.38 - windupRaise * 0.45 + stride * 0.22 + idleSway;
+          const fwdYR =  (isSanta ? 0.96 : isStalker ? 0.88 : z.isBoss ? 0.86 : 0.52 + seed2 * 0.46) + lunge * 0.48 + windupRaise * 0.65 - stride * 0.24 - idleSway;
+          if (n.ArmL) {
+            n.ArmL.rotation.order = "YZX";
+            n.ArmL.rotation.set(0.14 + idleSway, fwdYL, dropZL);
+          }
+          if (n.ArmR) {
+            n.ArmR.rotation.order = "YZX";
+            n.ArmR.rotation.set(-0.12 - idleSway, fwdYR, dropZR);
+          }
         }
 
         if (this.gmFunToys.danceWave) {

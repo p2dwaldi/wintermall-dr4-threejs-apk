@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ZoneId } from "../types";
-import { ensureUV2, getPBRTextures, getBrushedSteelTexture, getWovenLinenTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry } from "./proceduralTextures";
+import { ensureUV2, getIrregularBloodSplatterTexture, getPBRTextures, getStorefrontGlowTexture, getBrushedSteelTexture, getWovenLinenTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry } from "./proceduralTextures";
 
 export interface CulledChunk {
   zone: ZoneId;
@@ -305,29 +305,46 @@ function buildElenaVignettes(
   atriumParent.add(wetSign);
   contactShadows.push({ x: -5.8, y: 0.015, z: 8.2, sx: 1.0, sz: 1.0 });
 
-  // --- V2 (Atrium -> Security Shelter): Glossy Crimson Blood Drag Trail & Handprints ---
+  // --- V2 (Wave 25 Nora Veto #2): Irregular Dark Dried Blood Splatters & Smeared Drag Marks (Zero Geometric Circles/Rects!) ---
   const bloodMat = new THREE.MeshStandardMaterial({
-    color: 0xa81c24,
-    roughness: 0.16,
-    metalness: 0.12,
+    map: getIrregularBloodSplatterTexture(),
+    color: 0xffffff,
+    roughness: 0.32,
+    metalness: 0.04,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     transparent: true,
-    opacity: 0.92,
+    alphaTest: 0.04,
+    depthWrite: false,
+    opacity: 0.90,
   });
-  const bloodGeo = ensureUV2(new THREE.PlaneGeometry(1.0, 1.0));
+  const bloodGeo = ensureUV2(new THREE.PlaneGeometry(1.35, 1.35));
   bloodGeo.rotateX(-Math.PI / 2);
   const bloodInst = new THREE.InstancedMesh(bloodGeo, bloodMat, 24);
   const secAngle = (3 * Math.PI) / 4;
   for (let i = 0; i < 24; i++) {
-    const t = i / 23;
-    const rr = 14.5 + t * 17.5;
-    const jitter = Math.sin(i * 1.9) * 0.55;
-    const bx = Math.cos(secAngle) * rr - Math.sin(secAngle) * jitter;
-    const bz = Math.sin(secAngle) * rr + Math.cos(secAngle) * jitter;
+    let bx: number, bz: number, scX: number, scZ: number;
+    if (i < 14) {
+      // Drag trail toward Security Shelter
+      const t = i / 13;
+      const rr = 13.8 + t * 17.0;
+      const jitter = Math.sin(i * 2.1) * 0.65;
+      bx = Math.cos(secAngle) * rr - Math.sin(secAngle) * jitter;
+      bz = Math.sin(secAngle) * rr + Math.cos(secAngle) * jitter;
+      scX = 0.65 + (i % 3) * 0.28;
+      scZ = 0.95 + (i % 4) * 0.32;
+    } else {
+      // Scattered outbreak splatters across Atrium chaos floor
+      const a = ((i - 14) / 10) * Math.PI * 2 + 0.42;
+      const rr = 7.4 + ((i * 3.7) % 6.2);
+      bx = Math.cos(a) * rr;
+      bz = Math.sin(a) * rr;
+      scX = 0.72 + (i % 3) * 0.25;
+      scZ = 0.68 + ((i + 1) % 3) * 0.28;
+    }
     dummy.position.set(bx, 0.018, bz);
-    dummy.rotation.set(0, -secAngle + (i % 5) * 0.15, 0);
-    dummy.scale.set(0.55 + (i % 3) * 0.35, 1, 1.15 + (i % 4) * 0.38);
+    dummy.rotation.set(0, i * 1.37, 0);
+    dummy.scale.set(scX, 1, scZ);
     dummy.updateMatrix();
     bloodInst.setMatrixAt(i, dummy.matrix);
   }
@@ -395,21 +412,80 @@ function buildElenaVignettes(
   santaG.add(spotCard);
   wingGroups.santa_plaza.add(santaG);
 
-  // --- V4 (Food Court Chunk): Abandoned Trays, Tipped Coffee Cups & Puddles ---
-  const trayGeo = ensureUV2(new THREE.BoxGeometry(0.46, 0.04, 0.34));
-  const trayMat = new THREE.MeshStandardMaterial({ color: 0xa81c24, roughness: 0.48, metalness: 0.1 });
-  const trayInst = new THREE.InstancedMesh(trayGeo, trayMat, 18);
-  for (let i = 0; i < 18; i++) {
-    const fx = -30 - (i % 6) * 3.2 + Math.sin(i * 2.1) * 0.6;
-    const fz = -4.5 + Math.floor(i / 6) * 4.5 + Math.cos(i * 1.7) * 0.8;
-    dummy.position.set(fx, i % 2 === 0 ? 0.84 : 0.03, fz);
-    dummy.rotation.set(0, i * 0.9, i % 3 === 0 ? 0.2 : 0);
+  // --- V4 (Wave 25 Nora Veto #4): Grounded Fallen Trays (ZERO Floating Trays!) + Sleek Brushed-Steel & Oak Food Court Furniture ---
+  const trayGeo = ensureUV2(new THREE.BoxGeometry(0.44, 0.025, 0.32));
+  const trayMat = new THREE.MeshStandardMaterial({ color: 0x6e1a20, roughness: 0.64, metalness: 0.08 });
+  const trayInst = new THREE.InstancedMesh(trayGeo, trayMat, 10);
+  for (let i = 0; i < 10; i++) {
+    const fx = -31 - (i % 5) * 3.4 + Math.sin(i * 2.1) * 0.5;
+    const fz = -3.8 + Math.floor(i / 5) * 7.6 + Math.cos(i * 1.7) * 0.6;
+    // Strictly grounded on floor y = 0.015 (NEVER floating in mid-air!)
+    dummy.position.set(fx, 0.015, fz);
+    dummy.rotation.set(0, i * 1.15, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     trayInst.setMatrixAt(i, dummy.matrix);
   }
   trayInst.instanceMatrix.needsUpdate = true;
   wingGroups.food_court.add(trayInst);
+
+  // Sleek Brushed-Steel & Warm Oak Food-Court Tables + Chairs (replaces clunky blocky CC0 tables/chairs, 2 InstancedMeshes total!)
+  {
+    const steelLegMat = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.34, metalness: 0.84, envMapIntensity: 1.25 });
+    const oakTopMat = new THREE.MeshStandardMaterial({ color: 0x6e4c32, roughness: 0.66, metalness: 0.05, envMapIntensity: 0.85 });
+    const steelMatrices: THREE.Matrix4[] = [];
+    const woodMatrices: THREE.Matrix4[] = [];
+    const pushBox = (arr: THREE.Matrix4[], px: number, py: number, pz: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0) => {
+      dummy.position.set(px, py, pz);
+      dummy.rotation.set(rx, ry, rz);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      arr.push(dummy.matrix.clone());
+    };
+    const fcBaseX = -38.5;
+    for (let row = 0; row < 4; row++) {
+      const tx = fcBaseX - 6.0 + row * 4.2;
+      for (const side of [-2.55, 2.55]) {
+        const tz = side;
+        const rotJ = ((row * 3 + (side > 0 ? 1 : 0)) % 3 - 1) * 0.06;
+        // Slim oak tabletop (1.28 x 0.048 x 0.86 m at y=0.76) + central brushed-steel pedestal + base plate
+        pushBox(woodMatrices, tx, 0.76, tz, 1.28, 0.048, 0.86, 0, rotJ, 0);
+        pushBox(steelMatrices, tx, 0.38, tz, 0.075, 0.74, 0.075, 0, rotJ, 0);
+        pushBox(steelMatrices, tx, 0.02, tz, 0.56, 0.036, 0.46, 0, rotJ, 0);
+        // 3 sleek chairs around table (leg thickness 0.042m, slim oak seat + backrest)
+        const chairSpecs: [number, number, number][] = [
+          [tx - 0.36, tz - 0.74, rotJ + 0.14],
+          [tx + 0.36, tz - 0.74, rotJ - 0.18],
+          [tx, tz + 0.76, Math.PI + rotJ],
+        ];
+        for (const [cx, cz, cry] of chairSpecs) {
+          const cs = Math.cos(cry), sn = Math.sin(cry);
+          // Seat (0.42 x 0.036 x 0.40 at y=0.45)
+          pushBox(woodMatrices, cx, 0.45, cz, 0.42, 0.036, 0.40, 0, cry, 0);
+          // Backrest (0.40 x 0.30 x 0.032 at y=0.73)
+          pushBox(woodMatrices, cx - sn * 0.18, 0.73, cz - cs * 0.18, 0.40, 0.30, 0.032, 0, cry, 0);
+          // 4 slim brushed-steel legs (0.042m)
+          for (const lx of [-0.17, 0.17]) {
+            for (const lz of [-0.16, 0.16]) {
+              const wx = cx + cs * lx + sn * lz;
+              const wz = cz - sn * lx + cs * lz;
+              pushBox(steelMatrices, wx, 0.225, wz, 0.042, 0.45, 0.042, 0, cry, 0);
+            }
+          }
+        }
+      }
+    }
+    const unitBox = ensureUV2(new THREE.BoxGeometry(1, 1, 1));
+    const steelInst = new THREE.InstancedMesh(unitBox, steelLegMat, steelMatrices.length);
+    steelMatrices.forEach((m, i) => steelInst.setMatrixAt(i, m));
+    steelInst.instanceMatrix.needsUpdate = true;
+    steelInst.receiveShadow = true;
+    const woodInst = new THREE.InstancedMesh(unitBox, oakTopMat, woodMatrices.length);
+    woodMatrices.forEach((m, i) => woodInst.setMatrixAt(i, m));
+    woodInst.instanceMatrix.needsUpdate = true;
+    woodInst.receiveShadow = true;
+    wingGroups.food_court.add(steelInst, woodInst);
+  }
 
   // --- V5 (Medieval Wing Chunk): Looted Knight Pedestal + Fallen Lance Rack + Crooked Banner ---
   const medG = new THREE.Group();
@@ -691,22 +767,82 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
     const wallGeo = ensureUV2(new THREE.BoxGeometry(16.0, 9.6, 1.2));
     const wallInst = new THREE.InstancedMesh(wallGeo, facadeMat, 4);
     const fwDummy = new THREE.Object3D();
+    // Leave center bay at x=0 open for Real Mall Glass Foyer Front behind WINTERMALL Entrance Arch!
     const panels: [number, number, number][] = [
       [-27.8, 4.8, 51.2],
-      [-0.2, 4.8, 51.2],
       [-43.5, 4.8, 51.2],
-      [15.5, 4.8, 51.2],
+      [16.2, 4.8, 51.2],
+      [-12.2, 7.6, 51.2],
     ];
     panels.forEach(([px, py, pz], idx) => {
       fwDummy.position.set(px, py, pz);
       fwDummy.rotation.set(0, 0, 0);
-      fwDummy.scale.set(1, 1, 1);
+      fwDummy.scale.set(idx === 3 ? 0.65 : 1, idx === 3 ? 0.42 : 1, 1);
       fwDummy.updateMatrix();
       wallInst.setMatrixAt(idx, fwDummy.matrix);
     });
     wallInst.instanceMatrix.needsUpdate = true;
     wallInst.receiveShadow = true;
     parking.add(wallInst);
+
+    // Wave 25 (Nora Veto #5): Genuine Shopping-Center Dark-Aluminum Glass Foyer Facade + Ajar Automatic Sliding Doors + Glowing EXIT Sign!
+    const foyerGroup = new THREE.Group();
+    foyerGroup.position.set(0, 0, 50.6);
+    const foyerFrameMat = new THREE.MeshStandardMaterial({ color: 0x181f29, roughness: 0.36, metalness: 0.84, envMapIntensity: 1.25 });
+    const foyerGlowTex = getStorefrontGlowTexture("#FFD494", false);
+    const foyerGlassMat = new THREE.MeshStandardMaterial({
+      color: 0xdbe9f6,
+      map: foyerGlowTex,
+      emissive: 0xffd28a,
+      emissiveMap: foyerGlowTex,
+      emissiveIntensity: 0.68,
+      roughness: 0.16,
+      metalness: 0.18,
+      envMapIntensity: 1.35,
+      transparent: true,
+      opacity: 0.86,
+    });
+    // Warm interior Atrium vestibule backdrop visible through glass foyer panes
+    const vestibuleBack = new THREE.Mesh(ensureUV2(new THREE.PlaneGeometry(14.8, 6.6)), foyerGlassMat);
+    vestibuleBack.position.set(0, 3.3, -0.35);
+    foyerGroup.add(vestibuleBack);
+    // Dark-aluminum structural mullions & canopy cornice (1 InstancedMesh = 1 DC)
+    const fBarGeo = ensureUV2(new THREE.BoxGeometry(1, 1, 1));
+    const fBars: [number, number, number, number, number, number][] = [
+      [0, 6.75, 0.25, 15.6, 0.45, 1.35],  // Upper foyer metal canopy
+      [0, 3.55, 0.05, 15.2, 0.22, 0.28],  // Transom crossbar above sliding doors
+      [-7.4, 3.3, 0.05, 0.28, 6.6, 0.32], // Left outer pier
+      [7.4, 3.3, 0.05, 0.28, 6.6, 0.32],  // Right outer pier
+      [-3.6, 3.3, 0.05, 0.22, 6.6, 0.28], // Left door jamb
+      [3.6, 3.3, 0.05, 0.22, 6.6, 0.28],  // Right door jamb
+      [-2.15, 1.75, 0.12, 1.65, 3.35, 0.10], // Left ajar sliding door frame (partially open!)
+      [2.35, 1.75, 0.12, 1.65, 3.35, 0.10],  // Right ajar sliding door frame (partially open!)
+    ];
+    const fBarInst = new THREE.InstancedMesh(fBarGeo, foyerFrameMat, fBars.length);
+    fBars.forEach(([x, y, z, sx, sy, sz], i) => {
+      fwDummy.position.set(x, y, z);
+      fwDummy.rotation.set(0, 0, i === 6 ? 0.03 : 0);
+      fwDummy.scale.set(sx, sy, sz);
+      fwDummy.updateMatrix();
+      fBarInst.setMatrixAt(i, fwDummy.matrix);
+    });
+    fBarInst.instanceMatrix.needsUpdate = true;
+    foyerGroup.add(fBarInst);
+    // Glowing red NOTAUSGANG / EXIT sign above the sliding doors
+    const exitSignTex = makeSignTexture("NOTAUSGANG · EXIT", "WINTERMALL FOYER", "#3a0b0e", "#ffd6cc", "#ff2a2a");
+    const exitSign = new THREE.Mesh(
+      ensureUV2(new THREE.BoxGeometry(2.6, 0.56, 0.14)),
+      new THREE.MeshStandardMaterial({
+        map: exitSignTex,
+        emissiveMap: exitSignTex,
+        emissive: 0xff4433,
+        emissiveIntensity: 0.85,
+        roughness: 0.35,
+      })
+    );
+    exitSign.position.set(0, 4.18, 0.26);
+    foyerGroup.add(exitSign);
+    parking.add(foyerGroup);
 
     // Luna's wet snow-slush entry decal right outside Parking Exit (#9BA8B5, roughness 0.16)
     const slushMat = new THREE.MeshStandardMaterial({
@@ -749,10 +885,12 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   patchGeo.rotateX(-Math.PI / 2);
   const patchMat = new THREE.MeshStandardMaterial({
     map: driftTex,
-    color: 0xd8e8fa,
-    roughness: 0.88,
-    metalness: 0.02,
+    color: 0x7e94ae,
+    roughness: 0.94,
+    metalness: 0.0,
+    envMapIntensity: 0.55,
     transparent: true,
+    opacity: 0.58,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -1080,8 +1218,6 @@ function loadCC0Props(
         { target: wingGroups.santa_plaza, pos: [6.4, 0, -38.5], ry: -Math.PI / 2, scale: 2.0 },
       ],
     },
-    { url: "./models/cc0/foodcourt_table.glb", placements: fcTables },
-    { url: "./models/cc0/foodcourt_chair.glb", placements: fcChairs },
     {
       url: "./models/cc0/atrium_potted_plant.glb",
       placements: [
@@ -1356,13 +1492,29 @@ function loadCC0Props(
       ],
     },
     {
-      // Wave 23: Mila Luxury Holiday Gift Display Pyramids (4 Prims, 100% AO)
+      // Wave 23/25: Mila Luxury Holiday Gift Display Pyramids (2 in Atrium + 1 Santa Plaza to protect Tris headroom)
       url: "./models/props/prop_holiday_gift_display_pyramid.glb",
       placements: [
         { target: atriumParent, pos: [4.85, 0, 2.75], ry: 0.52, scale: 1.05 },
         { target: atriumParent, pos: [-4.85, 0, 2.75], ry: -0.52, scale: 1.05 },
-        { target: atriumParent, pos: [0.0, 0, -5.55], ry: Math.PI, scale: 1.1 },
         { target: wingGroups.santa_plaza, pos: [-4.2, 0, -43.0], ry: 0.4, scale: 1.0 },
+      ],
+    },
+    {
+      // Wave 25 (Nora Veto #3): Mila Twin Shopping-Center Escalator Pairs connecting EG<->OG1 in Atrium (5 Prims, 1,260 Tris, 5/5 AO)
+      url: "./models/props/prop_mall_escalator_pair.glb",
+      placements: [
+        { target: atriumParent, pos: [-15.2, 0, -11.4], ry: 0.68, scale: 1.05 },
+        { target: atriumParent, pos: [15.2, 0, -11.4], ry: -0.68, scale: 1.05 },
+      ],
+    },
+    {
+      // Wave 25 (Nora Veto #3): Mila Illuminated Cracked-Glass Mall Directory Totems (4 Prims, 244 Tris, 4/4 AO)
+      url: "./models/props/prop_mall_directory_totem.glb",
+      placements: [
+        { target: atriumParent, pos: [9.8, 0, 8.6], ry: -2.45, scale: 1.0 },
+        { target: atriumParent, pos: [-9.8, 0, 8.6], ry: 2.45, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [27.6, 0, -3.6], ry: -0.45, scale: 1.0 },
       ],
     },
     {
@@ -1401,7 +1553,6 @@ function loadCC0Props(
       url: "./models/props/simready_cordless_drill.glb",
       placements: [
         { target: wingGroups.medieval_wing, pos: [21.8, 0.92, -21.2], ry: 0.65, scale: 1.55 },
-        { target: wingGroups.food_court, pos: [-32.4, 0.92, -4.65], ry: 0.75, scale: 1.75 },
       ],
     },
     {
@@ -1449,14 +1600,7 @@ function loadCC0Props(
         { target: wingGroups.security_shelter, pos: [-26.6, 0.85, 30.2], ry: 0.5, scale: 1.02 },
       ],
     },
-    {
-      url: "./models/props/prop_mall_info_kiosk.glb",
-      placements: [
-        // Diegetic Wintermall 2.5D floorplan kiosks (Atrium & Shopping Gallery, zero yellow paint!)
-        { target: atriumParent, pos: [14.2, 0, 11.4], ry: -2.4, scale: 1.0 },
-        { target: wingGroups.shopping_gallery, pos: [28.2, 0, -4.6], ry: 0.0, scale: 1.0 },
-      ],
-    },
+
     {
       url: "./models/props/prop_holiday_vending_deluxe.glb",
       placements: [

@@ -180,7 +180,7 @@ export class AnaCompanionSystem {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    this.phoenixRing = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.92, 24), this.phoenixRingMat);
+    this.phoenixRing = new THREE.Mesh(new THREE.RingGeometry(0.65, 0.82, 20), this.phoenixRingMat);
     this.phoenixRing.rotation.x = -Math.PI / 2;
     this.phoenixRing.visible = false;
     scene.add(this.phoenixRing);

@@ -226,7 +226,7 @@ export class HankPlayer {
     this.root.add(this.contactShadow);
 
     // Dynamic Elemental Weapon Glow Light (6th PointLight in scene)
-    this.weaponLight = new THREE.PointLight(0xff8c2b, 4.5, 7.5, 1.8);
+    this.weaponLight = new THREE.PointLight(0xffc98c, 2.8, 5.8, 2.0);
     this.weaponLight.position.set(0.3, 1.2, 0.7);
     this.root.add(this.weaponLight);
 
@@ -305,7 +305,7 @@ export class HankPlayer {
 
     if (weapon.element !== "none") {
       this.weaponLight.color.setHex(weapon.accentColor);
-      this.weaponLight.intensity = 5.5;
+      this.weaponLight.intensity = 3.1;
     } else {
       this.weaponLight.intensity = 0;
     }
@@ -333,25 +333,81 @@ export class HankPlayer {
     }
 
     if (this.glbRoot) {
-      const swing = speedNorm > 0.05 ? Math.sin(this.walkCycle) * 0.58 * speedNorm : 0;
-      if (this.glbNodes.LegL) this.glbNodes.LegL.rotation.x = -swing;
-      if (this.glbNodes.LegR) this.glbNodes.LegR.rotation.x = swing;
-      if (this.glbNodes.ArmL) this.glbNodes.ArmL.rotation.x = swing * 0.72;
+      const breath = Math.sin(this.elapsedTime * 2.4) * 0.032;
+      const idleShift = Math.sin(this.elapsedTime * 1.25) * 0.025;
+      const swing = speedNorm > 0.05 ? Math.sin(this.walkCycle) * 0.62 * speedNorm : 0;
+      const isDodging = this.dodgeTimer > 0;
+      const dodgeU = isDodging ? Math.sin((this.dodgeTimer / 0.36) * Math.PI) : 0;
+
+      if (this.glbNodes.LegL) {
+        this.glbNodes.LegL.rotation.x = isDodging ? -0.52 * dodgeU : -swing;
+      }
+      if (this.glbNodes.LegR) {
+        this.glbNodes.LegR.rotation.x = isDodging ? 0.38 * dodgeU : swing;
+      }
+      if (this.glbNodes.ArmL) {
+        if (isDodging) {
+          // Crisp defensive guard tuck across chest during evade/roll
+          this.glbNodes.ArmL.rotation.set(-0.85 * dodgeU, 0.38 * dodgeU, 0.22 * dodgeU);
+        } else if (this.attackTimer > 0) {
+          // Counter-balance left arm during melee swing
+          const t = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
+          const cb = Math.sin(t * Math.PI);
+          this.glbNodes.ArmL.rotation.set(-0.28 + cb * 0.55, 0, 0.14 + cb * 0.18);
+        } else {
+          // Natural athletic combat-ready balance (never stiff hanging tube!)
+          this.glbNodes.ArmL.rotation.set(-0.18 + swing * 0.68 + breath, 0.06, 0.08 + idleShift);
+        }
+      }
       if (this.glbNodes.ArmR) {
         if (this.attackTimer > 0) {
+          // Wave 25 Weighty 3-Phase Attack: 0..0.22 Wind-up -> 0.22..0.58 Torso-Twist Slash -> 0.58..1.0 Follow-through recovery
           const t = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
-          const slash = Math.sin(t * Math.PI);
-          this.glbNodes.ArmR.rotation.x = 0.65 - slash * (this.attackIsHeavy ? 2.35 : 1.85);
-          this.glbNodes.ArmR.rotation.z = -slash * 0.48;
+          const side = this.comboStep % 2 === 0 ? 1 : -1;
+          const heavyBoost = this.attackIsHeavy ? 1.28 : 1.0;
+          let pitch = -0.35;
+          let roll = -0.10;
+          if (t < 0.22) {
+            const w = t / 0.22;
+            pitch = -0.35 - w * 1.15 * heavyBoost; // Coiled wind-up high/back
+            roll = side * w * 0.42;
+          } else if (t < 0.58) {
+            const s = (t - 0.22) / 0.36;
+            const ease = 1 - Math.pow(1 - s, 3);
+            pitch = (-1.50 * heavyBoost) + ease * (2.55 * heavyBoost); // Explosive downward/diagonal cleave
+            roll = side * (0.42 - ease * 0.96);
+          } else {
+            const r = (t - 0.58) / 0.42;
+            pitch = (1.05 * heavyBoost) * (1 - r) - 0.35 * r; // Weighty follow-through recovery
+            roll = side * (-0.54) * (1 - r) - 0.10 * r;
+          }
+          this.glbNodes.ArmR.rotation.set(pitch, 0, roll);
+        } else if (isDodging) {
+          this.glbNodes.ArmR.rotation.set(-0.62 * dodgeU, 0, -0.25 * dodgeU);
         } else {
-          this.glbNodes.ArmR.rotation.x = 0.28 - swing * 0.55;
-          this.glbNodes.ArmR.rotation.z = 0;
+          // Relaxed combat-ready weapon stance + subtle breathing
+          this.glbNodes.ArmR.rotation.set(-0.34 - swing * 0.52 - breath * 1.2, -0.05, -0.10 - idleShift);
         }
       }
       if (this.glbNodes.Torso) {
-        this.glbNodes.Torso.rotation.y = this.attackTimer > 0
-          ? Math.sin((1 - this.attackTimer / Math.max(0.01, this.attackDuration)) * Math.PI) * 0.30
-          : 0;
+        if (this.attackTimer > 0) {
+          const t = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
+          const side = this.comboStep % 2 === 0 ? 1 : -1;
+          const twist = t < 0.22
+            ? -side * (t / 0.22) * 0.34
+            : t < 0.58
+              ? side * (-0.34 + ((t - 0.22) / 0.36) * 0.78)
+              : side * 0.44 * (1 - (t - 0.58) / 0.42);
+          this.glbNodes.Torso.rotation.set(0.14 + (this.attackIsHeavy ? 0.12 : 0), twist, -twist * 0.16);
+        } else if (isDodging) {
+          // Forward athletic crouch/evade tuck
+          this.glbNodes.Torso.rotation.set(0.56 * dodgeU, 0, 0);
+        } else {
+          this.glbNodes.Torso.rotation.set(0.06 + speedNorm * 0.10 + breath * 0.6, idleShift * 0.8, -this.bankAngle * 0.28);
+        }
+      }
+      if (this.glbNodes.Head) {
+        this.glbNodes.Head.rotation.set(-breath * 0.5, -idleShift * 0.6, 0);
       }
     }
 

@@ -279,7 +279,7 @@ export class CircularMallWorld {
     this.group.add(floor);
 
     // Decorative compass/holiday inlay ring on terrazzo floor
-    const inlayGeo = ensureUV2(new THREE.RingGeometry(6.8, 7.6, 48));
+    const inlayGeo = ensureUV2(new THREE.RingGeometry(6.8, 7.6, 32));
     inlayGeo.rotateX(-Math.PI / 2);
     const goldMat = this.makePBRMat("gunmetal", 2, 2, {
       color: 0xe5b95c,
@@ -334,7 +334,7 @@ export class CircularMallWorld {
       roughness: 0.94,
       envMapIntensity: 0.42
     });
-    const soffitGeo = ensureUV2(new THREE.RingGeometry(BALCONY_INNER_RADIUS, ATRIUM_RADIUS + 0.55, 48));
+    const soffitGeo = ensureUV2(new THREE.RingGeometry(BALCONY_INNER_RADIUS, ATRIUM_RADIUS + 0.55, 32));
     soffitGeo.rotateX(Math.PI / 2); // faces -Y downward
     const soffit = new THREE.Mesh(soffitGeo, soffitMat);
     soffit.position.y = OG1_HEIGHT - 0.46;
@@ -348,7 +348,7 @@ export class CircularMallWorld {
       envMapIntensity: 0.35
     });
     const og1InnerBorderTop = new THREE.Mesh(
-      new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.08, 0.075, 6, 48),
+      new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.08, 0.075, 5, 32),
       contactAoTrimMat
     );
     og1InnerBorderTop.rotation.x = Math.PI / 2;
@@ -370,7 +370,7 @@ export class CircularMallWorld {
     railGlass.position.y = OG1_HEIGHT + 0.55;
     this.group.add(railGlass);
 
-    const railTopGeo = ensureUV2(new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.15, 0.075, 8, 48));
+    const railTopGeo = ensureUV2(new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.15, 0.075, 5, 32));
     railTopGeo.rotateX(Math.PI / 2);
     const railTop = new THREE.Mesh(railTopGeo, chromeMat);
     railTop.position.y = OG1_HEIGHT + 1.12;
@@ -468,10 +468,11 @@ export class CircularMallWorld {
         map: bayGlassTex,
         emissive: 0xffffff,
         emissiveMap: bayGlassTex,
-        emissiveIntensity: 0.34,
-        roughness: 0.18,
-        metalness: 0.14,
-        envMapIntensity: 1.35,
+        emissiveIntensity: 0.62,
+        roughness: 0.22,
+        metalness: 0.12,
+        envMapIntensity: 1.25,
+        side: THREE.DoubleSide,
       });
 
       const bayCount = tallWallMats.length * 2;
@@ -494,9 +495,8 @@ export class CircularMallWorld {
           dummy.updateMatrix();
           frameInst.setMatrixAt(bi, dummy.matrix);
 
-          dummy.position.set(tmpPos.x + inward.x * 0.48, levelY, tmpPos.z + inward.z * 0.48);
+          dummy.position.set(tmpPos.x + inward.x * 0.43, levelY, tmpPos.z + inward.z * 0.43);
           dummy.quaternion.copy(tmpQuat);
-          dummy.rotateY(Math.PI);
           dummy.updateMatrix();
           glassInst.setMatrixAt(bi, dummy.matrix);
           glassInst.setColorAt(bi, bCol.setHex(bayTintPalette[bi % bayTintPalette.length]));
@@ -516,25 +516,49 @@ export class CircularMallWorld {
     pillarInst.receiveShadow = true;
     this.group.add(pillarInst);
 
-    // Skylight Circular Dome Roof (y = 12.2..16.5) with alpha-glass & steel ribs
+    // Wave 25 (Nora Veto #3): Iconic Real Megaplex Shopping-Center Steel Truss Glass Skylight Dome Overhead!
+    // Springing cleanly from upper cornice y=11.8 up to apex y=19.8 so steel truss grid is clearly visible in Atrium!
     const domeGlassGeo = ensureUV2(
-      new THREE.SphereGeometry(ATRIUM_RADIUS + 0.5, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.34)
+      new THREE.SphereGeometry(ATRIUM_RADIUS + 0.2, 20, 8, 0, Math.PI * 2, 0, Math.PI * 0.42)
     );
-    const domeGlass = new THREE.Mesh(domeGlassGeo, this.makeAlphaGlassMat(0x88b4e6, 0.22));
-    domeGlass.position.y = 3.5;
+    const domeGlass = new THREE.Mesh(domeGlassGeo, this.makeAlphaGlassMat(0x6c96c8, 0.20));
+    domeGlass.position.y = 11.4;
+    domeGlass.scale.set(1, 0.32, 1);
     this.group.add(domeGlass);
 
-    // Steel dome ribs (instanced 12 arches = 1 DrawCall)
-    const ribGeo = ensureUV2(new THREE.TorusGeometry(ATRIUM_RADIUS - 0.2, 0.22, 6, 24, Math.PI * 0.68));
-    const ribInst = new THREE.InstancedMesh(ribGeo, darkMetalMat, 6);
-    for (let i = 0; i < 6; i++) {
-      dummy.position.set(0, 3.6, 0);
-      dummy.rotation.set(0, (i * Math.PI) / 6, Math.PI * 0.16);
-      dummy.scale.set(1, 1, 1);
+    // 10 dark-steel radial arched skylight truss ribs (1 InstancedMesh = 1 DC)
+    const steelTrussMat = new THREE.MeshStandardMaterial({
+      color: 0x1b222e,
+      roughness: 0.42,
+      metalness: 0.84,
+      envMapIntensity: 1.2,
+    });
+    const ribGeo = ensureUV2(new THREE.TorusGeometry(ATRIUM_RADIUS - 0.2, 0.30, 4, 20, Math.PI));
+    const ribInst = new THREE.InstancedMesh(ribGeo, steelTrussMat, 8);
+    for (let i = 0; i < 8; i++) {
+      dummy.position.set(0, 11.5, 0);
+      dummy.rotation.set(0, (i * Math.PI) / 8, 0);
+      dummy.scale.set(1, 0.32, 1);
       dummy.updateMatrix();
       ribInst.setMatrixAt(i, dummy.matrix);
     }
+    ribInst.instanceMatrix.needsUpdate = true;
     this.group.add(ribInst);
+
+    // 3 concentric horizontal steel purlin rings locking the skylight dome truss grid together (1 DC)
+    const purlinGeo = ensureUV2(new THREE.TorusGeometry(1.0, 0.022, 4, 24));
+    purlinGeo.rotateX(Math.PI / 2);
+    const purlinInst = new THREE.InstancedMesh(purlinGeo, steelTrussMat, 3);
+    const purlinSpecs: [number, number][] = [[24.2, 12.6], [17.8, 16.2], [9.6, 18.8]];
+    purlinSpecs.forEach(([pr, py], idx) => {
+      dummy.position.set(0, py, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(pr, 12.0, pr);
+      dummy.updateMatrix();
+      purlinInst.setMatrixAt(idx, dummy.matrix);
+    });
+    purlinInst.instanceMatrix.needsUpdate = true;
+    this.group.add(purlinInst);
 
     // 2 Grand Staircases / Escalators connecting EG (y=0) to OG1 (y=5.5) with glowing gold step edges & EG<->OG1 portals
     const goldEdgeMat = new THREE.MeshStandardMaterial({
@@ -571,16 +595,7 @@ export class CircularMallWorld {
       stepInst.receiveShadow = true;
       this.group.add(stepInst);
 
-      for (const end of [
-        { a: ramp.angle - ramp.arcHalf - 0.04, y: 1.9 },
-        { a: ramp.angle + ramp.arcHalf + 0.04, y: OG1_HEIGHT + 1.9 },
-      ]) {
-        const archGeo = new THREE.TorusGeometry(2.3, 0.11, 6, 18, Math.PI);
-        const arch = new THREE.Mesh(archGeo, goldEdgeMat);
-        arch.position.set(Math.cos(end.a) * midR, end.y, Math.sin(end.a) * midR);
-        arch.rotation.y = -end.a;
-        this.group.add(arch);
-      }
+      // Wave 25: Removed redundant gold torus stair arches (Mila's real escalators now frame EG<->OG1, saving 4 DC!)
     }
     this.group.add(stepEdgeInst);
 
@@ -718,7 +733,7 @@ export class CircularMallWorld {
     }
 
     // Instanced Warm Fairy Light Bulbs along OG1 Balcony Garland (1 DrawCall, em <= 0.40!)
-    const bulbGeo = new THREE.SphereGeometry(0.085, 6, 6);
+    const bulbGeo = new THREE.OctahedronGeometry(0.085, 0);
     const bulbMat = new THREE.MeshStandardMaterial({
       color: 0xfff3cc,
       emissive: 0xffc65c,
@@ -1323,7 +1338,7 @@ export class CircularMallWorld {
       this.group.add(pgInst);
     }
     if (wreathMatrices.length > 0) {
-      const wrInst = new THREE.InstancedMesh(ensureUV2(new THREE.TorusGeometry(0.52, 0.16, 5, 10)), wreathPineMat, wreathMatrices.length);
+      const wrInst = new THREE.InstancedMesh(ensureUV2(new THREE.TorusGeometry(0.52, 0.16, 4, 8)), wreathPineMat, wreathMatrices.length);
       wreathMatrices.forEach((m, i) => wrInst.setMatrixAt(i, m));
       this.group.add(wrInst);
     }
@@ -1412,7 +1427,7 @@ export class CircularMallWorld {
 
     // B. Warm draped golden fairy-light garlands along 2F (OG1) balcony railing
     const garlandCount = 144;
-    const garlandGeo = new THREE.SphereGeometry(0.075, 6, 5);
+    const garlandGeo = new THREE.OctahedronGeometry(0.075, 0);
     const garlandMat = new THREE.MeshBasicMaterial({ color: 0xffd275 });
     const garlandMesh = new THREE.InstancedMesh(garlandGeo, garlandMat, garlandCount);
     for (let i = 0; i < garlandCount; i++) {
@@ -1728,9 +1743,10 @@ export class CircularMallWorld {
     const normals: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
-    const signW = 7.4;
+    const signW = 7.2;
     const signH = 1.18;
-    const radius = ATRIUM_RADIUS - 0.55;
+    // Wave 25 (Nora Veto #3): Place shop fascia signs cleanly IN FRONT of Atrium columns (r=25.15 vs columns r=26.0) so ZERO shop names are ever sliced!
+    const radius = ATRIUM_RADIUS - 1.35;
     const signY = OG1_HEIGHT + 3.45;
 
     shops.forEach((_, i) => {
@@ -1898,7 +1914,7 @@ export class CircularMallWorld {
       map: tex,
       color: 0xffae42,
       transparent: true,
-      opacity: 0.20,
+      opacity: 0.075,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       polygonOffset: true,
@@ -1906,13 +1922,8 @@ export class CircularMallWorld {
     });
 
     const pools: { x: number; y: number; z: number; s: number }[] = [
-      // Central Christmas tree warm floor glow
-      { x: 0, y: 0.028, z: 0, s: 15.0 },
-      // 4 Atrium lantern / radial walkway pools
-      { x: 12.5, y: 0.028, z: 0, s: 5.8 },
-      { x: -12.5, y: 0.028, z: 0, s: 5.8 },
-      { x: 0, y: 0.028, z: 12.5, s: 5.8 },
-      { x: 0, y: 0.028, z: -12.5, s: 5.8 },
+      // Wave 25 (Nora Veto #2): Removed artificial giant orange floor circles on Atrium walkways! Keep subtle tree base glow only.
+      { x: 0, y: 0.028, z: 0, s: 9.5 },
       // Food Court under-hood counter & aisle warm amber pools
       { x: -34.0, y: 0.028, z: -4.4, s: 6.4 },
       { x: -42.5, y: 0.028, z: -4.4, s: 6.4 },

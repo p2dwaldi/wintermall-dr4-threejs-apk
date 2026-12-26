@@ -888,7 +888,7 @@ function processCombatResults(
     triggerCameraPunch("heavy", side);
     audio.playCrunchImpact("heavy");
   } else {
-    requestHitstop(0.028, 0.08, false, true);
+    requestHitstop(0.032, 0.08, false, true);
     triggerCameraPunch("light", side);
     audio.playCrunchImpact("light");
   }
@@ -2318,7 +2318,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       ];
       let placed = 0;
       for (const z of zombies.entities) {
-        if (!z.alive || z.isBoss) continue;
+        if (!z.alive || z.isBoss || z.archetype === "zombie_hazmat_bio" || z.archetype === "sector51_tech") continue;
         if (placed >= crowdSpots.length) break;
         const [cx, cz, cyaw] = crowdSpots[placed++];
         z.zone = "atrium";
@@ -2329,6 +2329,8 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
         z.mesh.rotation.y = z.yaw;
         z.mesh.visible = true;
       }
+      // Clear any leftover testWave19Systems VFX rings so Atrium floor shows clean terrazzo + real irregular gore splatters!
+      (anaCompanion as unknown as { phoenixRingTimer?: number; phoenixRing?: THREE.Mesh }).phoenixRingTimer = 0; if ((anaCompanion as unknown as { phoenixRing?: THREE.Mesh }).phoenixRing) (anaCompanion as unknown as { phoenixRing: THREE.Mesh }).phoenixRing.visible = false;
       showcaseCamLock = { pos: new THREE.Vector3(10.6, 2.55, 14.2), look: new THREE.Vector3(2.4, 1.35, 3.8) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
     } else if (angle === "w23_arch_security_cart") {
@@ -2353,7 +2355,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       const pSpots: [number, number, number][] = [[-4.2, 54.4, 0.3], [5.4, 54.8, -0.4], [-1.2, 50.2, 0.1]];
       let pi = 0;
       for (const z of zombies.entities) {
-        if (!z.alive || z.isBoss) continue;
+        if (!z.alive || z.isBoss || z.archetype === "zombie_hazmat_bio" || z.archetype === "sector51_tech") continue;
         if (pi >= pSpots.length) break;
         const [px, pz, pyaw] = pSpots[pi++];
         z.zone = "parking_lot";
@@ -2388,8 +2390,10 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       // 3 extra hunched zombies around the Food Court bistro tables
       const fcSpots: [number, number, number][] = [[-36.5, -1.2, 1.2], [-30.4, -2.6, -0.5], [-38.2, 1.8, 0.8]];
       let fi = 0;
+      // Wave 25 (Nora Veto #4): Strictly 1:1 zone-matched Food Court / Shopper zombies ONLY (NEVER yellow Hazmat!)
       for (const z of zombies.entities) {
-        if (!z.alive || z.isBoss) continue;
+        if (!z.alive || z.isBoss || z.archetype === "zombie_hazmat_bio" || z.archetype === "sector51_tech") continue;
+        if (z.archetype !== "food_chef" && z.archetype !== "food_barista" && z.archetype !== "holiday_shopper" && z.archetype !== "retail_clerk") continue;
         if (fi >= fcSpots.length) break;
         const [fx, fz, fyaw] = fcSpots[fi++];
         z.zone = "food_court";
@@ -2426,7 +2430,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
         santa.mesh.rotation.y = santa.yaw;
         santa.mesh.visible = true;
       }
-      const shopper = zombies.entities.find((z) => z.alive && !z.isBoss && z !== santa);
+      const shopper = zombies.entities.find((z) => z.alive && !z.isBoss && z !== santa && z.archetype !== "zombie_hazmat_bio" && z.archetype !== "sector51_tech");
       if (shopper) {
         shopper.zone = "atrium";
         shopper.position.set(4.15, 0, 9.85);
