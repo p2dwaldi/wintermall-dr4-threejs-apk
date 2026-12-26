@@ -598,6 +598,8 @@ const ui = new MallUI(uiRoot, {
   onSaveManual: async () => {
     const res = await saveSystem.saveSlot(buildSaveData("manual"));
     if (res.ok) {
+      audio.unlock();
+      audio.playSaveChime();
       ui.showToast("Manuell gespeichert! (HMAC-SHA-256)", 2.6);
     } else {
       ui.showToast("Speichern fehlgeschlagen (Speicher voll/gesperrt)!", 3.0);
@@ -1161,8 +1163,38 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   const baseDt = Math.min(0.05, Math.max(0.001, dtRaw));
   const state = skipInput ? null : input.poll();
 
-  if (state && (state.lightAttackPressed || state.menuConfirmPressed || state.dodgePressed)) {
-    audio.unlock();
+  if (state && !audio.isUnlocked()) {
+    const anyGamepadAction =
+      state.lightAttackPressed ||
+      state.heavyAttackPressed ||
+      state.aim ||
+      state.lockOnTogglePressed ||
+      state.dodgePressed ||
+      state.jumpPressed ||
+      state.weaponWheelHeld ||
+      state.nextWeaponPressed ||
+      state.prevWeaponPressed ||
+      state.quickThrowPressed ||
+      state.specialPressed ||
+      state.pauseTogglePressed ||
+      state.mapTogglePressed ||
+      state.raidTogglePressed ||
+      state.gmTogglePressed ||
+      state.menuUpPressed ||
+      state.menuDownPressed ||
+      state.menuLeftPressed ||
+      state.menuRightPressed ||
+      state.menuConfirmPressed ||
+      state.menuBackPressed ||
+      state.dpadLeftPressed ||
+      state.dpadRightPressed ||
+      state.useQuickItemPressed ||
+      state.floorTogglePressed ||
+      Math.abs(state.moveX) > 0.25 ||
+      Math.abs(state.moveY) > 0.25;
+    if (anyGamepadAction) {
+      audio.unlock();
+    }
   }
 
   // Radial Slow-Mo Weapon Wheel (LB held -> dt * 0.25, locks movement/camera, confirms on release!)
@@ -1453,6 +1485,9 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       }
       _fwd.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
       const isHankMoving = Math.abs(state.moveX) > 0.1 || Math.abs(state.moveY) > 0.1;
+      if (isHankMoving && player.speedNorm > 0.22) {
+        audio.playFootstep(player.isSprinting);
+      }
       updateTacticalFlashlight(elapsedSec, player.position.x, player.position.y, player.position.z, player.yaw, isHankMoving);
       updateVolumetricAtmosphere(elapsedSec, player.position.x, player.position.y, player.position.z);
 
@@ -1509,7 +1544,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
 
       // UPGRADE 5b: RT Quick-Throw Elemental / Explosive Charge
       if (!wheelActive && state.quickThrowPressed) {
-        audio.playMeleeSwing(false, activeWeapon.element);
+        audio.playGunshot();
         gore.spawnQuickThrow(player.position, _fwd, activeWeapon.element);
       }
 
@@ -1778,6 +1813,13 @@ requestAnimationFrame(animate);
 // QA Inspection Hook for Automated Playwright Hard Verification
 declare global {
   interface Window {
+    __WINTERMALL__: {
+      readonly audioState: AudioContextState | "uninitialized";
+      readonly audioUnlocked: boolean;
+      readonly audioMuted: boolean;
+      readonly masterGain: number;
+      unlockAudio: () => void;
+    };
     __WINTERMALL_QA__: {
       waitReady: () => Promise<boolean>;
       getStats: () => TelemetrySnapshot;
@@ -1906,6 +1948,14 @@ declare global {
     };
   }
 }
+
+window.__WINTERMALL__ = {
+  get audioState() { return audio.getAudioState(); },
+  get audioUnlocked() { return audio.isUnlocked(); },
+  get audioMuted() { return audio.isMuted(); },
+  get masterGain() { return audio.getMasterGain(); },
+  unlockAudio: () => audio.unlock(),
+};
 
 if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
   testWave36CameraAndCombat: () => {
@@ -2106,6 +2156,8 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       uiMode: ui.mode,
       menuIndex: ui.getMenuIndex(),
       toastText: ui.getToastText(),
+      audioState: audio.getAudioState(),
+      audioUnlocked: audio.isUnlocked(),
     };
   },
   testAnaQuestAndToggle: async () => {

@@ -37,6 +37,8 @@ export class SoundEngine {
   private static readonly ZONE_IDS: ZoneAudioId[] = ["atrium", "exterior", "basement", "safehouse", "arcade"];
   private static readonly dbToGain = (db: number) => Math.pow(10, db / 20);
 
+  private lastFootstepMs = 0;
+
   constructor() {
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", () => {
@@ -47,6 +49,16 @@ export class SoundEngine {
           this.ctx.resume().catch(() => {});
         }
       });
+    }
+    if (typeof window !== "undefined") {
+      // Wave 38: Immediate boot unlock (works natively on Android WebView with setMediaPlaybackRequiresUserGesture(false))
+      this.unlock();
+      const onGesture = () => {
+        if (!this.isUnlocked()) this.unlock();
+      };
+      window.addEventListener("gamepadconnected", onGesture);
+      window.addEventListener("keydown", onGesture, { passive: true });
+      window.addEventListener("pointerdown", onGesture, { passive: true });
     }
   }
 
@@ -90,8 +102,11 @@ export class SoundEngine {
         this.initMowerEngine();
         this.initZoneAmbience();
       }
-      if (this.ctx.state === "suspended") {
+      if (this.ctx.state === "suspended" || (this.ctx.state as string) === "interrupted") {
         this.ctx.resume().catch(() => {});
+      }
+      if (!this.ambientTimer && !this.muted) {
+        this.startAmbient();
       }
     } catch {
       // Headless / restricted environments gracefully skip audio
@@ -124,8 +139,80 @@ export class SoundEngine {
     this.hordeOsc.frequency.setTargetAtTime(bossActive ? 39 : 50 + clamped * 8, t, 0.2);
   }
 
+  public getAudioState(): AudioContextState | "uninitialized" {
+    return this.ctx ? this.ctx.state : "uninitialized";
+  }
+
+  public isUnlocked(): boolean {
+    return this.ctx?.state === "running";
+  }
+
+  public getMasterGain(): number {
+    return this.masterGain ? this.masterGain.gain.value : 0.72;
+  }
+
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public playFootstep(sprinting = false): void {
+    if (!this.ctx || !this.sfxBus || this.muted || this.ctx.state !== "running") return;
+    const nowMs = performance.now();
+    const minInterval = sprinting ? 260 : 390;
+    if (nowMs - this.lastFootstepMs < minInterval) return;
+    this.lastFootstepMs = nowMs;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = "triangle";
+    const pitchJitter = 0.92 + Math.random() * 0.16;
+    osc.frequency.setValueAtTime((sprinting ? 128 : 102) * pitchJitter, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.055);
+    g.gain.setValueAtTime(sprinting ? 0.13 : 0.085, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+    osc.connect(g).connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.075);
+
+    this.spawnNoise(0.04, 1400 * pitchJitter, "bandpass", sprinting ? 0.055 : 0.032, now, 700, 1.8);
+  }
+
+  public playGunshot(): void {
+    if (!this.ctx || !this.sfxBus || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Crisp high-frequency crack
+    this.spawnNoise(0.14, 2200, "bandpass", 0.28, now, 650, 1.2);
+    // Punchy low-end body thump
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.11);
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+    osc.connect(g).connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
+  public playSaveChime(): void {
+    if (!this.ctx || !this.sfxBus || this.muted) return;
+    const now = this.ctx.currentTime;
+    const notes = [523.25, 659.25, 1046.5];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxBus) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      const t0 = now + idx * 0.075;
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.16, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.26);
+      osc.connect(g).connect(this.sfxBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.28);
+    });
   }
 
   public setMuted(m: boolean): void {
