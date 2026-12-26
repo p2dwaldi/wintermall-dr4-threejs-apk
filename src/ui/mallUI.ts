@@ -1258,7 +1258,7 @@ export class MallUI {
       void BRAND_FREE_CONTROLS;
       const items = [
         "Neues Spiel starten (Wintermall)",
-        params.hasSave ? "Spielstand fortsetzen (Signiert)" : "Fortsetzen (kein Spielstand)",
+        params.hasSave ? "Spielstand fortsetzen" : "Fortsetzen (kein Spielstand)",
         `UI-Skalierung: ${this.uiScale}%`,
         `Audio: ${params.muted ? "Stumm" : "Aktiv (Mall-PA & Foley)"}`,
       ];
@@ -1397,7 +1397,7 @@ export class MallUI {
         const items = [
           "Weiterspielen",
           anaLabel,
-          "Manuell speichern (HMAC-SHA-256)",
+          "Manuell speichern",
           "Manuellen Spielstand laden",
           "Autosave als JSON exportieren",
           "Manuellen Spielstand als JSON exportieren",
