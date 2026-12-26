@@ -283,6 +283,7 @@ export class MallLootSystem {
       });
     }
     this.debrisInst.instanceMatrix.needsUpdate = true;
+    this.debrisInst.visible = false;
     this.group.add(this.debrisInst);
 
     // 4. Visible 3D Interactive Event Objectives
@@ -785,6 +786,7 @@ export class MallLootSystem {
       this._mat.compose(d.pos, this._quat, this._scale);
       this.debrisInst.setMatrixAt(i, this._mat);
     }
+    this.debrisInst.visible = dirty;
     if (dirty) this.debrisInst.instanceMatrix.needsUpdate = true;
 
     return { hpHealed, ppGained, labels };

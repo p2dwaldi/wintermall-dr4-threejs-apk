@@ -90,6 +90,9 @@ export class AnaCompanionSystem {
   private readonly fallbackGroup = new THREE.Group();
   private glbRoot: THREE.Object3D | null = null;
   private glbNodes: Partial<Record<"Torso" | "Head" | "ArmL" | "ArmR" | "LegL" | "LegR", THREE.Object3D>> = {};
+  private glbRestQuats: Partial<Record<"Torso" | "Head" | "ArmL" | "ArmR" | "LegL" | "LegR", THREE.Quaternion>> = {};
+  private readonly _anaEuler = new THREE.Euler(0, 0, 0, "XZY");
+  private readonly _anaQuat = new THREE.Quaternion();
   private readonly contactShadow: THREE.Mesh;
 
   private readonly jammers: AnaJammerProp[] = [];
@@ -211,6 +214,9 @@ export class AnaCompanionSystem {
           this.glbNodes[obj.name] = obj;
         }
       });
+      for (const k of ["Torso", "Head", "ArmL", "ArmR", "LegL", "LegR"] as const) {
+        if (this.glbNodes[k]) this.glbRestQuats[k] = this.glbNodes[k]!.quaternion.clone();
+      }
       model.rotation.y = Math.PI;
       this.glbRoot = model;
       this.fallbackGroup.visible = false;
@@ -900,27 +906,48 @@ export class AnaCompanionSystem {
     const swing = speedNorm > 0.05 ? Math.sin(this.walkCycle) * 0.52 * speedNorm : 0;
     const idleBreath = Math.sin(this.elapsed * 2.2) * 0.03;
     if (this.glbRoot) {
-      if (this.glbNodes.LegL) this.glbNodes.LegL.rotation.x = -swing;
-      if (this.glbNodes.LegR) this.glbNodes.LegR.rotation.x = swing;
+      const rq = this.glbRestQuats;
+      if (this.glbNodes.LegL) {
+        if (rq.LegL && Math.abs(rq.LegL.x) > 0.5) {
+          this.glbNodes.LegL.quaternion.copy(rq.LegL);
+          this.glbNodes.LegL.rotateX(-swing);
+        } else {
+          this.glbNodes.LegL.rotation.x = -swing;
+        }
+      }
+      if (this.glbNodes.LegR) {
+        if (rq.LegR && Math.abs(rq.LegR.x) > 0.5) {
+          this.glbNodes.LegR.quaternion.copy(rq.LegR);
+          this.glbNodes.LegR.rotateX(swing);
+        } else {
+          this.glbNodes.LegR.rotation.x = swing;
+        }
+      }
       if (this.glbNodes.ArmL) {
-        this.glbNodes.ArmL.rotation.set(swing * 0.52, 0.24, -0.14 + Math.sin(this.elapsed * 2.1) * 0.04);
+        this._anaEuler.set(0.18 + swing * 0.45, 0.08, -0.46 + Math.sin(this.elapsed * 2.1) * 0.03);
+        this._anaQuat.setFromEuler(this._anaEuler);
+        if (rq.ArmL) this.glbNodes.ArmL.quaternion.copy(this._anaQuat).multiply(rq.ArmL);
+        else this.glbNodes.ArmL.quaternion.copy(this._anaQuat);
       }
       if (this.glbNodes.ArmR) {
-        this.glbNodes.ArmR.rotation.set(
-          this.shootAnimTimer > 0 ? -1.22 : -0.22 - swing * 0.42,
-          this.shootAnimTimer > 0 ? -0.18 : -0.14,
-          0.12 - (this.shootAnimTimer > 0 ? 0.08 : 0)
+        this._anaEuler.set(
+          this.shootAnimTimer > 0 ? 1.15 : 0.22 - swing * 0.38,
+          this.shootAnimTimer > 0 ? -0.10 : -0.06,
+          0.46 - (this.shootAnimTimer > 0 ? 0.12 : 0)
         );
+        this._anaQuat.setFromEuler(this._anaEuler);
+        if (rq.ArmR) this.glbNodes.ArmR.quaternion.copy(this._anaQuat).multiply(rq.ArmR);
+        else this.glbNodes.ArmR.quaternion.copy(this._anaQuat);
       }
       if (this.glbNodes.Torso) {
         this.glbNodes.Torso.rotation.set(
-          this.kneelTimer > 0 ? 0.35 : -0.05 + idleBreath,
-          0.14 + Math.sin(this.elapsed * 1.1) * 0.04,
+          this.kneelTimer > 0 ? 0.35 : -0.04 + idleBreath,
+          0.08 + Math.sin(this.elapsed * 1.1) * 0.04,
           Math.sin(this.elapsed * 1.4) * 0.025
         );
       }
       if (this.glbNodes.Head) {
-        this.glbNodes.Head.rotation.set(0.03, -0.08 + Math.sin(this.elapsed * 0.9) * 0.12, Math.sin(this.elapsed * 1.3) * 0.035);
+        this.glbNodes.Head.rotation.set(0.03, -0.06 + Math.sin(this.elapsed * 0.9) * 0.10, Math.sin(this.elapsed * 1.3) * 0.03);
       }
     }
   }

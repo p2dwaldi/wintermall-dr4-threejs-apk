@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { getIrregularBloodSplatterTexture } from "./proceduralTextures";
+import { getWetBloodRoughnessMap, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ensureUV2, getHazardChevronTexture, getPBRTextures, getWeatheredConcretePillarTexture } from "./proceduralTextures";
 
@@ -375,10 +377,22 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     metalness: 0.05,
   });
 
+  const emBounceCanvas = document.createElement("canvas");
+  emBounceCanvas.width = 128;
+  emBounceCanvas.height = 128;
+  const emCtx = emBounceCanvas.getContext("2d")!;
+  const emGrad = emCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  emGrad.addColorStop(0.0, "rgba(215, 42, 54, 1.0)");
+  emGrad.addColorStop(0.45, "rgba(195, 32, 44, 0.42)");
+  emGrad.addColorStop(1.0, "rgba(195, 32, 44, 0.0)");
+  emCtx.fillStyle = emGrad;
+  emCtx.fillRect(0, 0, 128, 128);
+  const emBounceTex = new THREE.CanvasTexture(emBounceCanvas);
   const emergencyBounceMat = new THREE.MeshBasicMaterial({
+    map: emBounceTex,
     color: 0xc82630,
     transparent: true,
-    opacity: 0.14,
+    opacity: 0.18,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -496,6 +510,51 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       bounceInst.setMatrixAt(i, dummy.matrix);
     });
     ugGarageGroup.add(emInst, bounceInst);
+
+    // Wave 26 Next-Gen UG Katakomben & Tiefgarage: Overhead industrial vent ducts, flickering fluorescents & wet arterial blood drag trails (+3 DC)
+    const ugDuctGeo = ensureUV2(new THREE.BoxGeometry(0.95, 0.42, 42.0));
+    const ugDuctInst = new THREE.InstancedMesh(ugDuctGeo, pipeMat, 3);
+    [-10, 4, 18].forEach((dx, i) => {
+      dummy.position.set(dx, UG_CEILING_Y - 0.34, 8);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      ugDuctInst.setMatrixAt(i, dummy.matrix);
+    });
+    const ugFluoroGeo = new THREE.BoxGeometry(0.24, 0.08, 2.4);
+    const ugFluoroInst = new THREE.InstancedMesh(ugFluoroGeo, fluoroMat, 6);
+    [[-12, -2], [0, 10], [12, 2], [22, 14], [-6, 20], [14, 22]].forEach(([fx, fz], i) => {
+      dummy.position.set(fx, UG_CEILING_Y - 0.10, fz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      ugFluoroInst.setMatrixAt(i, dummy.matrix);
+    });
+    const ugBloodMat = new THREE.MeshStandardMaterial({
+      map: getIrregularBloodSplatterTexture(),
+      roughnessMap: getWetBloodRoughnessMap(),
+      color: 0xffffff,
+      roughness: 1.0,
+      metalness: 0.06,
+      envMapIntensity: 1.75,
+      transparent: true,
+      alphaTest: 0.04,
+      opacity: 0.90,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const ugBloodGeo = ensureUV2(new THREE.PlaneGeometry(1.75, 1.75));
+    ugBloodGeo.rotateX(-Math.PI / 2);
+    const ugBloodInst = new THREE.InstancedMesh(ugBloodGeo, ugBloodMat, 10);
+    [[-4, 6], [-2.4, 7.6], [-0.8, 9.4], [6, 14], [8.2, 16.2], [12, 4], [-14, 2], [-18, 12], [-22, 18], [4, -4]].forEach(([bx, bz], i) => {
+      dummy.position.set(bx, UG_FLOOR_Y + 0.025, bz);
+      dummy.rotation.set(0, i * 1.15, 0);
+      dummy.scale.set(0.8 + (i % 3) * 0.35, 1, 1.1 + (i % 2) * 0.45);
+      dummy.updateMatrix();
+      ugBloodInst.setMatrixAt(i, dummy.matrix);
+    });
+    ugGarageGroup.add(ugDuctInst, ugFluoroInst, ugBloodInst);
 
     // Diegetic UG Garage sign
     const signTex = makeSignTexture(
@@ -917,6 +976,11 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     return loaded;
   })();
 
+  const ugFlickerTargets: FlickerTarget[] = [
+    { mat: emergencyLightMat, bounceMat: emergencyBounceMat, mode: "exit_pulse", seed: 0.4, baseEmissive: 0.44, baseBounceOpacity: 0.16 },
+    { mat: fluoroMat, mode: "broken_neon", seed: 3.1, baseEmissive: 0.40, baseBounceOpacity: 0.0 },
+  ];
+
   const update = (
     elapsed: number,
     isUnderground: boolean,
@@ -925,12 +989,8 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     playerPos: THREE.Vector3
   ): void => {
     // Update flickering red emergency lights & Wave-17 subtle fluorescent horror flicker (Zero-GC, 0 extra PointLights!)
-    if (isUnderground) {
-      emergencyLightMat.emissiveIntensity = sampleEmergencyFlicker(elapsed, 0.4);
-    }
     if (isUnderground || activeZone === "backhouse_corridor") {
-      const wave = Math.sin(elapsed * 19.0) * Math.sin(elapsed * 7.3);
-      fluoroMat.emissiveIntensity = wave > 0.72 ? 0.14 : 0.34 + 0.06 * Math.sin(elapsed * 3.1);
+      updateMallFlickers(ugFlickerTargets, elapsed);
     }
 
     // Strict 3-Level Floor/Portal Culling

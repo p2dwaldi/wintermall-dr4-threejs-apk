@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { getIrregularBloodSplatterTexture } from "../world/proceduralTextures";
+import { getWetBloodRoughnessMap } from "./nextGenMallShaders";
 
 export type VfxElement = "fire" | "ice" | "electric" | "explosive" | "physical";
 
@@ -253,6 +254,7 @@ export class Wave14CinemaVfx {
     }
     this.impactMesh.instanceMatrix.needsUpdate = true;
     if (this.impactMesh.instanceColor) this.impactMesh.instanceColor.needsUpdate = true;
+    this.impactMesh.visible = false;
     this.group.add(this.impactMesh);
 
     // --- 4. Additive Shockwave / Impact Flash Quads (8 max) ---
@@ -279,6 +281,7 @@ export class Wave14CinemaVfx {
     }
     this.flashMesh.instanceMatrix.needsUpdate = true;
     if (this.flashMesh.instanceColor) this.flashMesh.instanceColor.needsUpdate = true;
+    this.flashMesh.visible = false;
     this.group.add(this.flashMesh);
 
     // --- 5. Instanced Blood Drops (48 max) ---
@@ -302,6 +305,7 @@ export class Wave14CinemaVfx {
     }
     this.bloodDropMesh.instanceMatrix.needsUpdate = true;
     if (this.bloodDropMesh.instanceColor) this.bloodDropMesh.instanceColor.needsUpdate = true;
+    this.bloodDropMesh.visible = false;
     this.group.add(this.bloodDropMesh);
 
     // --- 6. FIFO 64-Cap Irregular DR4 Floor Blood Splatter Decals (Zero Geometric Circles!) ---
@@ -309,10 +313,11 @@ export class Wave14CinemaVfx {
     decalGeo.rotateX(-Math.PI / 2);
     const decalMat = new THREE.MeshStandardMaterial({
       map: getIrregularBloodSplatterTexture(),
+      roughnessMap: getWetBloodRoughnessMap(),
       color: 0xffffff,
-      roughness: 0.30,
-      metalness: 0.04,
-      envMapIntensity: 1.05,
+      roughness: 1.0,
+      metalness: 0.06,
+      envMapIntensity: 1.75,
       transparent: true,
       alphaTest: 0.04,
       opacity: 0.92,
@@ -331,6 +336,7 @@ export class Wave14CinemaVfx {
       this.bloodDecalMesh.setMatrixAt(i, this._zeroMat);
     }
     this.bloodDecalMesh.instanceMatrix.needsUpdate = true;
+    this.bloodDecalMesh.visible = false;
     this.group.add(this.bloodDecalMesh);
   }
 
@@ -641,6 +647,7 @@ export class Wave14CinemaVfx {
       this._mat.compose(this._pos, this._quat, this._scale);
       this.impactMesh.setMatrixAt(i, this._mat);
     }
+    this.impactMesh.visible = anyImp;
     if (anyImp) this.impactMesh.instanceMatrix.needsUpdate = true;
 
     // --- 3. Flash / Shockwave Quads ---
@@ -663,6 +670,7 @@ export class Wave14CinemaVfx {
       this._mat.compose(this._pos, this._quat, this._scale);
       this.flashMesh.setMatrixAt(i, this._mat);
     }
+    this.flashMesh.visible = anyFlash;
     if (anyFlash) this.flashMesh.instanceMatrix.needsUpdate = true;
 
     // --- 4. Blood Drops ---
@@ -694,13 +702,16 @@ export class Wave14CinemaVfx {
       this._mat.compose(this._pos, this._quat, this._scale);
       this.bloodDropMesh.setMatrixAt(i, this._mat);
     }
+    this.bloodDropMesh.visible = anyDrop;
     if (anyDrop) this.bloodDropMesh.instanceMatrix.needsUpdate = true;
 
     // --- 5. FIFO 64-Cap Glossy Floor Blood Decals (0.12s Pop-In) ---
     let anyDecal = false;
+    let hasActiveDecal = false;
     for (let i = 0; i < BLOOD_DECAL_MAX; i++) {
       const dec = this.bloodDecals[i];
       if (!dec.active) continue;
+      hasActiveDecal = true;
       if (dec.age < 0.14) {
         anyDecal = true;
         dec.age += dt;
@@ -715,6 +726,7 @@ export class Wave14CinemaVfx {
         this.bloodDecalMesh.setMatrixAt(i, this._mat);
       }
     }
+    this.bloodDecalMesh.visible = hasActiveDecal;
     if (anyDecal) this.bloodDecalMesh.instanceMatrix.needsUpdate = true;
   }
 }

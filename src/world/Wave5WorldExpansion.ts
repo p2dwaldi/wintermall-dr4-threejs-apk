@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { getWetBloodRoughnessMap } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ZoneId } from "../types";
 import { ensureUV2, getIrregularBloodSplatterTexture, getPBRTextures, getStorefrontGlowTexture, getBrushedSteelTexture, getWovenLinenTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry } from "./proceduralTextures";
@@ -308,9 +309,11 @@ function buildElenaVignettes(
   // --- V2 (Wave 25 Nora Veto #2): Irregular Dark Dried Blood Splatters & Smeared Drag Marks (Zero Geometric Circles/Rects!) ---
   const bloodMat = new THREE.MeshStandardMaterial({
     map: getIrregularBloodSplatterTexture(),
+    roughnessMap: getWetBloodRoughnessMap(),
     color: 0xffffff,
-    roughness: 0.32,
-    metalness: 0.04,
+    roughness: 1.0,
+    metalness: 0.06,
+    envMapIntensity: 1.75,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     transparent: true,
@@ -644,7 +647,7 @@ function loadMilaMallProps(
             for (const [target, list] of byTarget.entries()) {
               for (const pr of prims) {
                 const inst = new THREE.InstancedMesh(pr.geo, pr.mat, list.length);
-                inst.castShadow = true;
+                inst.castShadow = !(sp.url.includes("prop_holiday_kiosk") || sp.url.includes("prop_shopping_cart"));
                 inst.receiveShadow = true;
                 for (let i = 0; i < list.length; i++) {
                   const pl = list[i];
@@ -1509,12 +1512,44 @@ function loadCC0Props(
       ],
     },
     {
+      // Wave 26: Mila Next-Gen Mall Shop Items (Arcade Cabinets, Glass Display Cases, Clothing Racks -> OG1 Gallery/Arcade & EG Shops, castShadow = false!)
+      url: "./models/props/prop_mall_arcade_cabinet_aaa.glb",
+      placements: [
+        { target: atriumParent, pos: [-11.4, 5.5, 16.4], ry: 2.55, scale: 1.0 },
+        { target: atriumParent, pos: [-9.8, 5.5, 17.4], ry: 2.65, scale: 1.0 },
+        { target: atriumParent, pos: [9.8, 5.5, 17.4], ry: -2.65, scale: 1.0 },
+        { target: atriumParent, pos: [11.4, 5.5, 16.4], ry: -2.55, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [31.5, 0, -5.2], ry: 0.0, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [33.2, 0, -5.2], ry: 0.0, scale: 1.0 },
+      ],
+    },
+    {
+      url: "./models/props/prop_mall_glass_display_case.glb",
+      placements: [
+        { target: atriumParent, pos: [-5.6, 5.5, 18.8], ry: 2.85, scale: 1.0 },
+        { target: atriumParent, pos: [5.6, 5.5, 18.8], ry: -2.85, scale: 1.0 },
+        { target: atriumParent, pos: [16.8, 5.5, 10.2], ry: -2.15, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [29.8, 0, 4.4], ry: Math.PI, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [35.2, 0, 4.4], ry: Math.PI, scale: 1.0 },
+      ],
+    },
+    {
+      url: "./models/props/prop_mall_clothing_rack_aaa.glb",
+      placements: [
+        { target: atriumParent, pos: [-16.8, 5.5, 10.2], ry: 2.15, scale: 1.0 },
+        { target: atriumParent, pos: [18.6, 5.5, 3.8], ry: -1.75, scale: 1.0 },
+        { target: atriumParent, pos: [-18.6, 5.5, 3.8], ry: 1.75, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [32.4, 0, 3.8], ry: 0.45, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [38.2, 0, -3.8], ry: -0.45, scale: 1.0 },
+      ],
+    },
+    {
       // Wave 25 (Nora Veto #3): Mila Illuminated Cracked-Glass Mall Directory Totems (4 Prims, 244 Tris, 4/4 AO)
       url: "./models/props/prop_mall_directory_totem.glb",
       placements: [
-        { target: atriumParent, pos: [9.8, 0, 8.6], ry: -2.45, scale: 1.0 },
-        { target: atriumParent, pos: [-9.8, 0, 8.6], ry: 2.45, scale: 1.0 },
-        { target: wingGroups.shopping_gallery, pos: [27.6, 0, -3.6], ry: -0.45, scale: 1.0 },
+        { target: atriumParent, pos: [9.8, 0, 8.6], ry: 0.69, scale: 1.0 },
+        { target: atriumParent, pos: [-9.8, 0, 8.6], ry: -0.69, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [27.6, 0, -3.6], ry: 2.69, scale: 1.0 },
       ],
     },
     {
@@ -1783,7 +1818,14 @@ function loadCC0Props(
                   sp.url.includes("atrium_potted_plant") ||
                   sp.url.includes("mall_trashcan") ||
                   sp.url.includes("mall_bench") ||
-                  sp.url.includes("mall_christmas_tree")
+                  sp.url.includes("mall_christmas_tree") ||
+                  sp.url.includes("prop_holiday_gift_display_pyramid") ||
+                  sp.url.includes("prop_mall_directory_totem") ||
+                  sp.url.includes("prop_holiday_kiosk") ||
+                  sp.url.includes("prop_shopping_cart") ||
+                  sp.url.includes("prop_mall_arcade_cabinet_aaa") ||
+                  sp.url.includes("prop_mall_glass_display_case") ||
+                  sp.url.includes("prop_mall_clothing_rack_aaa")
                 );
                 inst.receiveShadow = true;
                 for (let i = 0; i < list.length; i++) {

@@ -181,7 +181,7 @@ const PRESETS: Record<string, SceneLookdevPreset> = {
   food_court: {
     id: "food_court",
     title: "FESTIVE FOOD COURT",
-    subtitle: "Warmes Kuechenlicht, umgekippte Tische, Rauch.",
+    subtitle: "Warmes Küchenlicht, umgekippte Tische, Rauch.",
     fogHex: WAVE22_ZONE_LOOKDEV.food_court.fogHex,
     fogDensity: WAVE22_ZONE_LOOKDEV.food_court.fogDensity,
     exposure: WAVE22_ZONE_LOOKDEV.food_court.exposure,

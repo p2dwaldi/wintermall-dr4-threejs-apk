@@ -226,7 +226,7 @@ export class HankPlayer {
     this.root.add(this.contactShadow);
 
     // Dynamic Elemental Weapon Glow Light (6th PointLight in scene)
-    this.weaponLight = new THREE.PointLight(0xffc98c, 2.8, 5.8, 2.0);
+    this.weaponLight = new THREE.PointLight(0xffdca8, 0.45, 2.6, 2.0);
     this.weaponLight.position.set(0.3, 1.2, 0.7);
     this.root.add(this.weaponLight);
 
@@ -255,7 +255,20 @@ export class HankPlayer {
                 const sm = m as THREE.MeshStandardMaterial;
                 if (sm && sm.isMeshStandardMaterial) {
                   tuneCharacterMaterialRealism(sm);
-                  applyFresnelRim(sm, 0xffd1a3, 0.24, 2.8);
+                  const matL = (sm.name || "").toLowerCase();
+                  if (matL.includes("jacket") || matL.includes("leather") || matL.includes("coat") || matL.includes("torso")) {
+                    sm.roughness = 0.86;
+                    sm.metalness = 0.03;
+                    sm.envMapIntensity = 0.28;
+                  } else if (matL.includes("skin") || matL.includes("face") || matL.includes("head") || matL.includes("hand")) {
+                    sm.roughness = 0.72;
+                    sm.metalness = 0.0;
+                    sm.envMapIntensity = 0.24;
+                  } else {
+                    sm.roughness = Math.max(sm.roughness, 0.76);
+                    sm.envMapIntensity = Math.min(sm.envMapIntensity ?? 1.0, 0.38);
+                  }
+                  applyFresnelRim(sm, 0xffd1a3, 0.10, 3.2);
                 }
               }
             }
@@ -304,8 +317,8 @@ export class HankPlayer {
     this.weaponSocket.add(this.currentWeaponMesh);
 
     if (weapon.element !== "none") {
-      this.weaponLight.color.setHex(weapon.accentColor);
-      this.weaponLight.intensity = 3.1;
+      this.weaponLight.color.setHex(0xffdca8);
+      this.weaponLight.intensity = 0.55;
     } else {
       this.weaponLight.intensity = 0;
     }

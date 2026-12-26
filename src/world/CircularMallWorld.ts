@@ -1,5 +1,6 @@
 import { applySPOMRelief } from "../render/spomShader";
 import * as THREE from "three";
+import { createSkylightGodRayMaterial, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WingInfo, ZoneId, FloorId } from "../types";
 import { ensureUV2, getContactShadowTexture, getPBRTextures, getStorefrontGlowTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry } from "./proceduralTextures";
@@ -102,6 +103,7 @@ export class CircularMallWorld {
   private exteriorChunks: CulledChunk[] = [];
   private flickerMats: THREE.MeshStandardMaterial[] = [];
   private beaconMats: THREE.MeshStandardMaterial[] = [];
+  private mallFlickerTargets: FlickerTarget[] = [];
   public readonly propsReady: Promise<number>;
 
   constructor(scene: THREE.Scene, isMobile: boolean) {
@@ -114,7 +116,7 @@ export class CircularMallWorld {
     scene.background = new THREE.Color(0x121620);
 
     // Lower Hemisphere ambient fill by ~38% (0.34 -> 0.21) so OG1 balcony shadows drop into rich midnight #121620 / #1B2638
-    this.hemiLight = new THREE.HemisphereLight(0x1b2638, 0x121620, 0.21);
+    this.hemiLight = new THREE.HemisphereLight(0xffd89b, 0x1a2233, 0.24);
     this.group.add(this.hemiLight);
 
     // Main skylight DirectionalLight with tight PCFSoftShadowMap frustum
@@ -162,6 +164,24 @@ export class CircularMallWorld {
     this.exteriorChunks.push(...w5.chunks);
     this.flickerMats = w5.flickerMats;
     this.beaconMats = w5.beaconMats;
+    for (let i = 0; i < this.flickerMats.length; i++) {
+      this.mallFlickerTargets.push({
+        mat: this.flickerMats[i],
+        mode: i % 3 === 0 ? "broken_neon" : "fluorescent_hum",
+        seed: 1.7 + i * 2.3,
+        baseEmissive: 0.44,
+        baseBounceOpacity: 0.12,
+      });
+    }
+    for (let i = 0; i < this.beaconMats.length; i++) {
+      this.mallFlickerTargets.push({
+        mat: this.beaconMats[i],
+        mode: "exit_pulse",
+        seed: 0.9 + i * 1.4,
+        baseEmissive: 0.42,
+        baseBounceOpacity: 0.14,
+      });
+    }
     this.wave12 = buildWave12Expansion(this.group);
     this.wave13Group.name = "Wave13Root";
     scene.add(this.wave13Group);
@@ -466,12 +486,12 @@ export class CircularMallWorld {
       const bayGlassMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: bayGlassTex,
-        emissive: 0xffffff,
+        emissive: 0xffe4b8,
         emissiveMap: bayGlassTex,
-        emissiveIntensity: 0.62,
-        roughness: 0.22,
-        metalness: 0.12,
-        envMapIntensity: 1.25,
+        emissiveIntensity: 0.88,
+        roughness: 0.18,
+        metalness: 0.10,
+        envMapIntensity: 1.35,
         side: THREE.DoubleSide,
       });
 
@@ -495,7 +515,7 @@ export class CircularMallWorld {
           dummy.updateMatrix();
           frameInst.setMatrixAt(bi, dummy.matrix);
 
-          dummy.position.set(tmpPos.x + inward.x * 0.43, levelY, tmpPos.z + inward.z * 0.43);
+          dummy.position.set(tmpPos.x + inward.x * 0.46, levelY, tmpPos.z + inward.z * 0.46);
           dummy.quaternion.copy(tmpQuat);
           dummy.updateMatrix();
           glassInst.setMatrixAt(bi, dummy.matrix);
@@ -760,62 +780,35 @@ export class CircularMallWorld {
   }
 
   private buildVolumetricLightShafts(): void {
-    // Wave 9 Cinema Lookdev: Soft Fresnel-faded god-rays (pow(abs(dot(N, V)), 2.2) + vertical ground/top fade)
-    const shaftMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uColor: { value: new THREE.Color(0x9ecbff) },
-        uOpacity: { value: 0.095 },
-        uTime: { value: 0 }
-      },
-      vertexShader: `
-        varying vec2 vUv;
-        varying vec3 vNormal;
-        varying vec3 vViewDir;
-        void main() {
-          vUv = uv;
-          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-          vNormal = normalize(normalMatrix * normal);
-          vViewDir = normalize(-mvPos.xyz);
-          gl_Position = projectionMatrix * mvPos;
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uColor;
-        uniform float uOpacity;
-        uniform float uTime;
-        varying vec2 vUv;
-        varying vec3 vNormal;
-        varying vec3 vViewDir;
-        void main() {
-          float fresnel = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 2.2);
-          float vFadeBottom = smoothstep(0.0, 0.34, vUv.y);
-          float vFadeTop = smoothstep(1.0, 0.78, vUv.y);
-          float shimmer = 0.88 + 0.12 * sin(vUv.x * 18.8495 + uTime * 0.55);
-          float alpha = fresnel * vFadeBottom * vFadeTop * shimmer * uOpacity;
-          gl_FragColor = vec4(uColor, alpha);
-        }
-      `,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    });
+    // Wave 26 (Luna Spec + Mira H6): 1 InstancedMesh of 5 Fresnel-softened volumetric Skylight God-Rays (120 Tris, 1 DC!)
+    const shaftMat = createSkylightGodRayMaterial();
     this.godRayMat = shaftMat;
     const configs = [
-      { x: 0, z: 0, rotX: 0.12, rotZ: -0.08, rTop: 2.8, rBot: 8.8 },
-      { x: -5.5, z: -4.2, rotX: 0.18, rotZ: 0.14, rTop: 1.6, rBot: 5.4 },
-      { x: 5.8, z: 3.5, rotX: -0.14, rotZ: -0.16, rTop: 1.5, rBot: 5.2 }
+      { x: 0.0, z: 0.0, rotX: 0.10, rotZ: -0.07, scX: 1.35, scZ: 1.35 },
+      { x: -6.2, z: -4.8, rotX: 0.16, rotZ: 0.12, scX: 0.92, scZ: 0.92 },
+      { x: 6.4, z: -3.6, rotX: 0.14, rotZ: -0.15, scX: 0.90, scZ: 0.90 },
+      { x: -5.4, z: 5.2, rotX: -0.13, rotZ: 0.14, scX: 0.88, scZ: 0.88 },
+      { x: 5.6, z: 5.8, rotX: -0.12, rotZ: -0.14, scX: 0.92, scZ: 0.92 },
     ];
-    for (const c of configs) {
-      const geo = new THREE.CylinderGeometry(c.rTop, c.rBot, 14.5, 28, 1, true);
-      const mesh = new THREE.Mesh(geo, shaftMat);
-      mesh.position.set(c.x, 7.6, c.z);
-      mesh.rotation.set(c.rotX, 0, c.rotZ);
-      this.group.add(mesh);
-      this.lightShafts.push(mesh);
+    const geo = new THREE.CylinderGeometry(2.0, 4.4, 17.5, 12, 1, true);
+    const phases = new Float32Array(configs.length);
+    for (let i = 0; i < configs.length; i++) phases[i] = i * 0.21;
+    geo.setAttribute("aPhase", new THREE.InstancedBufferAttribute(phases, 1));
+    const inst = new THREE.InstancedMesh(geo, shaftMat, configs.length);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < configs.length; i++) {
+      const c = configs[i];
+      dummy.position.set(c.x, 8.2, c.z);
+      dummy.rotation.set(c.rotX, 0, c.rotZ);
+      dummy.scale.set(c.scX, 1.0, c.scZ);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
     }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.frustumCulled = false;
+    this.group.add(inst);
+    this.lightShafts.push(inst);
   }
-
 
   private makeWingBoardTexture(title: string, subtitle: string, items: string[], bgHex: string, accentHex: string): THREE.CanvasTexture {
     const c = document.createElement("canvas");
@@ -1461,7 +1454,7 @@ export class CircularMallWorld {
     const benchLegGeo = ensureUV2(new THREE.BoxGeometry(1.9, 0.38, 0.52));
     const benchSeats = new THREE.InstancedMesh(benchSeatGeo, woodMat, benchCoords.length);
     const benchLegs = new THREE.InstancedMesh(benchLegGeo, metalMat, benchCoords.length);
-    benchSeats.castShadow = true;
+    benchSeats.castShadow = false;
     benchSeats.receiveShadow = true;
     benchCoords.forEach((b, i) => {
       _e.set(0, b.rot, 0);
@@ -1491,7 +1484,7 @@ export class CircularMallWorld {
     const pots = new THREE.InstancedMesh(potGeo, woodMat, planterSpots.length);
     const pines = new THREE.InstancedMesh(pineGeo, pineMat, planterSpots.length);
     const snowCaps = new THREE.InstancedMesh(snowGeoTop, snowCapMat, planterSpots.length);
-    pines.castShadow = true;
+    pines.castShadow = false;
     planterSpots.forEach(([px, pz], i) => {
       _q.identity();
       _s.set(1, 1, 1);
@@ -1514,8 +1507,8 @@ export class CircularMallWorld {
     const kioskRoofGeo = ensureUV2(new THREE.ConeGeometry(2.35, 0.95, 4));
     const kiosks = new THREE.InstancedMesh(kioskCounterGeo, woodMat, kioskAngles.length);
     const kioskRoofs = new THREE.InstancedMesh(kioskRoofGeo, giftRedMat, kioskAngles.length);
-    kiosks.castShadow = true;
-    kioskRoofs.castShadow = true;
+    kiosks.castShadow = false;
+    kioskRoofs.castShadow = false;
     kioskAngles.forEach((a, i) => {
       const kx = Math.cos(a) * 15.2;
       const kz = Math.sin(a) * 15.2;
@@ -1672,9 +1665,9 @@ export class CircularMallWorld {
     // J. Wave 9 Cinema Lookdev: Festive Evergreen Swags + Gleaming Metallic Crimson (#A81C24) & Gold (#C9A66B) OG1 Baubles (2 DrawCalls!)
     const garlandSegs = 64;
     const swagPineMat = this.makePBRMat("pineFoliage", 1, 1, { color: 0x1e603b, roughness: 0.68, envMapIntensity: 1.1 });
-    const evergreenGarlandGeo = ensureUV2(new THREE.SphereGeometry(0.18, 7, 6));
+    const evergreenGarlandGeo = ensureUV2(new THREE.SphereGeometry(0.18, 6, 4));
     const evergreenGarlandMesh = new THREE.InstancedMesh(evergreenGarlandGeo, swagPineMat, garlandSegs);
-    const baubleGeo = new THREE.SphereGeometry(0.135, 10, 8);
+    const baubleGeo = new THREE.SphereGeometry(0.135, 8, 6);
     const baubleMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       metalness: 0.82,
@@ -1746,7 +1739,7 @@ export class CircularMallWorld {
     const signW = 7.2;
     const signH = 1.18;
     // Wave 25 (Nora Veto #3): Place shop fascia signs cleanly IN FRONT of Atrium columns (r=25.15 vs columns r=26.0) so ZERO shop names are ever sliced!
-    const radius = ATRIUM_RADIUS - 1.35;
+    const radius = ATRIUM_RADIUS - 1.78;
     const signY = OG1_HEIGHT + 3.45;
 
     shops.forEach((_, i) => {
@@ -2015,7 +2008,10 @@ export class CircularMallWorld {
     }
     if (this.godRayMat) {
       this.godRayMat.uniforms.uTime.value = elapsed;
-      this.godRayMat.uniforms.uOpacity.value = 0.088 + Math.sin(elapsed * 0.8) * 0.014;
+      this.godRayMat.uniforms.uOpacity.value = 0.14 + Math.sin(elapsed * 0.65) * 0.018;
+    }
+    if (this.mallFlickerTargets.length > 0) {
+      updateMallFlickers(this.mallFlickerTargets, elapsed);
     }
 
     // Strict 3-Level Floor/Portal Culling (UG y < -2.2 hides ALL EG/OG1/Exterior Mall!)
@@ -2084,10 +2080,7 @@ export class CircularMallWorld {
     this.wave12.update(elapsed, this.isOutdoors, playerPos);
     // Wave 13 Backhouse / Loading Dock / Ramp / Atrium Minigames
     this.wave13.update(elapsed, false, this.isOutdoors, activeZone, playerPos);
-    if (this.flickerMats.length > 0) {
-      const flick = 1.85 + Math.sin(elapsed * 19.0) * 0.35 + (Math.sin(elapsed * 47.0) > 0.82 ? -0.9 : 0);
-      this.flickerMats[0].emissiveIntensity = Math.max(0.5, flick);
-    }
+    // Wave 26: flickerMats are now driven smoothly by updateMallFlickers() (<= 0.45 em, Zero-GC!)
   }
 
   public getZoneAt(x: number, z: number, y = 0): ZoneId {

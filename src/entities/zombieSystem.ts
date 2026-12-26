@@ -110,7 +110,8 @@ export class ZombieSystem {
   private readonly group = new THREE.Group();
   private readonly contactShadows: THREE.InstancedMesh;
   private readonly maxEntities = 68;
-  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor", THREE.Group>> = {};
+  private glbTemplates: Partial<Record<"shopper" | "staff" | "security" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor", THREE.Group>> = {};
+  private chefCleaverTemplate: THREE.Group | null = null;
   public gmFunToys: GMFunToysState = {
     spawnDensity: "normal",
     respawnMode: "normal",
@@ -170,7 +171,7 @@ export class ZombieSystem {
     this.spawnInitialMallPopulation();
 
     const loader = new GLTFLoader();
-    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor", url: string) =>
+    const loadOne = (key: "shopper" | "staff" | "security" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor", url: string) =>
       new Promise<boolean>((resolve) => {
         loader.load(
           url,
@@ -194,6 +195,18 @@ export class ZombieSystem {
     this.readyPromise = Promise.all([
       loadOne("shopper", "./models/zombie_shopper.glb"),
       loadOne("staff", "./models/zombie_staff.glb"),
+      loadOne("security", "./models/zombie_security.glb"),
+      new Promise<boolean>((resolve) => {
+        loader.load(
+          "./models/weapons/chef_cleaver.glb",
+          (gltf) => {
+            this.chefCleaverTemplate = gltf.scene;
+            resolve(true);
+          },
+          undefined,
+          () => resolve(false)
+        );
+      }),
       loadOne("boss", "./models/boss_maniac.glb"),
       loadOne("black_knight", "./models/boss_black_knight.glb"),
       loadOne("evo_stalker", "./models/zombie_evo_stalker.glb"),
@@ -216,7 +229,7 @@ export class ZombieSystem {
     });
   }
 
-  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor" {
+  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "security" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor" {
     if (archetype === "boss_black_knight") return "black_knight";
     if (archetype === "boss_bio_bauer") return "boss_bio_bauer";
     if (archetype === "boss_goldzahn_grigor") return "boss_goldzahn_grigor";
@@ -230,10 +243,10 @@ export class ZombieSystem {
     if (archetype === "evo") return "evo_stalker";
     if (isBoss) return "boss";
     if (archetype === "sector51_tech") return "zombie_hazmat_bio";
+    if (archetype === "security_guard") return "security";
     if (
       archetype === "food_chef" ||
       archetype === "food_barista" ||
-      archetype === "security_guard" ||
       archetype === "retail_clerk" ||
       archetype === "santa_elf" ||
       archetype === "techzone_clerk" ||
@@ -312,23 +325,26 @@ export class ZombieSystem {
     z.glbHasPosedArms = Boolean(armLQ && (Math.abs(armLQ.x) > 0.12 || Math.abs(armLQ.y) > 0.12 || Math.abs(armLQ.z) > 0.12));
     z.glbRestQuats = restQuats;
 
-    // Wave 25 (Nora Veto #4): Equip Chefkoch Flammen-Gino with a real DR4 Stainless-Steel Butcher Cleaver!
+    // Wave 26 (Nora Veto #1): Seat Lena's sculpted AAA Butcher Cleaver GLB dead-center inside Chef Gino's right FIST!
+    // In ArmR's flipped bone-local space (rot=-0.88,0.33,0.33,0.12), +Y points down the arm to the wrist/fist at +0.56!
     if (key === "boss_chef_gino" && nodes.ArmR) {
-      const cleaver = new THREE.Group();
-      cleaver.name = "ChefGino_ButcherCleaver";
-      const bladeMat = new THREE.MeshStandardMaterial({ color: 0xb8c2cc, roughness: 0.28, metalness: 0.88, envMapIntensity: 1.35 });
-      const edgeBloodMat = new THREE.MeshStandardMaterial({ color: 0x6e0e14, roughness: 0.24, metalness: 0.22 });
-      const handleMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.78, metalness: 0.05 });
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.20, 0.055), handleMat);
-      handle.position.set(0, 0.02, 0);
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.34, 0.17), bladeMat);
-      blade.position.set(0, 0.27, 0.045);
-      const bloodEdge = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.30, 0.032), edgeBloodMat);
-      bloodEdge.position.set(0, 0.27, 0.122);
-      cleaver.add(handle, blade, bloodEdge);
-      cleaver.position.set(0, -0.58, 0.06);
-      cleaver.rotation.set(Math.PI * 0.42, 0, 0.12);
-      nodes.ArmR.add(cleaver);
+      const cleaverRoot = new THREE.Group();
+      cleaverRoot.name = "ChefGino_ButcherCleaver";
+      if (this.chefCleaverTemplate) {
+        const cl = this.chefCleaverTemplate.clone(true);
+        cl.scale.setScalar(1.18);
+        cleaverRoot.add(cl);
+      } else {
+        const bladeMat = new THREE.MeshStandardMaterial({ color: 0xb8c2cc, roughness: 0.28, metalness: 0.88, envMapIntensity: 1.35 });
+        const handleMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.78, metalness: 0.05 });
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.18, 0.05), handleMat);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.32, 0.15), bladeMat);
+        blade.position.set(0, 0.24, 0.03);
+        cleaverRoot.add(handle, blade);
+      }
+      cleaverRoot.position.set(0.0, 0.56, 0.02);
+      cleaverRoot.rotation.set(Math.PI * 0.48, 0.12, 0.0);
+      nodes.ArmR.add(cleaverRoot);
     }
 
     z.mesh.add(clone);
@@ -1282,32 +1298,36 @@ export class ZombieSystem {
 
         const windupRaise = z.attackWindup > 0 ? Math.sin(Math.min(1, z.attackWindup / 0.42) * Math.PI) * 0.85 : 0;
         const idleSway = Math.sin(this.elapsedTime * (1.7 + seed * 0.6) + z.id * 1.3) * 0.10;
+        // Wave 26 ZERO T-POSE / ZERO A-POSE (100% Verified 3D Bone-Vector Math):
+        // All Blender character GLBs have bind-pose ArmL pointing (+0.24, -0.30, -0.21) in mesh space (-Z is forward).
+        // Rotating ArmL by Z=-0.54..-0.66 tucks it cleanly beside the torso (ZERO A-pose!), and X=+0.34..+0.78 reaches naturally forward!
+        const isSanta = z.archetype === "zombie_santa_mall" || z.archetype === "boss_santa";
+        const baseTuck = z.glbHasPosedArms ? 0.52 : 0.74;
+        const tuckZL = -(isSanta ? 0.78 : baseTuck + seed * 0.14) + sway * 0.05;
+        const tuckZR =  (isSanta ? 0.76 : baseTuck + seed2 * 0.14) - sway * 0.05;
+        const reachXL = (isSanta ? 0.46 : isStalker ? 0.74 : 0.34 + seed * 0.30) + lunge * 0.45 + windupRaise * 0.35 + stride * 0.18 + idleSway;
+        const reachXR = (isSanta ? 0.54 : isChef ? 0.58 : isStalker ? 0.68 : 0.30 + seed2 * 0.34) + lunge * 0.52 + windupRaise * 0.65 - stride * 0.18 - idleSway;
+        const twistY = asym * 0.08;
         if (z.glbHasPosedArms && rq?.ArmL && rq?.ArmR) {
+          this._armEuler.order = "XZY";
           if (n.ArmL) {
-            this._armEuler.set(0.14 + idleSway, 0.55 + lunge * 0.42 - stride * 0.16, -0.88 - seed * 0.16);
+            this._armEuler.set(reachXL, twistY, tuckZL);
             this._armQuat.setFromEuler(this._armEuler);
             n.ArmL.quaternion.copy(this._armQuat).multiply(rq.ArmL);
           }
           if (n.ArmR) {
-            this._armEuler.set(-0.12 - windupRaise * 0.5, -0.78 - lunge * (isChef ? 0.65 : 0.48) + stride * 0.18, 0.78 + seed2 * 0.16);
+            this._armEuler.set(reachXR, -twistY, tuckZR);
             this._armQuat.setFromEuler(this._armEuler);
             n.ArmR.quaternion.copy(this._armQuat).multiply(rq.ArmR);
           }
         } else {
-          // Wave 25 ZERO T-POSE FIX (Verified 3D math): Blender T/A-pose arms extend along +X (ArmL) and -X (ArmR)!
-          // In YZX order: Z drops +X/-X arms DOWN (-1.12 / +1.12 rad = ~65-75 deg), then Y swings them FORWARD (+Z: -Y for ArmL, +Y for ArmR)!
-          const isSanta = z.archetype === "zombie_santa_mall" || z.archetype === "boss_santa";
-          const dropZL = -(isSanta ? 1.34 : isStalker ? 1.12 : z.isBoss ? 1.24 : 1.22 + seed * 0.18) + sway * 0.06;
-          const dropZR =  (isSanta ? 1.30 : isStalker ? 1.16 : z.isBoss ? 1.20 : 1.18 + seed2 * 0.20) - sway * 0.06;
-          const fwdYL = -(isSanta ? 0.88 : isStalker ? 0.95 : z.isBoss ? 0.72 : 0.58 + seed * 0.42) - lunge * 0.38 - windupRaise * 0.45 + stride * 0.22 + idleSway;
-          const fwdYR =  (isSanta ? 0.96 : isStalker ? 0.88 : z.isBoss ? 0.86 : 0.52 + seed2 * 0.46) + lunge * 0.48 + windupRaise * 0.65 - stride * 0.24 - idleSway;
           if (n.ArmL) {
-            n.ArmL.rotation.order = "YZX";
-            n.ArmL.rotation.set(0.14 + idleSway, fwdYL, dropZL);
+            n.ArmL.rotation.order = "XZY";
+            n.ArmL.rotation.set(reachXL, twistY, tuckZL);
           }
           if (n.ArmR) {
-            n.ArmR.rotation.order = "YZX";
-            n.ArmR.rotation.set(-0.12 - idleSway, fwdYR, dropZR);
+            n.ArmR.rotation.order = "XZY";
+            n.ArmR.rotation.set(reachXR, -twistY, tuckZR);
           }
         }
 
