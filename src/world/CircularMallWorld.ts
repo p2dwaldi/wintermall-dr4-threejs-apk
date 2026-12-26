@@ -1279,7 +1279,7 @@ export class CircularMallWorld {
         emissive: 0x242018,
         emissiveIntensity: 0.34,
       });
-      const backWallGeo = ensureUV2(new THREE.BoxGeometry(5.6, 4.6, 0.32));
+      const backWallGeo = ensureUV2(new THREE.BoxGeometry(8.6, 5.2, 0.34));
       const backWallInst = new THREE.InstancedMesh(backWallGeo, backWallMat, STAIR_RAMPS.length);
       backWallInst.name = "wave32_escalator_lit_backing";
       STAIR_RAMPS.forEach((ramp, i) => {
@@ -2300,6 +2300,10 @@ export class CircularMallWorld {
     const neonMeshB = new THREE.InstancedMesh(neonGeo, neonEmerald, wingList.length * 2);
     let wi = 0, na = 0, nb = 0;
 
+    const egShopCenters = WALKABLE_SHOPS.filter(s => s.floor === "EG").map(s => ({
+      x: Math.cos(s.angle) * (SHOP_FRONT_R + s.roomDepth * 0.5),
+      z: Math.sin(s.angle) * (SHOP_FRONT_R + s.roomDepth * 0.5),
+    }));
     for (const w of wingList) {
       const ca = Math.cos(w.angleRad);
       const sa = Math.sin(w.angleRad);
@@ -2307,11 +2311,13 @@ export class CircularMallWorld {
         for (const side of [-1, 1]) {
           const wx = ca * dist - sa * (side * (WING_HALF_WIDTH - 0.18));
           const wz = sa * dist + ca * (side * (WING_HALF_WIDTH - 0.18));
+          // Wave 33 (Nora Fix #3): Skip any wing SALE storefront bay overlapping an EG walkable shop (kills SALE bleed inside Butcher & Deli!)
+          const hitsWalkableShop = egShopCenters.some(sc => Math.hypot(wx - sc.x, wz - sc.z) < 9.5);
           const faceRot = -w.angleRad + (side > 0 ? Math.PI : 0);
           _e.set(0, faceRot, 0);
           _q.setFromEuler(_e);
-          _s.set(1, 1, 1);
-          _p.set(wx, 2.05, wz);
+          _s.set(hitsWalkableShop ? 0 : 1, hitsWalkableShop ? 0 : 1, hitsWalkableShop ? 0 : 1);
+          _p.set(wx, hitsWalkableShop ? -50 : 2.05, wz);
           _m.compose(_p, _q, _s);
           const isDimOutbreak = (wi % 5) === 4; // ~20% barricaded emergency-dimmed shops (#592024)
           const tintHex = isDimOutbreak
@@ -2329,7 +2335,7 @@ export class CircularMallWorld {
           winMesh.setColorAt(wi, new THREE.Color(tintHex));
           wi++;
 
-          _p.set(wx, 3.95, wz);
+          _p.set(wx, hitsWalkableShop ? -50 : 3.95, wz);
           _m.compose(_p, _q, _s);
           if (side > 0) neonMeshA.setMatrixAt(na++, _m);
           else neonMeshB.setMatrixAt(nb++, _m);

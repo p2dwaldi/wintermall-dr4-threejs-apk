@@ -8,7 +8,7 @@ import type { GMChaosToysState,
   TelemetrySnapshot,
   ZoneId,
 } from "./types";
-import { createMallProceduralHDRI } from "./render/ProceduralHDRI";
+import { createMallProceduralHDRI, loadMallPolyHavenHDRI } from "./render/ProceduralHDRI";
 import { ContactShadowPool } from "./render/contactShadowPool";
 import { MeleeMagnetism } from "./entities/meleeMagnetism";
 import { PostProcessPipeline } from "./render/postProcessPipeline";
@@ -68,7 +68,15 @@ renderer.domElement.addEventListener("webglcontextrestored", () => {
 });
 
 const scene = new THREE.Scene();
-scene.environment = createMallProceduralHDRI(renderer).envMap;
+const fallbackHdri = createMallProceduralHDRI(renderer);
+scene.environment = fallbackHdri.envMap;
+let polyHavenHdriLoaded = false;
+loadMallPolyHavenHDRI(renderer, (phEnvMap) => {
+  scene.environment = phEnvMap;
+  scene.environmentIntensity = 0.56;
+  fallbackHdri.dispose();
+  polyHavenHdriLoaded = true;
+});
 (scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 1.22;
 
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 260);
@@ -1401,8 +1409,9 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   // Wave 15B: Update Safehouse buffs & Luna SceneTransitions (Warm Shelter + 3 Weather/Time Presets + Atrium Skylight)
   safehouse.update(baseDt);
   const vfxZoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
+  const activeShopNow = getWalkableShopAt(player.position.x, player.position.y, player.position.z);
   lootSystem.setActiveArea(vfxZoneNow, world.getFloorAt(player.position.y));
-  sceneTransitions.update(baseDt, elapsedSec, vfxZoneNow, scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+  sceneTransitions.update(baseDt, elapsedSec, vfxZoneNow, scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera, activeShopNow);
   audio.updateZoneAmbience(vfxZoneNow, baseDt);
   cinemaVfx.setZone(vfxZoneNow);
   const wForVfx = COMBO_WEAPONS[weaponIndex];
@@ -1443,8 +1452,9 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     dt: baseDt,
     hp: player.hp,
     maxHp: player.maxHp,
-    zone: world.getZoneAt(player.position.x, player.position.z, player.position.y),
+    zone: vfxZoneNow,
     floor: world.getFloorAt(player.position.y),
+    activeShop: activeShopNow,
     playerPos: player.position,
     playerYaw: player.yaw,
     weapon: activeWeapon,
@@ -2746,7 +2756,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       anaCompanion.root.position.copy(anaCompanion.position);
       anaCompanion.root.visible = true;
       world.update(elapsedSec, player.position);
-      sceneTransitions.update(5.0, elapsedSec, "ug_garage", scene, renderer, world.hemiLight, undefined, world.dirLight, camera);
+      sceneTransitions.update(5.0, elapsedSec, "ug_garage", scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera, null);
       cinemaVfx.setZone("ug_garage");
       showcaseCamLock = { pos: new THREE.Vector3(2.6, -2.25, 13.0), look: new THREE.Vector3(2.0, -4.25, -11.0) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
@@ -3344,6 +3354,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
     const uniqueTypes = new Set(zombies.entities.map((z) => z.archetype));
     return {
       transmissionCount,
+        polyHavenHdriLoaded,
       weaponCount: COMBO_WEAPONS.length,
       uniqueSpawnedArchetypes: uniqueTypes.size,
       hasFlammenschwertFire: COMBO_WEAPONS[0]?.id === "flammenschwert" && COMBO_WEAPONS[0]?.element === "fire",

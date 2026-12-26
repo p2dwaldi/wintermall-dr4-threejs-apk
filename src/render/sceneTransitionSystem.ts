@@ -533,31 +533,39 @@ export class SceneTransitionSystem {
     hemiLight: THREE.HemisphereLight | null,
     onBanner?: (title: string, subtitle: string, accent: string) => void,
     dirLight?: THREE.DirectionalLight | null,
-    camera?: THREE.Camera | null
+    camera?: THREE.Camera | null,
+    activeShop?: { id: string; title: string; subtitle: string; floor: string; accentHex: string } | null
   ): void {
     const key = zoneToPresetKey(zone);
     const target = PRESETS[key] ?? PRESETS.atrium;
     const weather = WEATHER_TIME_PRESETS[this.weatherId];
     const isExteriorPreset = key === "snow_parking" || key === "biohazard_bunker" || key === "loading_bay";
 
-    // Wave 16/20 Fix (Nora Veto #6 + Weather-reactive subtitle): Instant zone banner reset on ANY zone or weather change!
-    const dynamicSubtitle =
-      key === "snow_parking"
+    // Wave 33 (Nora Fix #2): Instant zone/shop banner update for ALL 6 walkable shops + UG + Exterior + Atrium!
+    const dynamicSubtitle = activeShop
+      ? activeShop.subtitle
+      : key === "snow_parking"
         ? weather.id === "morgengrauen"
           ? "Klare Morgenluft über dem Parkplatz."
           : weather.id === "winternacht"
             ? "Eisige Winternacht auf dem verschneiten Parkplatz."
             : "Zugeschneite Ausfahrt, Sirenen im Schneesturm."
         : target.subtitle;
-    const dynamicTitle =
-      key === "snow_parking" && weather.id === "morgengrauen"
+    const dynamicTitle = activeShop
+      ? `${activeShop.title} · ${activeShop.floor}`
+      : key === "snow_parking" && weather.id === "morgengrauen"
         ? "PARKPLATZ · MORGENGRAUEN"
         : target.title;
-    const bannerKey = key === "snow_parking" ? `${key}:${weather.id}` : key;
+    const dynamicAccent = activeShop ? activeShop.accentHex : target.bannerAccent;
+    const bannerKey = activeShop
+      ? `shop:${activeShop.id}`
+      : key === "snow_parking"
+        ? `${key}:${weather.id}`
+        : key;
     if (bannerKey !== this.currentPresetKey) {
       this.currentPresetKey = bannerKey;
       if (onBanner) {
-        onBanner(dynamicTitle, dynamicSubtitle, target.bannerAccent);
+        onBanner(dynamicTitle, dynamicSubtitle, dynamicAccent);
       }
     }
 

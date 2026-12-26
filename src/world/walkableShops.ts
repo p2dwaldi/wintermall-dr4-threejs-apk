@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { ZoneId } from "../types";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { ensureUV2, getPBRTextures, getWalkableShopWallAtlasTexture } from "./proceduralTextures";
+import { ensureUV2, getPBRTextures, getWalkableShopWallAtlasTexture, getContactShadowTexture } from "./proceduralTextures";
 
 export interface WalkableShopDef {
   id: string;
@@ -33,7 +33,7 @@ export const WALKABLE_SHOPS: WalkableShopDef[] = [
   {
     id: "hardware",
     title: "WINTER HARDWARE",
-    subtitle: "TOOLS • LUMBER • GENERATOR PARTS",
+    subtitle: "Werkzeug, Generatoren & Nahkampfwaffen.",
     floor: "OG1",
     floorY: 5.5,
     wallSegIndex: 2,
@@ -52,7 +52,7 @@ export const WALKABLE_SHOPS: WalkableShopDef[] = [
   {
     id: "toys",
     title: "TOY EMPORIUM",
-    subtitle: "HOLIDAY GIFTS • ARCADE • PLUSH",
+    subtitle: "Weihnachtsgeschenke, Arcade & Plüsch.",
     floor: "OG1",
     floorY: 5.5,
     wallSegIndex: 4,
@@ -71,7 +71,7 @@ export const WALKABLE_SHOPS: WalkableShopDef[] = [
   {
     id: "sports",
     title: "ALPEN SPORT",
-    subtitle: "SKI • MOUNTAINEERING • GEAR",
+    subtitle: "Ski, Bergsport & Winterausrüstung.",
     floor: "OG1",
     floorY: 5.5,
     wallSegIndex: 6,
@@ -90,7 +90,7 @@ export const WALKABLE_SHOPS: WalkableShopDef[] = [
   {
     id: "fashion",
     title: "NORDIC FASHION",
-    subtitle: "WINTER COATS • BOUTIQUE • FUR",
+    subtitle: "Wintermäntel, Boutique & Schaufenster.",
     floor: "OG1",
     floorY: 5.5,
     wallSegIndex: 14,
@@ -109,7 +109,7 @@ export const WALKABLE_SHOPS: WalkableShopDef[] = [
   {
     id: "deli",
     title: "BUTCHER & DELI",
-    subtitle: "FRESH CUTS • HOT GLUEHWEIN • BAKERY",
+    subtitle: "Kühltheke, Fleischermesser & Vorräte.",
     floor: "EG",
     floorY: 0.0,
     wallSegIndex: 4,
@@ -332,11 +332,11 @@ export function buildWalkableMallShops(
     roughnessMap: woodPbr.roughnessMap,
     aoMap: woodPbr.aoMap,
     aoMapIntensity: 0.75,
-    roughness: 0.62,
-    metalness: 0.05,
+    roughness: 0.80,
+    metalness: 0.03,
     emissive: 0x16120e,
-    emissiveIntensity: 0.24,
-    envMapIntensity: 1.05,
+    emissiveIntensity: 0.22,
+    envMapIntensity: 0.44,
   });
 
   const wallMat = new THREE.MeshStandardMaterial({
@@ -492,10 +492,15 @@ export function buildWalkableMallShops(
       col: 0xc8d0da,
     });
 
-    // 4) 4 recessed bright fluorescent/warm ceiling light troughs per shop (2 rows x 2 cols)
+    // 4) 4 recessed bright fluorescent/warm ceiling light troughs per shop + dark brushed-aluminum trim frames (0 extra DC!)
     for (const lz of [2.4, 6.2]) {
       for (const lx of [-2.3, 2.3]) {
-        lightMats.push(makeShopMatrix(s, lz, lx, H - 0.11, 1.85, 0.08, 2.4));
+        lightMats.push(makeShopMatrix(s, lz, lx, H - 0.10, 1.76, 0.06, 2.30));
+        // 4 dark brushed-aluminum bezel rails framing each ceiling light panel
+        steelMats.push(makeShopMatrix(s, lz - 1.19, lx, H - 0.12, 1.94, 0.08, 0.08));
+        steelMats.push(makeShopMatrix(s, lz + 1.19, lx, H - 0.12, 1.94, 0.08, 0.08));
+        steelMats.push(makeShopMatrix(s, lz, lx - 0.93, H - 0.12, 0.08, 0.08, 2.30));
+        steelMats.push(makeShopMatrix(s, lz, lx + 0.93, H - 0.12, 0.08, 0.08, 2.30));
       }
     }
 
@@ -529,21 +534,21 @@ export function buildWalkableMallShops(
     const nRight = new THREE.Vector3(sinA, 0, -cosA);
     const wIn = W * 0.5 - 0.14;
     const dIn = D - 0.15;
-    // Back wall (2 crisp tiled panels side-by-side so aspect stays sharp!)
+    // Back wall (Wave 33: corrected inward-facing CCW winding so themed wall atlas is 100% visible behind meat counter & tool wall!)
     pushThemedWallQuad(
       s, sIdx,
-      shopLocalToWorld(s, dIn, 0, 0.22),
       shopLocalToWorld(s, dIn, -wIn, 0.22),
-      shopLocalToWorld(s, dIn, -wIn, H - 0.18),
+      shopLocalToWorld(s, dIn, 0, 0.22),
       shopLocalToWorld(s, dIn, 0, H - 0.18),
+      shopLocalToWorld(s, dIn, -wIn, H - 0.18),
       nBack
     );
     pushThemedWallQuad(
       s, sIdx,
-      shopLocalToWorld(s, dIn, wIn, 0.22),
       shopLocalToWorld(s, dIn, 0, 0.22),
-      shopLocalToWorld(s, dIn, 0, H - 0.18),
+      shopLocalToWorld(s, dIn, wIn, 0.22),
       shopLocalToWorld(s, dIn, wIn, H - 0.18),
+      shopLocalToWorld(s, dIn, 0, H - 0.18),
       nBack
     );
     // Left wall (2 panels)
@@ -633,6 +638,41 @@ export function buildWalkableMallShops(
   themedWallMesh.name = "wave32_shop_themed_walls";
   themedWallMesh.receiveShadow = true;
   shopRoot.add(themedWallMesh);
+
+  // Wave 33 (Nora Fix #4): Grounded dark Contact AO floor skirts under counters, shelves, meat counter & tool wall (+1 DC instanced!)
+  {
+    const aoGeo = new THREE.PlaneGeometry(1, 1);
+    aoGeo.rotateX(-Math.PI / 2);
+    const aoMat = new THREE.MeshBasicMaterial({
+      map: getContactShadowTexture(),
+      color: 0x050608,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+    });
+    const aoList: THREE.Matrix4[] = [];
+    for (const s of WALKABLE_SHOPS) {
+      // Checkout counter (right-front)
+      aoList.push(makeShopMatrix(s, 2.75, 2.85, 0.014, 1.35, 1, 2.65));
+      // Gondola shelf (left aisle)
+      if (s.id !== "fashion" && s.id !== "sports") {
+        aoList.push(makeShopMatrix(s, 4.4, -2.95, 0.014, 1.25, 1, 2.95));
+      }
+      // Hero rear fixture (meat counter / tool wall / mannequin)
+      if (s.id === "deli") {
+        aoList.push(makeShopMatrix(s, 6.2, 0.0, 0.014, 3.35, 1, 1.85));
+      } else if (s.id === "hardware") {
+        aoList.push(makeShopMatrix(s, 7.65, 0.0, 0.014, 3.15, 1, 1.35));
+      } else if (s.id === "fashion" || s.id === "sports") {
+        aoList.push(makeShopMatrix(s, 5.8, 0.0, 0.014, 1.25, 1, 1.25));
+      }
+    }
+    const aoInst = new THREE.InstancedMesh(aoGeo, aoMat, aoList.length);
+    aoInst.name = "wave33_shop_fixture_contact_ao";
+    aoList.forEach((m, i) => aoInst.setMatrixAt(i, m));
+    aoInst.instanceMatrix.needsUpdate = true;
+    shopRoot.add(aoInst);
+  }
 
   // Wave 32: Load & Instance Mila & Lena's Verified AAA Shop GLBs (0 transmission, 100% AO, InstancedMesh for lean DrawCalls!)
   void loadWalkableShopAAAGLBs(shopRoot);

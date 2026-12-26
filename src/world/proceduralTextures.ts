@@ -1893,10 +1893,24 @@ export function getStorefrontInteriorAtlasTexture(): THREE.CanvasTexture {
     ctx.rect(x0, y0, tw, th);
     ctx.clip();
     fn(x0, y0, tw, th);
-    // Subtle dark recessed display glass vignette & vertical mullion hints
-    const vig = ctx.createRadialGradient(x0 + tw * 0.5, y0 + th * 0.48, tw * 0.16, x0 + tw * 0.5, y0 + th * 0.5, tw * 0.62);
+    // Wave 33 (Nora Fix #5): ~25% desaturation + deeper top/bottom interior depth vignette so closed OG1 vitrines blend naturally with Poly Haven Terrazzo!
+    ctx.save();
+    ctx.globalCompositeOperation = "saturation";
+    ctx.fillStyle = "rgba(128,128,128,0.28)";
+    ctx.fillRect(x0, y0, tw, th);
+    ctx.restore();
+    // Top ceiling-soffit shadow & bottom sill depth vignette
+    const tbVig = ctx.createLinearGradient(0, y0, 0, y0 + th);
+    tbVig.addColorStop(0, "rgba(6,8,14,0.58)");
+    tbVig.addColorStop(0.22, "rgba(6,8,14,0.06)");
+    tbVig.addColorStop(0.76, "rgba(6,8,14,0.08)");
+    tbVig.addColorStop(1, "rgba(6,8,14,0.62)");
+    ctx.fillStyle = tbVig;
+    ctx.fillRect(x0, y0, tw, th);
+    // Subtle dark recessed display glass radial vignette
+    const vig = ctx.createRadialGradient(x0 + tw * 0.5, y0 + th * 0.48, tw * 0.14, x0 + tw * 0.5, y0 + th * 0.5, tw * 0.62);
     vig.addColorStop(0, "rgba(0,0,0,0)");
-    vig.addColorStop(1, "rgba(6,8,14,0.44)");
+    vig.addColorStop(1, "rgba(6,8,14,0.48)");
     ctx.fillStyle = vig;
     ctx.fillRect(x0, y0, tw, th);
     // Subtle glass reflection diagonal
@@ -2316,25 +2330,66 @@ export function getWalkableShopWallAtlasTexture(): THREE.CanvasTexture {
     ctx.restore();
   };
 
-  // 0: WINTER HARDWARE (col 0, row 0) — dark workshop concrete + steel pegboard grid + orange safety stripe
+  // 0: WINTER HARDWARE (col 0, row 0) — Wave 33: Industrial pegboard, bold yellow-black WERKZEUG & EISENWAREN header, framed tool posters & steel conduit!
   paintPanel(0, 0, (x0, y0, w, h) => {
     ctx.fillStyle = "#3a3f47";
     ctx.fillRect(x0, y0, w, h);
-    // Upper concrete blocks
+    // Upper concrete block seams
     ctx.strokeStyle = "rgba(20,22,26,0.45)";
     ctx.lineWidth = 2;
-    for (let y = y0; y < y0 + h * 0.35; y += 34) {
+    for (let y = y0; y < y0 + h * 0.24; y += 30) {
       ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); ctx.stroke();
     }
-    // Mid dark steel pegboard panel
+    // Bold yellow-black industrial aisle header sign: WERKZEUG & EISENWAREN
+    ctx.fillStyle = "#1c1e22";
+    ctx.fillRect(x0 + 14, y0 + 26, w - 28, 56);
+    ctx.fillStyle = "#e0a21e";
+    ctx.fillRect(x0 + 14, y0 + 26, w - 28, 8);
+    ctx.fillRect(x0 + 14, y0 + 74, w - 28, 8);
+    ctx.fillStyle = "#f4c84c";
+    ctx.font = "900 18px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("WERKZEUG & EISENWAREN", x0 + w * 0.5, y0 + 54);
+    // Mid dark steel pegboard panel with perforated grid
     ctx.fillStyle = "#262b33";
-    ctx.fillRect(x0, y0 + h * 0.24, w, h * 0.50);
-    ctx.fillStyle = "#14171c";
-    for (let py = y0 + h * 0.27; py < y0 + h * 0.72; py += 16) {
-      for (let px = x0 + 10; px < x0 + w - 8; px += 16) {
-        ctx.fillRect(px, py, 4, 4);
+    ctx.fillRect(x0 + 10, y0 + h * 0.22, w - 20, h * 0.50);
+    ctx.strokeStyle = "#48515e";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x0 + 10, y0 + h * 0.22, w - 20, h * 0.50);
+    ctx.fillStyle = "#12151a";
+    for (let py = y0 + h * 0.25; py < y0 + h * 0.70; py += 14) {
+      for (let px = x0 + 20; px < x0 + w - 18; px += 14) {
+        ctx.fillRect(px, py, 3, 3);
       }
     }
+    // Framed industrial hardware spec posters / hanging tool racks on pegboard
+    ctx.fillStyle = "#d9cdb4";
+    ctx.fillRect(x0 + 28, y0 + h * 0.28, 92, 118);
+    ctx.fillStyle = "#a82420";
+    ctx.fillRect(x0 + 28, y0 + h * 0.28, 92, 22);
+    ctx.fillStyle = "#f6efe0";
+    ctx.font = "800 11px system-ui, sans-serif";
+    ctx.fillText("HEAVY TOOLS", x0 + 74, y0 + h * 0.28 + 11);
+    ctx.fillStyle = "#2d323a";
+    ctx.fillRect(x0 + 44, y0 + h * 0.36, 16, 56);
+    ctx.fillRect(x0 + 74, y0 + h * 0.38, 28, 12);
+    ctx.fillRect(x0 + 82, y0 + h * 0.38, 10, 48);
+    // Right pegboard hanging wrenches & saw rack
+    ctx.fillStyle = "#1d2229";
+    ctx.fillRect(x0 + 148, y0 + h * 0.28, w - 174, 128);
+    ctx.fillStyle = "#b4bec8";
+    for (let i = 0; i < 5; i++) {
+      const tx = x0 + 164 + i * 28;
+      ctx.fillRect(tx, y0 + h * 0.31, 8, 52 + (i % 3) * 14);
+      ctx.fillStyle = i % 2 === 0 ? "#c84020" : "#d9a224";
+      ctx.fillRect(tx - 2, y0 + h * 0.31 + 48 + (i % 3) * 14, 12, 22);
+      ctx.fillStyle = "#b4bec8";
+    }
+    // Vertical steel utility conduit strips on edges
+    ctx.fillStyle = "#5a6370";
+    ctx.fillRect(x0 + 4, y0, 6, h);
+    ctx.fillRect(x0 + w - 10, y0, 6, h);
     // Safety orange & steel dado rail
     ctx.fillStyle = "#c85a1c";
     ctx.fillRect(x0, y0 + h * 0.74, w, 12);
@@ -2400,33 +2455,66 @@ export function getWalkableShopWallAtlasTexture(): THREE.CanvasTexture {
     }
   });
 
-  // 4: BUTCHER & DELI (col 1, row 1) — crisp white/slate subway tiles with dark grout + slate lower dado!
+  // 4: BUTCHER & DELI (col 1, row 1) — Wave 33: Crisp subway tiles + crimson stripe + classic Butcher Price Chalkboard + stainless meat-hook rail!
   paintPanel(1, 1, (x0, y0, w, h) => {
     ctx.fillStyle = "#d8dce0";
-    ctx.fillRect(x0, y0, w, h * 0.72);
-    const tileW = 42;
-    const tileH = 22;
-    ctx.strokeStyle = "#8a929b";
+    ctx.fillRect(x0, y0, w, h * 0.74);
+    const tileW = 40;
+    const tileH = 20;
+    ctx.strokeStyle = "#8a929a";
     ctx.lineWidth = 2;
-    for (let rowIdx = 0; rowIdx * tileH < h * 0.72; rowIdx++) {
-      const ty = y0 + rowIdx * tileH;
-      const off = (rowIdx % 2) * (tileW * 0.5);
-      for (let tx = x0 - tileW; tx < x0 + w + tileW; tx += tileW) {
-        const shade = ((rowIdx * 7 + Math.floor((tx - x0) / tileW) * 13) % 5) * 4;
-        ctx.fillStyle = `rgb(${220 - shade},${224 - shade},${228 - shade})`;
-        ctx.fillRect(tx + off + 1, ty + 1, tileW - 2, tileH - 2);
-        ctx.strokeRect(tx + off, ty, tileW, tileH);
+    for (let row = 0; row * tileH < h * 0.74; row++) {
+      const y = y0 + row * tileH;
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); ctx.stroke();
+      const offset = (row % 2) * (tileW * 0.5);
+      for (let x = x0 - offset; x < x0 + w; x += tileW) {
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + tileH); ctx.stroke();
       }
     }
-    // Crimson butcher accent stripe + dark slate tile dado
-    ctx.fillStyle = "#8c2228";
-    ctx.fillRect(x0, y0 + h * 0.71, w, 14);
-    ctx.fillStyle = "#343a42";
-    ctx.fillRect(x0, y0 + h * 0.74, w, h * 0.26);
-    ctx.strokeStyle = "#22272e";
-    for (let ty = y0 + h * 0.74; ty < y0 + h; ty += 28) {
-      ctx.beginPath(); ctx.moveTo(x0, ty); ctx.lineTo(x0 + w, ty); ctx.stroke();
+    // Classic dark slate Butcher Price Chalkboard framed in dark oak
+    const bx = x0 + 24, by = y0 + 46, bw = w - 48, bh = 166;
+    ctx.fillStyle = "#3b2618";
+    ctx.fillRect(bx - 7, by - 7, bw + 14, bh + 14);
+    ctx.fillStyle = "#1a2024";
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = "#c8a96e";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx + 6, by + 6, bw - 12, bh - 12);
+    ctx.fillStyle = "#e8c474";
+    ctx.font = "900 18px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("METZGEREI · TAGESANGEBOT", x0 + w * 0.5, by + 28);
+    ctx.fillStyle = "#d9d6cc";
+    ctx.font = "700 14px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("RIBEYE STEAK .......... 19.90", bx + 18, by + 64);
+    ctx.fillText("ALPENSALAMI ........... 12.50", bx + 18, by + 92);
+    ctx.fillText("FESTTAGSBRATEN ........ 24.00", bx + 18, by + 120);
+    ctx.fillText("FLEISCHERMESSER ....... LAGER", bx + 18, by + 148);
+
+    // Horizontal brushed stainless-steel meat-hook rail beneath chalkboard
+    const railY = y0 + 244;
+    ctx.fillStyle = "#6e7782";
+    ctx.fillRect(x0 + 16, railY, w - 32, 10);
+    ctx.fillStyle = "#cfd6de";
+    ctx.fillRect(x0 + 16, railY + 2, w - 32, 3);
+    for (let i = 0; i < 6; i++) {
+      const hx = x0 + 46 + i * 48;
+      ctx.strokeStyle = "#9aa4b0";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(hx, railY + 8);
+      ctx.lineTo(hx, railY + 34);
+      ctx.arc(hx + 6, railY + 34, 6, Math.PI, 0, true);
+      ctx.stroke();
     }
+
+    // Crimson butcher accent stripe & dark slate sanitary lower dado
+    ctx.fillStyle = "#8e1c22";
+    ctx.fillRect(x0, y0 + h * 0.72, w, 14);
+    ctx.fillStyle = "#2b3036";
+    ctx.fillRect(x0, y0 + h * 0.75, w, h * 0.25);
   });
 
   // 5: HOLIDAY PHARMACY (col 2, row 1) — clean clinical mint-white medical wall paneling + teal stripe

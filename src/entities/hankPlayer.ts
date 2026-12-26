@@ -289,13 +289,18 @@ export class HankPlayer {
           this.bodyGroup.add(model);
           this.fallbackGroup.visible = false;
 
-          // Reparent weaponSocket to sculpted right hand WeaponMount!
-          const mount = this.glbNodes.WeaponMount || this.glbNodes.ArmR;
-          if (mount) {
-            // Wave 32 (Nora Fix #1): Natural 38 deg forward/down combat carry at Hank's right side (ZERO horizontal hip-clipping!)
-            this.weaponSocket.position.set(0.048, -0.014, 0.044);
-            this.weaponSocket.rotation.set(-Math.PI * 0.63, 0.08, -0.18);
-            mount.add(this.weaponSocket);
+          // Wave 33 (Nora Veto #1): In hank_hero.glb rotated PI around Y, ArmL (+X glTF -> -X world) is Hank's true RIGHT arm!
+          // Mount Flammenschwert cleanly in Hank's RIGHT hand, blade (+Y) extending forward (-Z glTF = +Z world) & slightly down-right (+X glTF = screen right) with ZERO hip/wrist clipping!
+          const rightHandArm = this.glbNodes.ArmL || this.glbNodes.WeaponMount || this.glbNodes.ArmR;
+          if (rightHandArm) {
+            if (rightHandArm === this.glbNodes.ArmL) {
+              this.weaponSocket.position.set(0.175, -0.525, -0.265);
+              this.weaponSocket.rotation.set(-Math.PI * 0.38, 0.14, -0.22);
+            } else {
+              this.weaponSocket.position.set(0.048, -0.014, 0.044);
+              this.weaponSocket.rotation.set(-Math.PI * 0.38, -0.14, 0.22);
+            }
+            rightHandArm.add(this.weaponSocket);
           }
           resolve(true);
         },
@@ -367,48 +372,46 @@ export class HankPlayer {
       if (this.glbNodes.LegR) {
         this.glbNodes.LegR.rotation.x = isDodging ? 0.38 * dodgeU : swing + 0.08;
       }
+      // Wave 33: ArmL (glTF +X -> world -X after PI rot) is Hank's true RIGHT weapon arm; ArmR is his off-hand LEFT arm!
       if (this.glbNodes.ArmL) {
-        if (isDodging) {
-          // Crisp defensive guard tuck across chest during evade/roll
-          this.glbNodes.ArmL.rotation.set(-0.85 * dodgeU, 0.38 * dodgeU, 0.22 * dodgeU);
-        } else if (this.attackTimer > 0) {
-          // Counter-balance left arm during melee swing
-          const t = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
-          const cb = Math.sin(t * Math.PI);
-          this.glbNodes.ArmL.rotation.set(-0.28 + cb * 0.55, 0, 0.14 + cb * 0.18);
-        } else {
-          // Wave 27: Natural relaxed athletic stance (Z=-0.24 tucks 18.9° bind splay cleanly beside hip!)
-          this.glbNodes.ArmL.rotation.set(-0.14 + swing * 0.68 + breath, 0.06, -0.24 + idleShift);
-        }
-      }
-      if (this.glbNodes.ArmR) {
         if (this.attackTimer > 0) {
-          // Wave 25 Weighty 3-Phase Attack: 0..0.22 Wind-up -> 0.22..0.58 Torso-Twist Slash -> 0.58..1.0 Follow-through recovery
           const t = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
           const side = this.comboStep % 2 === 0 ? 1 : -1;
           const heavyBoost = this.attackIsHeavy ? 1.28 : 1.0;
-          let pitch = -0.35;
-          let roll = -0.10;
+          let pitch = -0.26;
+          let roll = -0.14;
           if (t < 0.22) {
             const w = t / 0.22;
-            pitch = -0.35 - w * 1.15 * heavyBoost; // Coiled wind-up high/back
-            roll = side * w * 0.42;
+            pitch = -0.26 - w * 1.15 * heavyBoost;
+            roll = -side * w * 0.42;
           } else if (t < 0.58) {
             const s = (t - 0.22) / 0.36;
             const ease = 1 - Math.pow(1 - s, 3);
-            pitch = (-1.50 * heavyBoost) + ease * (2.55 * heavyBoost); // Explosive downward/diagonal cleave
-            roll = side * (0.42 - ease * 0.96);
+            pitch = (-1.41 * heavyBoost) + ease * (2.45 * heavyBoost);
+            roll = -side * (0.42 - ease * 0.96);
           } else {
             const r = (t - 0.58) / 0.42;
-            pitch = (1.05 * heavyBoost) * (1 - r) - 0.35 * r; // Weighty follow-through recovery
-            roll = side * (-0.54) * (1 - r) - 0.10 * r;
+            pitch = (1.04 * heavyBoost) * (1 - r) - 0.26 * r;
+            roll = -side * (-0.54) * (1 - r) - 0.14 * r;
           }
-          this.glbNodes.ArmR.rotation.set(pitch, 0, roll);
+          this.glbNodes.ArmL.rotation.set(pitch, 0, roll);
         } else if (isDodging) {
-          this.glbNodes.ArmR.rotation.set(-0.62 * dodgeU, 0, -0.25 * dodgeU);
+          this.glbNodes.ArmL.rotation.set(-0.62 * dodgeU, 0, 0.22 * dodgeU);
         } else {
-          // Wave 27: Relaxed combat-ready weapon stance (Z=+0.18 tucks arm close to torso, zero A-pose!)
-          this.glbNodes.ArmR.rotation.set(-0.32 - swing * 0.52 - breath * 1.2, -0.05, 0.18 - idleShift);
+          // Relaxed combat-ready right-hand weapon stance (Z=-0.16 clears right hip cleanly, blade extends forward/down-right!)
+          this.glbNodes.ArmL.rotation.set(-0.22 - swing * 0.46 - breath * 1.1, 0.04, -0.16 + idleShift);
+        }
+      }
+      if (this.glbNodes.ArmR) {
+        if (isDodging) {
+          this.glbNodes.ArmR.rotation.set(-0.85 * dodgeU, -0.38 * dodgeU, -0.22 * dodgeU);
+        } else if (this.attackTimer > 0) {
+          const t = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
+          const cb = Math.sin(t * Math.PI);
+          this.glbNodes.ArmR.rotation.set(-0.28 + cb * 0.55, 0, -0.14 - cb * 0.18);
+        } else {
+          // Relaxed athletic off-hand stance tucked cleanly beside left hip
+          this.glbNodes.ArmR.rotation.set(-0.14 + swing * 0.64 + breath, -0.06, 0.24 - idleShift);
         }
       }
       if (this.glbNodes.Torso) {

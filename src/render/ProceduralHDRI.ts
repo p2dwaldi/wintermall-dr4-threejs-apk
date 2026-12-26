@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 
 /**
  * Wave 23 (Luna): Procedural HDR-PMREM Mall Environment Map.
@@ -79,4 +80,37 @@ export function createMallProceduralHDRI(renderer: THREE.WebGLRenderer): {
 } {
   const envMap = buildWintermallPMREM(renderer);
   return { envMap, dispose: () => { envMap.dispose(); } };
+}
+
+/**
+ * Wave 33 (Poly Haven CC0 HDRI IBL): Loads real 1k indoor Poly Haven HDRI (studio_small_09_1k.hdr)
+ * via RGBELoader + PMREMGenerator, swapping onto scene.environment asynchronously while keeping
+ * buildWintermallPMREM as zero-wait startup & offline fallback.
+ */
+export function loadMallPolyHavenHDRI(
+  renderer: THREE.WebGLRenderer,
+  onLoaded: (envMap: THREE.Texture) => void,
+  url = "./textures/polyhaven/mall_env_1k.hdr"
+): void {
+  const loader = new RGBELoader();
+  loader.load(
+    url,
+    (hdrTex) => {
+      try {
+        hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        const rt = pmrem.fromEquirectangular(hdrTex);
+        hdrTex.dispose();
+        pmrem.dispose();
+        onLoaded(rt.texture);
+      } catch {
+        hdrTex.dispose();
+      }
+    },
+    undefined,
+    () => {
+      // Offline/fallback: procedural PMREM remains active
+    }
+  );
 }

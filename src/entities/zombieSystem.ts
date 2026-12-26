@@ -21,6 +21,7 @@ export interface ZombieEntity {
   glbNodes?: Partial<Record<"Torso" | "Head" | "ArmL" | "ArmR" | "LegL" | "LegR", THREE.Object3D>>;
   glbRestQuats?: Partial<Record<"Torso" | "Head" | "ArmL" | "ArmR" | "LegL" | "LegR", THREE.Quaternion>>;
   glbHasPosedArms?: boolean;
+  glbIsNativePlusZ?: boolean;
   position: THREE.Vector3;
   yaw: number;
   hp: number;
@@ -350,6 +351,7 @@ export class ZombieSystem {
     }
     const armLQ = restQuats.ArmL;
     z.glbHasPosedArms = Boolean(armLQ && (Math.abs(armLQ.x) > 0.12 || Math.abs(armLQ.y) > 0.12 || Math.abs(armLQ.z) > 0.12));
+    z.glbIsNativePlusZ = isWave32ShopZombie;
     z.glbRestQuats = restQuats;
 
     // Wave 26 (Nora Veto #1): Seat Lena's sculpted AAA Butcher Cleaver GLB dead-center inside Chef Gino's right FIST!
@@ -379,20 +381,25 @@ export class ZombieSystem {
     z.glbNodes = nodes;
     // Apply immediate organic hunched rest pose so frame-0 / distant zombies NEVER render in bind A-pose!
     this._armEuler.order = "XZY";
-    const initTuck = z.glbHasPosedArms ? 0.72 : 0.74;
-    if (nodes.Torso) nodes.Torso.rotation.set(-0.26, 0.08, 0.04);
-    if (nodes.Head) nodes.Head.rotation.set(0.14, -0.06, 0.10);
+    const isPlusZ = Boolean(z.glbIsNativePlusZ);
+    const isButcherInit = key === "zombie_butcher";
+    // Wave 33 (Nora Veto #1): Native +Z shop zombies (clone.rotation.y=0) need NEGATIVE reachX to swing arms FORWARD (+Z) and gentler tuckZ so both arms clear thick apron/coat with ZERO torso clipping!
+    const initTuck = isPlusZ ? (isButcherInit ? 0.34 : 0.22) : (z.glbHasPosedArms ? 0.72 : 0.74);
+    const initReachL = isPlusZ ? -0.62 : 0.55;
+    const initReachR = isPlusZ ? -0.44 : 0.28;
+    if (nodes.Torso) nodes.Torso.rotation.set(isPlusZ ? 0.14 : -0.26, 0.08, 0.04);
+    if (nodes.Head) nodes.Head.rotation.set(isPlusZ ? -0.08 : 0.14, -0.06, 0.10);
     if (nodes.ArmL) {
-      this._armEuler.set(0.55, 0.08, -initTuck);
+      this._armEuler.set(initReachL, isPlusZ ? -0.08 : 0.08, -initTuck);
       this._armQuat.setFromEuler(this._armEuler);
       if (z.glbHasPosedArms && restQuats.ArmL) nodes.ArmL.quaternion.copy(this._armQuat).multiply(restQuats.ArmL);
-      else { nodes.ArmL.rotation.order = "XZY"; nodes.ArmL.rotation.set(0.55, 0.08, -initTuck); }
+      else { nodes.ArmL.rotation.order = "XZY"; nodes.ArmL.rotation.set(initReachL, 0.08, -initTuck); }
     }
     if (nodes.ArmR) {
-      this._armEuler.set(0.28, -0.08, initTuck);
+      this._armEuler.set(initReachR, isPlusZ ? 0.08 : -0.08, initTuck);
       this._armQuat.setFromEuler(this._armEuler);
       if (z.glbHasPosedArms && restQuats.ArmR) nodes.ArmR.quaternion.copy(this._armQuat).multiply(restQuats.ArmR);
-      else { nodes.ArmR.rotation.order = "XZY"; nodes.ArmR.rotation.set(0.28, -0.08, initTuck); }
+      else { nodes.ArmR.rotation.order = "XZY"; nodes.ArmR.rotation.set(initReachR, -0.08, initTuck); }
     }
   }
 
@@ -1365,13 +1372,19 @@ export class ZombieSystem {
         // Bind-pose ArmL has splay=32°..41° outward (+X). Pre-multiplying parent-space tuckZ=-0.68..-0.78 drops splay to -2°..+4° (ZERO A/T-pose!).
         // Asymmetric forward reach (one arm grabbing higher, one arm dragging lower) breaks all mannequin symmetry!
         const isSanta = z.archetype === "zombie_santa_mall" || z.archetype === "boss_santa";
-        const baseTuck = z.glbHasPosedArms ? 0.70 : 0.72;
-        const tuckZL = -(isSanta ? 0.76 : baseTuck + seed * 0.08) + sway * 0.04;
-        const tuckZR =  (isSanta ? 0.74 : baseTuck + seed2 * 0.08) - sway * 0.04;
+        const isPlusZ = Boolean(z.glbIsNativePlusZ);
+        const isButcher = z.archetype === "zombie_butcher";
+        // Wave 33 (Nora Veto #1): Native +Z shop zombies (zombie_butcher_aaa & zombie_winter_coat_aaa) face +Z natively,
+        // so R_x(reachX < 0) swings downward arms FORWARD (+Z), and gentle tuckZ keeps both arms 100% clear of thick apron/winter coat!
+        const baseTuck = isPlusZ ? (isButcher ? 0.34 : 0.22) : (z.glbHasPosedArms ? 0.70 : 0.72);
+        const tuckZL = -(isSanta ? 0.76 : baseTuck + seed * (isPlusZ ? 0.04 : 0.08)) + sway * 0.04;
+        const tuckZR =  (isSanta ? 0.74 : baseTuck + seed2 * (isPlusZ ? 0.04 : 0.08)) - sway * 0.04;
         const highArmL = asym > 0;
-        const reachXL = (isSanta ? 0.56 : isStalker ? 0.84 : highArmL ? (0.58 + seed * 0.28) : (0.16 + seed * 0.22)) + lunge * 0.45 + windupRaise * 0.35 + stride * 0.18 + idleSway;
-        const reachXR = (isSanta ? 0.42 : isChef ? 0.62 : isStalker ? 0.72 : highArmL ? (0.18 + seed2 * 0.22) : (0.56 + seed2 * 0.28)) + lunge * 0.52 + windupRaise * 0.65 - stride * 0.18 - idleSway;
-        const twistY = asym * 0.11;
+        const rawReachL = (isSanta ? 0.56 : isStalker ? 0.84 : isPlusZ ? (highArmL ? 0.68 : 0.46) : highArmL ? (0.58 + seed * 0.28) : (0.16 + seed * 0.22)) + lunge * 0.45 + windupRaise * 0.35 + stride * 0.18 + idleSway;
+        const rawReachR = (isSanta ? 0.42 : isChef ? 0.62 : isStalker ? 0.72 : isPlusZ ? (highArmL ? 0.44 : 0.66) : highArmL ? (0.18 + seed2 * 0.22) : (0.56 + seed2 * 0.28)) + lunge * 0.52 + windupRaise * 0.65 - stride * 0.18 - idleSway;
+        const reachXL = isPlusZ ? -rawReachL : rawReachL;
+        const reachXR = isPlusZ ? -rawReachR : rawReachR;
+        const twistY = asym * (isPlusZ ? -0.09 : 0.11);
         if (z.glbHasPosedArms && rq?.ArmL && rq?.ArmR) {
           this._armEuler.order = "XZY";
           if (n.ArmL) {

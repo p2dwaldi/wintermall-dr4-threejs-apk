@@ -995,6 +995,7 @@ export class MallUI {
     maxHp: number;
     zone: ZoneId;
     floor: FloorId;
+    activeShop?: { id: string; title: string; floor: string } | null;
     playerPos: { x: number; y: number; z: number };
     playerYaw: number;
     weapon: WeaponDef;
@@ -1070,7 +1071,9 @@ export class MallUI {
       if (ppStr !== this.prevPpStr) { this.hudPpText.textContent = ppStr; this.prevPpStr = ppStr; }
 
       const wing = WINGS.find(w => w.id === params.zone);
-      const zName = wing ? wing.shortName : "Atrium";
+      const zName = params.activeShop
+        ? params.activeShop.title.replace(/\b\w+/g, (w) => w.length <= 2 ? w : w[0] + w.slice(1).toLowerCase())
+        : (wing ? wing.shortName : "Atrium");
       if (zName !== this.prevZoneStr) { this.hudZoneText.textContent = zName; this.prevZoneStr = zName; }
 
       if (params.floor !== this.prevFloorStr) { this.hudFloorPill.textContent = params.floor; this.prevFloorStr = params.floor; }
