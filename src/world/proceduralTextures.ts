@@ -870,3 +870,51 @@ export function getContactShadowTexture(): THREE.CanvasTexture {
   contactShadowTex = tex;
   return tex;
 }
+
+/**
+ * Wave 22 (Luna Lookdev): 256x256 Procedural Storefront Interior Glow Map
+ * (ceiling spotlight cones + lower shelf/display silhouettes, 0 extra PointLights, 0 transmission).
+ */
+export function createStorefrontGlowMap(tintHex: string, dimOutbreak = false): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const ctx = c.getContext("2d")!;
+
+  // 1) Vertical interior light gradient (ceiling spots top -> floor shadow bottom)
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0.0, tintHex);
+  g.addColorStop(0.35, dimOutbreak ? "#2A1518" : tintHex);
+  g.addColorStop(0.78, "#1A1716");
+  g.addColorStop(1.0, "#0A0C10");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // 2) 3 soft ceiling spotlight cones (fake interior spots without PointLights)
+  for (const sx of [48, 128, 208]) {
+    const rad = ctx.createRadialGradient(sx, 24, 6, sx, 90, 96);
+    rad.addColorStop(0, dimOutbreak ? "rgba(255,140,120,0.22)" : "rgba(255,244,218,0.45)");
+    rad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+
+  // 3) Subtle shelf/display silhouettes in the lower third for real storefront depth
+  ctx.fillStyle = "rgba(14,16,22,0.52)";
+  ctx.fillRect(18, 162, 62, 74);
+  ctx.fillRect(98, 148, 58, 88);
+  ctx.fillRect(174, 168, 64, 68);
+  return c;
+}
+
+const storefrontGlowCache = new Map<string, THREE.CanvasTexture>();
+export function getStorefrontGlowTexture(tintHex: string, dimOutbreak = false): THREE.CanvasTexture {
+  const key = `${tintHex}_${dimOutbreak ? "dim" : "lit"}`;
+  let tex = storefrontGlowCache.get(key);
+  if (!tex) {
+    tex = new THREE.CanvasTexture(createStorefrontGlowMap(tintHex, dimOutbreak));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    storefrontGlowCache.set(key, tex);
+  }
+  return tex;
+}

@@ -1322,6 +1322,51 @@ function loadCC0Props(
       ],
     },
     {
+      // Wave 22: Mila Real-Mall Stone/Oak Seating Planter with Snowy Dwarf Pine (4 Prims, 100% AO)
+      url: "./models/props/prop_mall_planter_bench.glb",
+      placements: [
+        { target: atriumParent, pos: [11.6, 0, 7.6], ry: -0.62, scale: 1.0 },
+        { target: atriumParent, pos: [-11.6, 0, 7.6], ry: 0.62, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [33.5, 0, 4.4], ry: Math.PI, scale: 1.0 },
+      ],
+    },
+    {
+      // Wave 22: Mila Food-Court Bistro Table + Upright & Overturned Chairs + Spilled Cups (4 Prims, 100% AO)
+      url: "./models/props/prop_foodcourt_bistro_set.glb",
+      placements: [
+        { target: wingGroups.food_court, pos: [-31.2, 0, 2.2], ry: 0.35, scale: 1.0 },
+        { target: wingGroups.food_court, pos: [-33.4, 0, -1.4], ry: -0.35, scale: 1.0 },
+        { target: wingGroups.food_court, pos: [-40.4, 0, 2.4], ry: 1.15, scale: 1.0 },
+        { target: wingGroups.food_court, pos: [-44.0, 0, -1.6], ry: -1.35, scale: 1.0 },
+      ],
+    },
+    {
+      // Wave 22: Jana NVIDIA SimReady CC-BY-4.0 POS Terminal (4 Prims, 100% AO)
+      url: "./models/props/simready_pos_terminal.glb",
+      placements: [
+        { target: wingGroups.security_shelter, pos: [-24.2, 0.92, 23.6], ry: 2.35, scale: 1.35 },
+        { target: wingGroups.shopping_gallery, pos: [35.4, 0.92, -4.8], ry: 0.12, scale: 1.35 },
+        { target: wingGroups.food_court, pos: [-33.9, 0.92, -4.65], ry: 0.15, scale: 1.45 },
+      ],
+    },
+    {
+      // Wave 22: Jana NVIDIA SimReady CC-BY-4.0 Retail Shelf (1 Prim, 100% AO)
+      url: "./models/props/simready_retail_shelf.glb",
+      placements: [
+        { target: wingGroups.shopping_gallery, pos: [39.8, 0, -5.6], ry: 0, scale: 0.95 },
+        { target: wingGroups.shopping_gallery, pos: [43.0, 0, 5.6], ry: Math.PI, scale: 0.95 },
+        { target: wingGroups.food_court, pos: [-30.4, 0, -4.8], ry: 0, scale: 0.95 },
+      ],
+    },
+    {
+      // Wave 22: Jana NVIDIA SimReady CC-BY-4.0 Cordless Drill (5 Prims, 100% AO)
+      url: "./models/props/simready_cordless_drill.glb",
+      placements: [
+        { target: wingGroups.medieval_wing, pos: [21.8, 0.92, -21.2], ry: 0.65, scale: 1.55 },
+        { target: wingGroups.food_court, pos: [-32.4, 0.92, -4.65], ry: 0.75, scale: 1.75 },
+      ],
+    },
+    {
       url: "./models/cc0/shop_shopping_basket.glb",
       placements: [
         // Black-Friday floor clutter in Shopping & Arcade Gallery (6)
@@ -1516,6 +1561,11 @@ function loadCC0Props(
                   sp.url.includes("simready_utility_cart") ||
                   sp.url.includes("simready_toaster") ||
                   sp.url.includes("prop_mall_shutter_gate_half") ||
+                  sp.url.includes("prop_mall_planter_bench") ||
+                  sp.url.includes("prop_foodcourt_bistro_set") ||
+                  sp.url.includes("simready_pos_terminal") ||
+                  sp.url.includes("simready_retail_shelf") ||
+                  sp.url.includes("simready_cordless_drill") ||
                   sp.url.includes("mall_gift_present") ||
                   sp.url.includes("atrium_lantern") ||
                   sp.url.includes("atrium_potted_plant") ||

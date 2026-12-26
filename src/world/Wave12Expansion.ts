@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { FORBIDDEN_SHOPS } from "../gameplay/forbiddenGearSystem";
-import { ensureUV2, getPBRTextures } from "./proceduralTextures";
+import { ensureUV2, getPBRTextures, getStorefrontGlowTexture } from "./proceduralTextures";
 
 export interface Wave12ExpansionHandle {
   interiorGroup: THREE.Group;
@@ -60,7 +60,27 @@ function buildForbiddenShopBooths(interiorGroup: THREE.Group, culledItems: Culle
     booth.position.set(shop.pos[0], shop.pos[1], shop.pos[2]);
     booth.rotation.y = shop.yaw;
 
-    const backWall = new THREE.Mesh(frameGeo, baseMat);
+    const shopGlowSpec: Record<string, { hex: string; em: number }> = {
+      fs_area51:       { hex: "#9AD2F5", em: 0.34 },
+      fs_crystal_cave: { hex: "#FFB85C", em: 0.38 },
+      fs_bank_vault:   { hex: "#E8BA84", em: 0.36 },
+      fs_terracotta:   { hex: "#E0984E", em: 0.35 },
+      fs_prepper:      { hex: "#88D1B5", em: 0.34 },
+    };
+    const gs = shopGlowSpec[shop.id] ?? { hex: "#FFD48A", em: 0.36 };
+    const glowTex = getStorefrontGlowTexture(gs.hex, false);
+    const shopBackMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: glowTex,
+      emissive: 0xffffff,
+      emissiveMap: glowTex,
+      emissiveIntensity: gs.em,
+      roughness: 0.22,
+      metalness: 0.16,
+      envMapIntensity: 1.35,
+      aoMap: pbr.aoMap,
+    });
+    const backWall = new THREE.Mesh(frameGeo, shopBackMat);
     backWall.position.set(0, 1.4, -0.6);
     backWall.receiveShadow = true;
     booth.add(backWall);

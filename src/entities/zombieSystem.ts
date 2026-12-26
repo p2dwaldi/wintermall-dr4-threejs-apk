@@ -28,6 +28,8 @@ export interface ZombieEntity {
   attackCooldown: number;
   staggerTimer: number;
   hitFlashTimer: number;
+  emberPulseTimer: number;
+  frostPulseTimer: number;
   burnTimer: number;
   freezeTimer: number;
   shockTimer: number;
@@ -479,6 +481,8 @@ export class ZombieSystem {
       attackCooldown: 0,
       staggerTimer: 0,
       hitFlashTimer: 0,
+      emberPulseTimer: 0,
+      frostPulseTimer: 0,
       burnTimer: 0,
       freezeTimer: 0,
       shockTimer: 0,
@@ -757,8 +761,8 @@ export class ZombieSystem {
         onHit(this._hitPos, this._impactDir, z.position.y);
       }
 
-      if (weapon.element === "fire") z.burnTimer = 4.0;
-      if (weapon.element === "ice") z.freezeTimer = 3.5;
+      if (weapon.element === "fire") { z.burnTimer = 4.0; z.emberPulseTimer = 0.7; }
+      if (weapon.element === "ice") { z.freezeTimer = 3.5; z.frostPulseTimer = 0.7; }
       if (weapon.element === "electric") z.shockTimer = 2.5;
 
       const killed = z.hp <= 0;
@@ -781,6 +785,7 @@ export class ZombieSystem {
             shattered++;
             other.hp -= Math.round(baseDmg * 1.4);
             other.hitFlashTimer = 0.18;
+            other.frostPulseTimer = 0.7;
             if (other.hp <= 0) {
               killZombie(other, "ice", (other.position.x - z.position.x) / Math.max(0.1, od), (other.position.z - z.position.z) / Math.max(0.1, od));
             } else {
@@ -1147,6 +1152,8 @@ export class ZombieSystem {
       if (z.staggerTimer > 0) z.staggerTimer -= dt;
       if (z.attackCooldown > 0) z.attackCooldown -= dt;
       if (z.hitFlashTimer > 0) z.hitFlashTimer -= dt;
+      if (z.emberPulseTimer > 0) z.emberPulseTimer = Math.max(0, z.emberPulseTimer - dt);
+      if (z.frostPulseTimer > 0) z.frostPulseTimer = Math.max(0, z.frostPulseTimer - dt);
 
       // Chase & Attack AI
       const aggroDist = z.isBoss ? 22.0 : 16.0;
@@ -1237,12 +1244,22 @@ export class ZombieSystem {
         } else if (z.hitFlashTimer > 0) {
           emHex = 0x991111; // 70ms crimson follow-through
           emInt = 1.15;
+        } else if (z.emberPulseTimer > 0) {
+          // Wave 22 (GameDev-AI Ember Brand): Smooth 0.7s fire-hit charring pulse (em <= 0.44, 0 extra DC!)
+          const u = z.emberPulseTimer / 0.7;
+          emHex = 0xff5a1f;
+          emInt = 0.44 * u * u;
+        } else if (z.frostPulseTimer > 0) {
+          // Wave 22 (GameDev-AI Frost Shatter): Smooth 0.7s crystalline frost glaze pulse (em <= 0.38, 0 extra DC!)
+          const u = z.frostPulseTimer / 0.7;
+          emHex = 0x7fd4ff;
+          emInt = 0.38 * u;
         } else if (z.burnTimer > 0) {
-          emHex = 0xff5511;
-          emInt = 0.78;
+          emHex = 0xff5a1f;
+          emInt = 0.36;
         } else if (z.freezeTimer > 0) {
-          emHex = 0x44b8ff;
-          emInt = 0.65;
+          emHex = 0x7fd4ff;
+          emInt = 0.32;
         } else if (z.shockTimer > 0) {
           emHex = 0xffe044;
           emInt = 0.75;

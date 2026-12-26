@@ -1,0 +1,173 @@
+{
+  "wave": 22,
+  "timestamp": "2026-12-26T07:45:54.267Z",
+  "wave22Pass": true,
+  "modelsOk": true,
+  "maxDC": 237,
+  "maxTris": 127753,
+  "budget": {
+    "maxDC": 265,
+    "maxTris": 145000
+  },
+  "budgetViolations": [],
+  "zoneBudgets": {
+    "atrium": {
+      "dc": 237,
+      "tris": 127753
+    },
+    "atrium_OG1": {
+      "dc": 169,
+      "tris": 89963
+    },
+    "santa_plaza": {
+      "dc": 143,
+      "tris": 61289
+    },
+    "food_court": {
+      "dc": 101,
+      "tris": 51794
+    },
+    "medieval_wing": {
+      "dc": 154,
+      "tris": 62767
+    },
+    "security_shelter": {
+      "dc": 213,
+      "tris": 90089
+    },
+    "shopping_gallery": {
+      "dc": 224,
+      "tris": 98475
+    },
+    "parking_lot": {
+      "dc": 159,
+      "tris": 84356
+    },
+    "biohazard_checkpoint": {
+      "dc": 169,
+      "tris": 85601
+    },
+    "doomsday_bunker": {
+      "dc": 150,
+      "tris": 81473
+    },
+    "radar_armored_convoy": {
+      "dc": 134,
+      "tris": 75906
+    },
+    "ferris_wheel_ruin": {
+      "dc": 134,
+      "tris": 75906
+    },
+    "backhouse_corridor": {
+      "dc": 122,
+      "tris": 52084
+    },
+    "loading_dock": {
+      "dc": 38,
+      "tris": 23551
+    },
+    "ug_garage": {
+      "dc": 75,
+      "tris": 24404
+    },
+    "ug_utility": {
+      "dc": 104,
+      "tris": 24092
+    },
+    "ug_warehouse": {
+      "dc": 89,
+      "tris": 20843
+    },
+    "ug_secret_stash": {
+      "dc": 89,
+      "tris": 20843
+    }
+  },
+  "prodQaHookProof": {
+    "hostname": "localhost",
+    "qaHookType": "undefined",
+    "hasSetPlayerId": false
+  },
+  "distHasQaHookAssign": false,
+  "distHasLocalhostBypass": false,
+  "distHasGmSelfElevate": false,
+  "hudScale150Proof": {
+    "viewport": {
+      "width": 915,
+      "height": 412
+    },
+    "cssScale": 1.5,
+    "overlaps": 0,
+    "clips": 0,
+    "eventNotClipped": true,
+    "eventText": "EVENT [EG]: RIESENRAD-SIGNALFEUER: 30s HORDE!",
+    "rects": [
+      {
+        "sel": ".wm-tl",
+        "left": 10,
+        "top": 6,
+        "right": 253,
+        "bottom": 92
+      },
+      {
+        "sel": ".wm-tc",
+        "left": 380,
+        "top": 6,
+        "right": 621,
+        "bottom": 65
+      },
+      {
+        "sel": ".wm-tr",
+        "left": 791,
+        "top": 6,
+        "right": 905,
+        "bottom": 120
+      },
+      {
+        "sel": ".wm-bl",
+        "left": 10,
+        "top": 322,
+        "right": 320,
+        "bottom": 406
+      }
+    ]
+  },
+  "sceneAudit": {
+    "transmissionCount": 0,
+    "weaponCount": 25,
+    "uniqueSpawnedArchetypes": 23,
+    "hasFlammenschwertFire": true,
+    "loadedHeroWeaponGLBs": 25
+  },
+  "zeroCheck": {
+    "touchElementsCount": 0,
+    "hasVibrationCalls": false,
+    "brandNamesInUI": []
+  },
+  "hasEszettInUI": false,
+  "wave18Persist": {
+    "brokenBeforeSave": [
+      0
+    ],
+    "brokenAfterReload": [
+      0
+    ],
+    "cratePersisted": true,
+    "staffModelsOk": true
+  },
+  "wave19Systems": {
+    "hasUgBlackout": true,
+    "hasFerrisFlare": true,
+    "fuseCount": 3,
+    "flareCount": 1,
+    "choirCount": 15,
+    "confettiVisible": true,
+    "gmAuthorizedDefault": false
+  },
+  "errors": {
+    "consoleErrors": [],
+    "pageErrors": [],
+    "prodErrors": []
+  }
+}

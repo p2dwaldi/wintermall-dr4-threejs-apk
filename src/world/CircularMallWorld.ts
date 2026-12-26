@@ -2,7 +2,7 @@ import { applySPOMRelief } from "../render/spomShader";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WingInfo, ZoneId, FloorId } from "../types";
-import { ensureUV2, getContactShadowTexture, getPBRTextures } from "./proceduralTextures";
+import { ensureUV2, getContactShadowTexture, getPBRTextures , getStorefrontGlowTexture } from "./proceduralTextures";
 import { buildWave5WorldExpansion, CulledChunk } from "./Wave5WorldExpansion";
 import { buildWave12Expansion, Wave12ExpansionHandle } from "./Wave12Expansion";
 import { createWave13UndergroundWorld, getWave13FloorHeight, resolveWave13Collision, Wave13UndergroundHandle } from "./Wave13UndergroundWorld";
@@ -1520,15 +1520,19 @@ export class CircularMallWorld {
     }
     this.group.add(boxes, bags);
 
-    // H. Glowing Recessed Shopfront Display Windows & Festive Neon Sign Strips in all 5 Radial Wings
+    // H. Wave 22 (Luna Lookdev): Glowing Recessed Shopfront Display Windows (256x256 emissive interior spots + shelf silhouettes, em <= 0.38, 0 extra DC, 0 transmission!)
     const wingList = WINGS.filter(w => w.id !== "atrium");
     const winGeo = new THREE.PlaneGeometry(4.8, 3.2);
+    const storefrontGlowTex = getStorefrontGlowTexture("#FFFFFF", false);
     const winMat = new THREE.MeshStandardMaterial({
-      color: 0xf2c98a,
-      emissive: 0xe8a84a,
-      emissiveIntensity: 0.72,
-      roughness: 0.26,
-      metalness: 0.15,
+      color: 0xffffff,
+      map: storefrontGlowTex,
+      emissive: 0xffffff,
+      emissiveMap: storefrontGlowTex,
+      emissiveIntensity: 0.38,
+      roughness: 0.18,
+      metalness: 0.16,
+      envMapIntensity: 1.35,
     });
     const neonGeo = new THREE.BoxGeometry(5.0, 0.22, 0.16);
     const neonCrimson = new THREE.MeshBasicMaterial({ color: 0xa81c24 });
@@ -1552,7 +1556,21 @@ export class CircularMallWorld {
           _s.set(1, 1, 1);
           _p.set(wx, 2.05, wz);
           _m.compose(_p, _q, _s);
-          winMesh.setMatrixAt(wi++, _m);
+          const isDimOutbreak = (wi % 5) === 4; // ~20% barricaded emergency-dimmed shops (#592024)
+          const tintHex = isDimOutbreak
+            ? 0x592024
+            : w.id === "food_court"
+              ? 0xffc272
+              : w.id === "shopping_gallery"
+                ? 0xffd48a
+                : w.id === "santa_plaza"
+                  ? 0xffb85c
+                  : w.id === "security_shelter"
+                    ? 0x88d1b5
+                    : 0xe0984e;
+          winMesh.setMatrixAt(wi, _m);
+          winMesh.setColorAt(wi, new THREE.Color(tintHex));
+          wi++;
 
           _p.set(wx, 3.95, wz);
           _m.compose(_p, _q, _s);
@@ -1561,6 +1579,7 @@ export class CircularMallWorld {
         }
       }
     }
+    if (winMesh.instanceColor) winMesh.instanceColor.needsUpdate = true;
     this.group.add(winMesh, neonMeshA, neonMeshB);
 
     // I. Wave 19 Coherent Mall Outbreak: Clean Atrium walkways (zero floating planks!), torn gift wrapping tucked around tree planter

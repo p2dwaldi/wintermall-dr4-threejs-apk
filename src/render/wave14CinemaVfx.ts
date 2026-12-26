@@ -449,25 +449,30 @@ export class Wave14CinemaVfx {
     const colArr = this.ribbonColAttr.array as Float32Array;
     const isElec = this.ribbonElem === "electric";
 
+    // Wave 22 SlashFX: Sharper elemental core/edge contrast & turbulence shimmer (depthWrite: false, pooled 0 GC)
     for (let i = 0; i <= RIBBON_SEGS; i++) {
       const t = i / RIBBON_SEGS;
-      const w = (1 - t) * fadeAlpha;
-      const jitter = isElec ? Math.sin(this.ribbonAge * 90 + i * 2.7) * 0.06 * w : 0;
+      const falloff = Math.pow(1 - t, 1.35) * fadeAlpha;
+      const shimmer = 0.86 + 0.14 * Math.sin(this.ribbonAge * 48.0 - i * 1.45);
+      const turb = (isElec ? 0.055 : 0.022) * Math.sin(this.ribbonAge * 72.0 + i * 2.4) * falloff;
+      const leadHot = i <= 2 ? (1.0 - i * 0.32) * 0.38 * fadeAlpha : 0.0;
       const bOff = i * 3;
       const v0 = i * 6;
       posArr[v0] = this.ribbonBase[bOff];
-      posArr[v0 + 1] = this.ribbonBase[bOff + 1] + jitter;
+      posArr[v0 + 1] = this.ribbonBase[bOff + 1] + turb * 0.6;
       posArr[v0 + 2] = this.ribbonBase[bOff + 2];
-      posArr[v0 + 3] = this.ribbonTip[bOff] + jitter;
-      posArr[v0 + 4] = this.ribbonTip[bOff + 1] - jitter;
+      posArr[v0 + 3] = this.ribbonTip[bOff] + turb;
+      posArr[v0 + 4] = this.ribbonTip[bOff + 1] - turb * 0.8;
       posArr[v0 + 5] = this.ribbonTip[bOff + 2];
 
-      colArr[v0] = this._colEdge.r * w * 0.7;
-      colArr[v0 + 1] = this._colEdge.g * w * 0.7;
-      colArr[v0 + 2] = this._colEdge.b * w * 0.7;
-      colArr[v0 + 3] = this._colCore.r * w;
-      colArr[v0 + 4] = this._colCore.g * w;
-      colArr[v0 + 5] = this._colCore.b * w;
+      // Inner edge: deep saturated elemental rim
+      colArr[v0] = this._colEdge.r * falloff * 0.52 * shimmer;
+      colArr[v0 + 1] = this._colEdge.g * falloff * 0.52 * shimmer;
+      colArr[v0 + 2] = this._colEdge.b * falloff * 0.52 * shimmer;
+      // Outer blade tip: crisp high-contrast core + leading-edge flash
+      colArr[v0 + 3] = Math.min(1.0, (this._colCore.r * 1.18 * shimmer + leadHot) * falloff);
+      colArr[v0 + 4] = Math.min(1.0, (this._colCore.g * 1.18 * shimmer + leadHot) * falloff);
+      colArr[v0 + 5] = Math.min(1.0, (this._colCore.b * 1.18 * shimmer + leadHot) * falloff);
     }
     this.ribbonPosAttr.needsUpdate = true;
     this.ribbonColAttr.needsUpdate = true;

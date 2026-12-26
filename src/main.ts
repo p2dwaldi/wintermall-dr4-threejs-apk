@@ -2258,6 +2258,80 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       }
       showcaseCamLock = { pos: new THREE.Vector3(31.2, 2.15, 4.35), look: new THREE.Vector3(34.8, 1.15, 0.35) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w22_atrium_glow_vfx") {
+      // Wave 22 Panel 1: Atrium & Storefront Glow + Mila Stone/Oak Planter Bench + Closed-Fist Hank + SlashFX & Ember Brand!
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0; // Flammenschwert
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(7.6, 0, 8.8), -Math.PI * 0.65);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      const zEmber = zombies.entities.find((z) => z.alive && !z.isBoss && z.zone === "atrium") || zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(5.4, 0, 7.6));
+      if (zEmber) {
+        zEmber.position.set(5.4, 0, 7.6);
+        zEmber.yaw = Math.PI * 0.35;
+        zEmber.emberPulseTimer = 0.68;
+        zEmber.burnTimer = 3.5;
+        zEmber.mesh.position.copy(zEmber.position);
+        zEmber.mesh.rotation.y = zEmber.yaw;
+      }
+      const _rb = new THREE.Vector3();
+      const _rt = new THREE.Vector3();
+      for (let s = 0; s < 6; s++) {
+        const a = -0.7 + s * 0.28;
+        _rb.set(7.6 + Math.cos(a) * 0.55, 1.25 + s * 0.04, 8.8 + Math.sin(a) * 0.55);
+        _rt.set(7.6 + Math.cos(a) * 1.95, 1.38 + s * 0.06, 8.8 + Math.sin(a) * 1.95);
+        cinemaVfx.updateSwingRibbon(true, _rb, _rt, "fire", 0.016);
+      }
+      showcaseCamLock = { pos: new THREE.Vector3(10.8, 2.35, 13.8), look: new THREE.Vector3(5.8, 1.45, 5.2) };
+      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
+    } else if (angle === "w22_santa_boss") {
+      // Wave 22 Panel 2: Finja's AAA Mall-Santa Boss Showcase (velvet coat, beard, maniac face, 0 hand spikes!)
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(0.0, 0, -28.0), Math.PI);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("santa_plaza");
+      let santa = zombies.entities.find((z) => z.alive && z.archetype === "zombie_santa_mall");
+      if (!santa) santa = zombies.spawnZombie("zombie_santa_mall", "santa_plaza", new THREE.Vector3(0.0, 0, -31.4)) ?? undefined;
+      if (santa) {
+        santa.zone = "santa_plaza";
+        santa.position.set(0.0, 0, -31.4);
+        santa.yaw = 0.18;
+        santa.staggerTimer = 2.0;
+        santa.mesh.position.copy(santa.position);
+        santa.mesh.rotation.y = santa.yaw;
+        santa.mesh.visible = true;
+      }
+      showcaseCamLock = { pos: new THREE.Vector3(0.65, 1.52, -28.35), look: new THREE.Vector3(0.0, 1.12, -31.4) };
+      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
+    } else if (angle === "w22_foodcourt_retail") {
+      // Wave 22 Panel 3: Mila Food-Court Bistro Sets + Jana NVIDIA SimReady POS Terminal, Retail Shelf & Cordless Drill!
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(-28.4, 0, 2.8), -Math.PI * 0.72);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("food_court");
+      showcaseCamLock = { pos: new THREE.Vector3(-33.2, 2.05, 1.6), look: new THREE.Vector3(-32.6, 0.92, -4.4) };
+      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
+    } else if (angle === "w22_s23_hud_150") {
+      // Wave 22 Panel 4: S23 Ultra 915x412 GENUINE 150% HUD Gameplay + ACES-Filmic Lookdev + Centered Event Banner!
+      ui.applyScale(150);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(-3.2, 0, 12.2), Math.PI * 0.95);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      const ferrisEvt = quests.getDynamicEvents().find((e) => e.id === "evt_ferris_flare");
+      if (ferrisEvt) { ferrisEvt.active = true; ferrisEvt.completed = false; }
+      showcaseCamLock = null;
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
     } else if (angle === "w20_proof_event_ana") {
       // Proof Panel 4: Yara's Wave-19 Event (evt_ferris_flare) + Ana Companion in Action!
       ui.setMode("playing");
