@@ -1,10 +1,10 @@
 {
   "wave": 22,
-  "timestamp": "2026-12-26T07:45:54.267Z",
+  "timestamp": "2026-12-26T08:14:39.745Z",
   "wave22Pass": true,
   "modelsOk": true,
   "maxDC": 237,
-  "maxTris": 127753,
+  "maxTris": 127717,
   "budget": {
     "maxDC": 265,
     "maxTris": 145000
@@ -13,7 +13,7 @@
   "zoneBudgets": {
     "atrium": {
       "dc": 237,
-      "tris": 127753
+      "tris": 127717
     },
     "atrium_OG1": {
       "dc": 169,
@@ -32,12 +32,12 @@
       "tris": 62767
     },
     "security_shelter": {
-      "dc": 213,
-      "tris": 90089
+      "dc": 212,
+      "tris": 89046
     },
     "shopping_gallery": {
       "dc": 224,
-      "tris": 98475
+      "tris": 98457
     },
     "parking_lot": {
       "dc": 159,

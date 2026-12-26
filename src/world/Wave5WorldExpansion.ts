@@ -1325,7 +1325,8 @@ function loadCC0Props(
       // Wave 22: Mila Real-Mall Stone/Oak Seating Planter with Snowy Dwarf Pine (4 Prims, 100% AO)
       url: "./models/props/prop_mall_planter_bench.glb",
       placements: [
-        { target: atriumParent, pos: [11.6, 0, 7.6], ry: -0.62, scale: 1.0 },
+        // Wave 22B: moved off the holiday kiosk counter (3.2x1.6 @ ~12.96,7.95) & mall bench (12.4,8.6) -> >=1.5 m walkway gap
+        { target: atriumParent, pos: [10.0, 0, 6.2], ry: 0.9, scale: 1.0 },
         { target: atriumParent, pos: [-11.6, 0, 7.6], ry: 0.62, scale: 1.0 },
         { target: wingGroups.shopping_gallery, pos: [33.5, 0, 4.4], ry: Math.PI, scale: 1.0 },
       ],
