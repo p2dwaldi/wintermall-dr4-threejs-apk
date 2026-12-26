@@ -1,6 +1,9 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ZoneId } from "../types";
 import type { DR4GoreSystem } from "../vfx/dr4GoreSystem";
+import { ensureUV2 } from "../world/proceduralTextures";
+import { BreakableCrateSystem, CrateLootRules } from "./breakableCrateSystem";
 
 export type LootKind = "food_gluehwein" | "food_brezel" | "pp_bundle";
 
@@ -10,13 +13,13 @@ export interface BreakableCrate {
   pos: THREE.Vector3;
   rotY: number;
   alive: boolean;
-  respawnTimer: number;
   lootKind: LootKind;
 }
 
 export interface LootPickup {
   active: boolean;
   kind: LootKind;
+  ppValue: number;
   pos: THREE.Vector3;
   age: number;
   mesh: THREE.Group;
@@ -39,6 +42,7 @@ export interface InteractiveObjective {
 interface DebrisParticle {
   active: boolean;
   pos: THREE.Vector3;
+  floorY: number;
   vel: THREE.Vector3;
   rot: THREE.Euler;
   scale: number;
@@ -49,6 +53,8 @@ interface DebrisParticle {
 
 export interface MeleeLootResult {
   smashedCrates: number;
+  damagedCrates: number;
+  adrenalinGained: number;
   smashedObjectives: { kind: ObjectiveKind; label: string; rewardPP: number; pos: THREE.Vector3 }[];
   steamBlasts: THREE.Vector3[];
 }
@@ -79,25 +85,36 @@ const CRATE_PLACEMENTS: { zone: ZoneId; pos: [number, number, number]; lootKind:
   // Medieval Wing (2 crates)
   { zone: "medieval_wing", pos: [21.5, 0, -21.5], lootKind: "food_brezel", rotY: 1.2 },
   { zone: "medieval_wing", pos: [26.0, 0, -25.2], lootKind: "pp_bundle",   rotY: 0.8 },
+  // Wave 17: +2 UG Crates (y = -5.5 floor height!) & +2 Exterior Crates -> 18 active crates total, 0 respawn faucet
+  { zone: "ug_garage", pos: [-18.0, -5.5, 6.5], lootKind: "food_brezel", rotY: 0.35 },
+  { zone: "ug_warehouse", pos: [-24.0, -5.5, -14.0], lootKind: "pp_bundle", rotY: 1.7 },
+  { zone: "parking_lot", pos: [-10.5, 0, 61.5], lootKind: "food_gluehwein", rotY: 0.5 },
+  { zone: "holiday_market", pos: [5.2, 0, -68.0], lootKind: "pp_bundle", rotY: 1.25 },
 ];
 
 /**
- * Zero-GC Breakable Mall Loot Crates, Glowing Festive Food/PP Pickups & 3D Interactive Event Objectives.
- * Keeps draw calls ultra-low via InstancedMesh (2 draws for all 14 crates + 1 draw for pooled burst debris).
+ * Zero-GC Breakable Mall Loot Crates (Mila Wave-17 prop_breakable_supply_crate.glb + Damira 24-splinter pool & balanced non-respawn economy),
+ * Glowing Festive Food/PP Pickups & 3D Interactive Event Objectives.
  */
 export class MallLootSystem {
   private readonly group = new THREE.Group();
   public readonly crates: BreakableCrate[] = [];
   public readonly pickups: LootPickup[] = [];
   public readonly objectives: InteractiveObjective[] = [];
+  public readonly splinters: BreakableCrateSystem;
+  public readonly crateRules = new CrateLootRules();
+  public readonly ready: Promise<void>;
+  public crateGlbLoaded = false;
 
   private readonly crateBodyInst: THREE.InstancedMesh;
   private readonly crateRibbonInst: THREE.InstancedMesh;
+  private crateGlbInsts: { inst: THREE.InstancedMesh; localMat: THREE.Matrix4 }[] = [];
   private readonly debrisInst: THREE.InstancedMesh;
   private readonly debrisPool: DebrisParticle[] = [];
   private debrisCursor = 0;
 
   private readonly _mat = new THREE.Matrix4();
+  private readonly _finalMat = new THREE.Matrix4();
   private readonly _pos = new THREE.Vector3();
   private readonly _quat = new THREE.Quaternion();
   private readonly _scale = new THREE.Vector3();
@@ -109,7 +126,9 @@ export class MallLootSystem {
     this.group.name = "MallLootSystem";
     scene.add(this.group);
 
-    // 1. Breakable Holiday Gift Crates & Supply Boxes (14 instances, 2 draw calls total!)
+    this.splinters = new BreakableCrateSystem(scene);
+
+    // 1. Fallback procedural crate mesh while Mila's prop_breakable_supply_crate.glb streams in
     const bodyGeo = new THREE.BoxGeometry(0.92, 0.78, 0.92);
     const bodyMat = new THREE.MeshStandardMaterial({
       color: 0x8b5a2b,
@@ -119,10 +138,8 @@ export class MallLootSystem {
     });
     const ribGeo = new THREE.BoxGeometry(0.96, 0.82, 0.18);
     const ribMat = new THREE.MeshStandardMaterial({
-      color: 0xa81c24,
-      emissive: 0x4a0b10,
-      emissiveIntensity: 0.35,
-      roughness: 0.42,
+      color: 0x5c4632,
+      roughness: 0.65,
       metalness: 0.25,
     });
 
@@ -145,11 +162,54 @@ export class MallLootSystem {
         pos: new THREE.Vector3(cfg.pos[0], cfg.pos[1], cfg.pos[2]),
         rotY: cfg.rotY,
         alive: true,
-        respawnTimer: 0,
         lootKind: cfg.lootKind,
       };
       this.crates.push(c);
       this.syncCrateInstance(i);
+    });
+
+    // Stream Mila's Wave-17 PBR wooden prop_breakable_supply_crate.glb (3 prims, 100% AO, 0 transmission)
+    const loader = new GLTFLoader();
+    this.ready = new Promise<void>((resolve) => {
+      loader.load(
+        "./models/props/prop_breakable_supply_crate.glb",
+        (gltf) => {
+          gltf.scene.updateMatrixWorld(true);
+          const prims: { geo: THREE.BufferGeometry; mat: THREE.Material; localMat: THREE.Matrix4 }[] = [];
+          gltf.scene.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) {
+              const m = obj as THREE.Mesh;
+              ensureUV2(m.geometry);
+              const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+              if (mat) prims.push({ geo: m.geometry, mat, localMat: m.matrixWorld.clone() });
+            }
+          });
+          if (prims.length > 0) {
+            for (const pr of prims) {
+              const sm = pr.mat as THREE.MeshStandardMaterial;
+              if (sm.isMeshStandardMaterial) {
+                sm.envMapIntensity = 1.15;
+              }
+              const inst = new THREE.InstancedMesh(pr.geo, pr.mat, this.crates.length);
+              inst.name = "Wave17BreakableSupplyCrates";
+              inst.castShadow = false;
+              inst.receiveShadow = true;
+              inst.frustumCulled = false;
+              this.group.add(inst);
+              this.crateGlbInsts.push({ inst, localMat: pr.localMat });
+            }
+            this.crateBodyInst.visible = false;
+            this.crateRibbonInst.visible = false;
+            this.crateGlbLoaded = true;
+            for (let i = 0; i < this.crates.length; i++) {
+              this.syncCrateInstance(i);
+            }
+          }
+          resolve();
+        },
+        undefined,
+        () => resolve()
+      );
     });
 
     // 2. Pre-allocated pool of 10 Glowing Pickups (Zero-GC!)
@@ -191,26 +251,28 @@ export class MallLootSystem {
       this.pickups.push({
         active: false,
         kind: i % 3 === 2 ? "pp_bundle" : "food_gluehwein",
+        ppValue: 150,
         pos: new THREE.Vector3(),
         age: 0,
         mesh: g,
       });
     }
 
-    // 3. Pre-allocated pool of 48 Wood/Steam Burst Debris Particles (1 DrawCall, Zero-GC!)
+    // 3. Pre-allocated pool of 24 Objective Steam/Burst Debris Particles (1 DrawCall, Zero-GC!)
     const debGeo = new THREE.BoxGeometry(0.16, 0.12, 0.06);
     const debMat = new THREE.MeshStandardMaterial({
       color: 0xc9a66b,
       roughness: 0.78,
       metalness: 0.05,
     });
-    this.debrisInst = new THREE.InstancedMesh(debGeo, debMat, 48);
+    this.debrisInst = new THREE.InstancedMesh(debGeo, debMat, 24);
     this.debrisInst.frustumCulled = false;
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 24; i++) {
       this.debrisInst.setMatrixAt(i, this._zero);
       this.debrisPool.push({
         active: false,
         pos: new THREE.Vector3(),
+        floorY: 0,
         vel: new THREE.Vector3(),
         rot: new THREE.Euler(),
         scale: 1,
@@ -226,12 +288,19 @@ export class MallLootSystem {
     this.buildEventObjectives();
   }
 
+  public resetCratesForRaid(): void {
+    this.crateRules.resetForRaid();
+    for (let i = 0; i < this.crates.length; i++) {
+      this.crates[i].alive = true;
+      this.syncCrateInstance(i);
+    }
+  }
+
   private buildEventObjectives(): void {
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x1b2130, roughness: 0.42, metalness: 0.78 });
     const pipeMat = new THREE.MeshStandardMaterial({ color: 0x7a2024, roughness: 0.45, metalness: 0.55 });
     const goldBoxMat = new THREE.MeshStandardMaterial({ color: 0xc9a66b, roughness: 0.28, metalness: 0.85 });
 
-    // A) 3 Red Blinking Discount Terminals in shopping_gallery (Blackest-Friday-Stampede)
     const termCoords: [number, number, number][] = [
       [32.5, 0, -3.2],
       [38.0, 0,  3.6],
@@ -268,7 +337,6 @@ export class MallLootSystem {
       });
     });
 
-    // B) 3 Hissing Red Pressure Valves behind Food Court counters (Heisser Ofen)
     const valveCoords: [number, number, number][] = [
       [-32.0, 0, -3.8],
       [-37.5, 0,  3.8],
@@ -303,7 +371,6 @@ export class MallLootSystem {
       });
     });
 
-    // C) 1 Golden Gift Drop Crate under the Atrium Tree (Toy-Emporium-Hinterhalt)
     {
       const g = new THREE.Group();
       const box = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.98, 1.18), goldBoxMat);
@@ -328,7 +395,7 @@ export class MallLootSystem {
         id: "obj_golden_gift",
         kind: "golden_gift_crate",
         zone: "atrium",
-        label: "Goldene Geschenk-Kiste",
+        label: "Goldene Weihnachts-Drop-Kiste",
         pos: new THREE.Vector3(4.2, 0, 5.4),
         alive: true,
         respawnTimer: 0,
@@ -338,28 +405,44 @@ export class MallLootSystem {
     }
   }
 
-  private syncCrateInstance(index: number): void {
-    const c = this.crates[index];
+  private syncCrateInstance(idx: number): void {
+    const c = this.crates[idx];
     if (!c.alive) {
-      this.crateBodyInst.setMatrixAt(index, this._zero);
-      this.crateRibbonInst.setMatrixAt(index, this._zero);
+      this.crateBodyInst.setMatrixAt(idx, this._zero);
+      this.crateRibbonInst.setMatrixAt(idx, this._zero);
+      for (let p = 0; p < this.crateGlbInsts.length; p++) {
+        this.crateGlbInsts[p].inst.setMatrixAt(idx, this._zero);
+        this.crateGlbInsts[p].inst.instanceMatrix.needsUpdate = true;
+      }
     } else {
-      this._pos.set(c.pos.x, c.pos.y + 0.39, c.pos.z);
       this._quat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, c.rotY);
+      this._pos.set(c.pos.x, c.pos.y + 0.39, c.pos.z);
       this._scale.set(1, 1, 1);
       this._mat.compose(this._pos, this._quat, this._scale);
-      this.crateBodyInst.setMatrixAt(index, this._mat);
-      this.crateRibbonInst.setMatrixAt(index, this._mat);
+      this.crateBodyInst.setMatrixAt(idx, this._mat);
+      this.crateRibbonInst.setMatrixAt(idx, this._mat);
+
+      if (this.crateGlbInsts.length > 0) {
+        this._pos.set(c.pos.x, c.pos.y, c.pos.z);
+        this._scale.set(1.05, 1.05, 1.05);
+        this._mat.compose(this._pos, this._quat, this._scale);
+        for (let p = 0; p < this.crateGlbInsts.length; p++) {
+          this._finalMat.multiplyMatrices(this._mat, this.crateGlbInsts[p].localMat);
+          this.crateGlbInsts[p].inst.setMatrixAt(idx, this._finalMat);
+          this.crateGlbInsts[p].inst.instanceMatrix.needsUpdate = true;
+        }
+      }
     }
     this.crateBodyInst.instanceMatrix.needsUpdate = true;
     this.crateRibbonInst.instanceMatrix.needsUpdate = true;
   }
 
-  private spawnBurst(origin: THREE.Vector3, count: number, isSteam: boolean): void {
+  public spawnBurst(origin: THREE.Vector3, count = 10, isSteam = false): void {
     for (let i = 0; i < count; i++) {
       const p = this.debrisPool[this.debrisCursor++ % this.debrisPool.length];
       p.active = true;
       p.isSteam = isSteam;
+      p.floorY = origin.y + 0.06;
       p.pos.set(
         origin.x + (Math.random() - 0.5) * 0.45,
         origin.y + 0.45 + Math.random() * 0.45,
@@ -375,11 +458,12 @@ export class MallLootSystem {
     }
   }
 
-  public spawnPickupAt(pos: THREE.Vector3, kind: LootKind): void {
+  public spawnPickupAt(pos: THREE.Vector3, kind: LootKind, ppValue = 150): void {
     let slot = this.pickups.find((p) => !p.active);
     if (!slot) slot = this.pickups[0];
     slot.active = true;
     slot.kind = kind;
+    slot.ppValue = ppValue;
     slot.pos.set(pos.x, pos.y, pos.z);
     slot.age = 0;
     slot.mesh.position.set(pos.x, pos.y, pos.z);
@@ -390,14 +474,19 @@ export class MallLootSystem {
     origin: THREE.Vector3,
     forward: THREE.Vector3,
     range: number,
-    gore?: DR4GoreSystem
+    gore?: DR4GoreSystem,
+    isHeavy = true,
+    playerHpRatio = 1.0,
+    adrenalinStack = 0
   ): MeleeLootResult {
     let smashedCrates = 0;
+    let damagedCrates = 0;
+    let adrenalinGained = 0;
     const smashedObjectives: MeleeLootResult["smashedObjectives"] = [];
     const steamBlasts: THREE.Vector3[] = [];
     const hitRange = Math.max(2.6, range + 0.85);
 
-    // 1. Check breakable crates
+    // 1. Check breakable crates (Damira Wave-17: 50 HP -> 1 heavy / 2 light, 0 respawn faucet, floor-aware splinters)
     for (let i = 0; i < this.crates.length; i++) {
       const c = this.crates[i];
       if (!c.alive) continue;
@@ -410,11 +499,24 @@ export class MallLootSystem {
         this._toTarget.divideScalar(dist);
         if (this._toTarget.dot(forward) < -0.15) continue;
       }
+
+      const broke = this.crateRules.hit(i, isHeavy);
+      if (!broke) {
+        damagedCrates++;
+        continue;
+      }
       c.alive = false;
-      c.respawnTimer = 45;
       this.syncCrateInstance(i);
-      this.spawnBurst(c.pos, 10, false);
-      this.spawnPickupAt(c.pos, c.lootKind);
+      this.splinters.burst(c.pos, c.pos.y);
+
+      const drop = this.crateRules.roll(playerHpRatio, adrenalinStack + adrenalinGained);
+      if (drop === "adrenalin") {
+        adrenalinGained++;
+      } else if (drop === "pp") {
+        this.spawnPickupAt(c.pos, "pp_bundle", 150);
+      } else {
+        this.spawnPickupAt(c.pos, c.lootKind === "food_gluehwein" ? "food_gluehwein" : "food_brezel", 150);
+      }
       smashedCrates++;
     }
 
@@ -428,15 +530,15 @@ export class MallLootSystem {
       obj.respawnTimer = 55;
       obj.mesh.visible = false;
       if (obj.kind === "pressure_valve") {
-        this.spawnBurst(obj.pos, 18, true);
+        this.spawnBurst(obj.pos, 14, true);
         steamBlasts.push(obj.pos.clone());
         smashedObjectives.push({ kind: obj.kind, label: obj.label, rewardPP: 250, pos: obj.pos.clone() });
       } else if (obj.kind === "golden_gift_crate") {
-        this.spawnBurst(obj.pos, 14, false);
-        this.spawnPickupAt(obj.pos, "food_gluehwein");
+        this.splinters.burst(obj.pos, obj.pos.y);
+        this.spawnPickupAt(obj.pos, "food_gluehwein", 150);
         smashedObjectives.push({ kind: obj.kind, label: obj.label, rewardPP: 350, pos: obj.pos.clone() });
       } else {
-        this.spawnBurst(obj.pos, 12, false);
+        this.spawnBurst(obj.pos, 10, false);
         if (gore) {
           gore.spawnHitBurst(
             new THREE.Vector3(obj.pos.x, obj.pos.y + 1.1, obj.pos.z),
@@ -450,7 +552,7 @@ export class MallLootSystem {
       }
     }
 
-    return { smashedCrates, smashedObjectives, steamBlasts };
+    return { smashedCrates, damagedCrates, adrenalinGained, smashedObjectives, steamBlasts };
   }
 
   public update(dt: number, playerPos: THREE.Vector3): PickupCollectResult {
@@ -459,20 +561,13 @@ export class MallLootSystem {
     let ppGained = 0;
     const labels: PickupCollectResult["labels"] = [];
 
-    // Respawn smashed crates cleanly over time
-    for (let i = 0; i < this.crates.length; i++) {
-      const c = this.crates[i];
-      if (!c.alive) {
-        c.respawnTimer -= dt;
-        if (c.respawnTimer <= 0) {
-          c.alive = true;
-          this.syncCrateInstance(i);
-        }
-      }
-    }
+    // Update 24-splinter Zero-GC crate splinter physics (EG / OG1 / UG floor-aware!)
+    this.splinters.update(dt);
 
-    // Pulse 3D interactive objectives (blinking terminals, hissing valves, gleaming golden crate)
-    const blink = 1.1 + 1.3 * Math.abs(Math.sin(this.elapsed * 5.2));
+    // Note: Crate 45s respawn is intentionally REMOVED in Wave 17 (fixes 800 PP/min infinite faucet!).
+
+    // Pulse & respawn interactive 3D event objectives
+    const pulse = 1.45 + Math.sin(this.elapsed * 5.2) * 0.75;
     for (const obj of this.objectives) {
       if (!obj.alive) {
         obj.respawnTimer -= dt;
@@ -480,69 +575,65 @@ export class MallLootSystem {
           obj.alive = true;
           obj.mesh.visible = true;
         }
-        continue;
-      }
-      const odx = obj.pos.x - playerPos.x;
-      const odz = obj.pos.z - playerPos.z;
-      const nearObj = odx * odx + odz * odz <= 36 * 36;
-      obj.mesh.visible = nearObj;
-      if (!nearObj) continue;
-      obj.glowMat.emissiveIntensity = obj.kind === "discount_terminal" ? blink : 1.3 + 0.65 * Math.sin(this.elapsed * 3.4);
-      if (obj.kind === "golden_gift_crate") {
-        obj.mesh.rotation.y += dt * 0.65;
+      } else {
+        obj.glowMat.emissiveIntensity = pulse;
       }
     }
 
-    // Animate & auto-collect glowing pickups within 1.8m
+    // Animate & auto-collect glowing pickups
     for (const p of this.pickups) {
       if (!p.active) continue;
       p.age += dt;
-      p.mesh.rotation.y += dt * 2.2;
-      p.mesh.position.y = p.pos.y + Math.sin(this.elapsed * 4.0 + p.age) * 0.08;
-      if (Math.abs(playerPos.y - p.pos.y) < 1.8 && Math.hypot(playerPos.x - p.pos.x, playerPos.z - p.pos.z) <= 1.8) {
+      p.mesh.rotation.y += dt * 2.4;
+      p.mesh.position.y = p.pos.y + Math.sin(this.elapsed * 4.2 + p.age) * 0.08;
+      if (p.age > 32) {
+        p.active = false;
+        p.mesh.visible = false;
+        continue;
+      }
+      const dist = Math.hypot(playerPos.x - p.pos.x, playerPos.z - p.pos.z);
+      if (dist <= 1.85 && Math.abs(playerPos.y - p.pos.y) < 1.8) {
         p.active = false;
         p.mesh.visible = false;
         if (p.kind === "pp_bundle") {
-          ppGained += 120;
-          labels.push({ text: "+120 PP SCHROTT-BÜNDEL", color: "#ffd27d" });
+          const val = p.ppValue || 150;
+          ppGained += val;
+          labels.push({ text: `+${val} PP BONUS!`, color: "#ffd27d" });
+        } else if (p.kind === "food_gluehwein") {
+          hpHealed += 30;
+          labels.push({ text: "GLÜHWEIN +30 HP", color: "#4dff9e" });
         } else {
           hpHealed += 30;
-          const foodName = p.kind === "food_gluehwein" ? "GLÜHWEIN-BECHER" : "FESTTAGS-BREZEL";
-          labels.push({ text: `+30 HP (${foodName})`, color: "#4dff9e" });
+          labels.push({ text: "WINTER-BREZEL +30 HP", color: "#4dff9e" });
         }
       }
     }
 
-    // Update debris / steam particles
-    let debrisDirty = false;
+    // Update objective burst debris particles with floor-aware bounce
+    let dirty = false;
     for (let i = 0; i < this.debrisPool.length; i++) {
       const d = this.debrisPool[i];
       if (!d.active) continue;
-      debrisDirty = true;
+      dirty = true;
       d.age += dt;
       if (d.age >= d.maxAge) {
         d.active = false;
         this.debrisInst.setMatrixAt(i, this._zero);
         continue;
       }
-      d.vel.y -= (d.isSteam ? -1.4 : 11.5) * dt;
+      d.vel.y -= (d.isSteam ? 1.5 : 14.5) * dt;
       d.pos.addScaledVector(d.vel, dt);
-      if (d.pos.y < 0.06) {
-        d.pos.y = 0.06;
-        d.vel.y *= -0.3;
+      if (d.pos.y < d.floorY) {
+        d.pos.y = d.floorY;
+        d.vel.y *= -0.35;
       }
-      d.rot.x += dt * 6;
-      d.rot.y += dt * 4.5;
-      const fade = 1.0 - d.age / d.maxAge;
-      const sc = d.scale * (d.isSteam ? 1.0 + d.age * 1.6 : fade);
+      const fade = Math.max(0.05, 1 - d.age / d.maxAge);
       this._quat.setFromEuler(d.rot);
-      this._scale.set(sc, sc, sc);
+      this._scale.setScalar(d.scale * fade);
       this._mat.compose(d.pos, this._quat, this._scale);
       this.debrisInst.setMatrixAt(i, this._mat);
     }
-    if (debrisDirty) {
-      this.debrisInst.instanceMatrix.needsUpdate = true;
-    }
+    if (dirty) this.debrisInst.instanceMatrix.needsUpdate = true;
 
     return { hpHealed, ppGained, labels };
   }

@@ -130,6 +130,7 @@ function buildComboWorkbenches(
 export interface Wave5ExpansionResult {
   chunks: CulledChunk[];
   flickerMats: THREE.MeshStandardMaterial[];
+  beaconMats: THREE.MeshStandardMaterial[];
   propsReady: Promise<number>;
 }
 
@@ -931,7 +932,8 @@ function loadCC0Props(
   wingGroups: Record<string, THREE.Group>,
   parkingGroup: THREE.Group,
   backlotGroup: THREE.Group,
-  marketGroup: THREE.Group
+  marketGroup: THREE.Group,
+  beaconMats: THREE.MeshStandardMaterial[]
 ): Promise<number> {
   const loader = new GLTFLoader();
 
@@ -1110,10 +1112,8 @@ function loadCC0Props(
     {
       url: "./models/cc0/storage_crate.glb",
       placements: [
-        // Security Shelter supply stacks
+        // Security Shelter weathered cardboard stacks (desaturated #8c6b4a to blend with Mila's PBR wooden crates)
         { target: wingGroups.security_shelter, pos: [-26.2, 0, 29.8], ry: 0.2, scale: 1.35 },
-        { target: wingGroups.security_shelter, pos: [-27.4, 0, 30.8], ry: -0.35, scale: 1.35 },
-        { target: wingGroups.security_shelter, pos: [-26.6, 0.96, 30.2], ry: 0.5, scale: 1.25 },
         { target: wingGroups.security_shelter, pos: [-31.0, 0, 25.2], ry: 0.78, scale: 1.35 },
         // Film-Set Backlot (replaces plain brown boxes!)
         ...Array.from({ length: 10 }, (_, i) => ({
@@ -1310,6 +1310,40 @@ function loadCC0Props(
         })),
       ],
     },
+    // --- WAVE 17: Living Wintermall AAA Hero Props (Mila & Finja, <= 5 prims each, 100% AO, 0 transmission) ---
+    {
+      url: "./models/props/prop_breakable_supply_crate.glb",
+      placements: [
+        // Security Shelter PBR wooden supply stacks blending with muted cardboard
+        { target: wingGroups.security_shelter, pos: [-27.4, 0, 30.8], ry: -0.35, scale: 1.12 },
+        { target: wingGroups.security_shelter, pos: [-26.6, 0.85, 30.2], ry: 0.5, scale: 1.02 },
+      ],
+    },
+    {
+      url: "./models/props/prop_mall_info_kiosk.glb",
+      placements: [
+        // Diegetic Wintermall 2.5D floorplan kiosks (Atrium & Shopping Gallery, zero yellow paint!)
+        { target: atriumParent, pos: [5.6, 0, 7.2], ry: 0.45, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [28.2, 0, -4.6], ry: 0.0, scale: 1.0 },
+      ],
+    },
+    {
+      url: "./models/props/prop_holiday_vending_deluxe.glb",
+      placements: [
+        // Weathered Hot Cocoa & Snacks vending machines (Atrium & Food Court)
+        { target: atriumParent, pos: [8.4, 0, 6.5], ry: -0.35, scale: 1.0 },
+        { target: wingGroups.food_court, pos: [-27.8, 0, 4.8], ry: Math.PI, scale: 1.0 },
+      ],
+    },
+    {
+      url: "./models/props/prop_zombie_barricade_gate.glb",
+      placements: [
+        // Iconic DR4 overturned shopping-cart barricades at corridor/parking choke edges (paths 100% clear!)
+        { target: parkingGroup, pos: [-20.5, 0, 55.2], ry: 0.25, scale: 1.0 },
+        { target: backlotGroup, pos: [55.8, 0, 6.2], ry: Math.PI * 0.45, scale: 1.0 },
+        { target: marketGroup, pos: [6.8, 0, -55.8], ry: -0.25, scale: 1.0 },
+      ],
+    },
   ];
 
   const dummy = new THREE.Object3D();
@@ -1374,6 +1408,22 @@ function loadCC0Props(
                   } else if (sp.url.includes("arcade_machine") || sp.url.includes("mall_vending_machine")) {
                     sm.emissive.setHex(0x162234);
                     sm.emissiveIntensity = 0.28;
+                  } else if (sp.url.includes("storage_crate")) {
+                    // Wave 17 nit fix: neutralize bright orange CC0 texture into muted weathered cardboard (#8c6b4a visual tone)
+                    sm.color.setHex(0x62666b);
+                    sm.roughness = 0.92;
+                    sm.metalness = 0.02;
+                    sm.envMapIntensity = 0.85;
+                    sm.emissive.setHex(0x000000);
+                    sm.emissiveIntensity = 0.0;
+                  } else if (sp.url.includes("prop_zombie_barricade_gate")) {
+                    sm.envMapIntensity = 1.15;
+                    if (sm.name.toLowerCase().includes("warning") || sm.name.toLowerCase().includes("lamp") || (sm.emissive && sm.emissive.r > 0.35 && sm.emissive.g < 0.25)) {
+                      sm.emissiveIntensity = 0.36;
+                      beaconMats.push(sm);
+                    }
+                  } else if (sp.url.includes("prop_mall_info_kiosk") || sp.url.includes("prop_holiday_vending_deluxe") || sp.url.includes("prop_breakable_supply_crate")) {
+                    sm.envMapIntensity = 1.15;
                   }
                 }
                 const inst = new THREE.InstancedMesh(pr.geo, useMat, list.length);
@@ -1437,8 +1487,9 @@ export function buildWave5WorldExpansion(
   buildComboWorkbenches(wingGroups, outerRing);
   const { chunks: extChunks, flickerMats, parkingGroup, backlotGroup, marketGroup } = buildExteriorDistricts(parent);
   const milaReady = loadMilaMallProps(parent, wingGroups, parkingGroup);
-  const cc0Ready = loadCC0Props(parent, outerRing, wingGroups, parkingGroup, backlotGroup, marketGroup);
+  const beaconMats: THREE.MeshStandardMaterial[] = [];
+  const cc0Ready = loadCC0Props(parent, outerRing, wingGroups, parkingGroup, backlotGroup, marketGroup, beaconMats);
   const propsReady = Promise.all([milaReady, cc0Ready]).then(([a, b]) => a + b);
   wingChunks.push({ zone: "shopping_gallery", group: outerRing, center: new THREE.Vector3(0, 0, 0), cullRadius: -38 });
-  return { chunks: [...wingChunks, ...extChunks], flickerMats, propsReady };
+  return { chunks: [...wingChunks, ...extChunks], flickerMats, beaconMats, propsReady };
 }

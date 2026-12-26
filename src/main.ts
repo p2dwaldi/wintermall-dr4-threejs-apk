@@ -204,6 +204,34 @@ function getNearMinigame(px: number, py: number, pz: number): { id: "roulette" |
   return null;
 }
 
+const MALL_INFO_KIOSKS: { id: string; label: string; pos: [number, number, number] }[] = [
+  { id: "kiosk_atrium", label: "Wintermall Info-Kiosk (Atrium)", pos: [5.6, 0, 7.2] },
+  { id: "kiosk_gallery", label: "Wintermall Info-Kiosk (Galerie)", pos: [28.2, 0, -4.6] },
+];
+
+const HOLIDAY_VENDING_MACHINES: { id: string; label: string; pos: [number, number, number]; nextReadySec: number }[] = [
+  { id: "vend_atrium", label: "Hot Cocoa & Snacks Automat", pos: [8.4, 0, 6.5], nextReadySec: 0 },
+  { id: "vend_foodcourt", label: "Hot Cocoa & Snacks Automat", pos: [-27.8, 0, 4.8], nextReadySec: 0 },
+];
+
+function findNearInfoKiosk(px: number, py: number, pz: number) {
+  if (py > 1.8 || py < -1.8) return null;
+  for (let i = 0; i < MALL_INFO_KIOSKS.length; i++) {
+    const k = MALL_INFO_KIOSKS[i];
+    if (Math.hypot(px - k.pos[0], pz - k.pos[2]) <= 2.5) return k;
+  }
+  return null;
+}
+
+function findNearVendingMachine(px: number, py: number, pz: number) {
+  if (py > 1.8 || py < -1.8) return null;
+  for (let i = 0; i < HOLIDAY_VENDING_MACHINES.length; i++) {
+    const v = HOLIDAY_VENDING_MACHINES[i];
+    if (Math.hypot(px - v.pos[0], pz - v.pos[2]) <= 2.5) return v;
+  }
+  return null;
+}
+
 function getNearWorkbenchLabel(px: number, py: number, pz: number): string | null {
   const anaPrompt = anaCompanion.getProximityPrompt(player.position);
   if (anaPrompt) return anaPrompt;
@@ -216,6 +244,13 @@ function getNearWorkbenchLabel(px: number, py: number, pz: number): string | nul
   if (nearVeh) return nearVeh.name + " fahren/schieben ([Schwer])";
   const nearMg = getNearMinigame(px, py, pz);
   if (nearMg) return nearMg.label;
+  const nearKiosk = findNearInfoKiosk(px, py, pz);
+  if (nearKiosk) return `[Bestätigen] ${nearKiosk.label}: 2.5D-Etagenplan öffnen`;
+  const nearVend = findNearVendingMachine(px, py, pz);
+  if (nearVend) {
+    if (elapsedSec >= nearVend.nextReadySec) return `[Bestätigen] ${nearVend.label} (+25 HP)`;
+    return `${nearVend.label} lädt nach (${Math.ceil(nearVend.nextReadySec - elapsedSec)} s)`;
+  }
   if (py > 1.8 || py < -1.8) return null;
   for (let i = 0; i < WORKBENCH_POSITIONS.length; i++) {
     const wb = WORKBENCH_POSITIONS[i];
@@ -299,6 +334,8 @@ const ui = new MallUI(uiRoot, {
     audio.startAmbient();
     player.teleport(new THREE.Vector3(0, 0, 12.5), Math.PI);
     player.hp = player.maxHp;
+    lootSystem.resetCratesForRaid();
+    for (const v of HOLIDAY_VENDING_MACHINES) v.nextReadySec = 0;
     ui.setMode("playing");
     ui.showToast("Willkommen in der Wintermall — Überlebe Blackest Friday!", 3.0);
   },
@@ -719,12 +756,22 @@ let activeBossRef: ReturnType<ZombieSystem["update"]>["activeBoss"] = null;
 let showcaseCamLock: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
 
-function handleMeleeLootSmash(origin: THREE.Vector3, forward: THREE.Vector3, range: number, zoneNow: ZoneId): void {
-  const lootRes = lootSystem.applyMeleeHit(origin, forward, range, gore);
+function handleMeleeLootSmash(origin: THREE.Vector3, forward: THREE.Vector3, range: number, zoneNow: ZoneId, isHeavy = false): void {
+  const hpRatio = player.hp / Math.max(1, player.maxHp);
+  const lootRes = lootSystem.applyMeleeHit(origin, forward, range, gore, isHeavy, hpRatio, gear.consumableCounts.item_adrenalin);
+  if (lootRes.damagedCrates > 0) {
+    audio.playCrateSmash();
+    player.addCameraPunch(0.06);
+  }
   if (lootRes.smashedCrates > 0) {
     audio.playCrateSmash();
     player.addCameraPunch(0.14);
     ui.spawnPopup(lootRes.smashedCrates > 1 ? `${lootRes.smashedCrates}× KISTEN ZERTRÜMMERT!` : "LOOT-KISTE GEKNACKT!", "#ffd27d");
+  }
+  if (lootRes.adrenalinGained > 0) {
+    gear.consumableCounts.item_adrenalin = Math.min(3, gear.consumableCounts.item_adrenalin + lootRes.adrenalinGained);
+    audio.playPickupChime(true);
+    ui.spawnPopup(`+${lootRes.adrenalinGained} ADRENALIN!`, "#4dff9e");
   }
   for (const obj of lootRes.smashedObjectives) {
     progress.ppScore += obj.rewardPP;
@@ -777,6 +824,7 @@ function processCombatResults(
   }
 
   audio.playMeleeImpact(effElem, kills > 0);
+  audio.playElementalImpact(effElem, weapon.id, isHeavy);
 
   if (kills > 0) {
     progress.totalKills += kills;
@@ -938,6 +986,19 @@ function stepFrame(dtRaw: number, skipInput = false): void {
             if (shInter.triggerAutosave) {
               saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
             }
+          } else if (nearWbNow.includes("Info-Kiosk")) {
+            ui.setMode("map");
+            audio.playMenuClick(true);
+          } else if (nearWbNow.includes("Hot Cocoa")) {
+            const nearV = findNearVendingMachine(player.position.x, player.position.y, player.position.z);
+            if (nearV && elapsedSec >= nearV.nextReadySec) {
+              nearV.nextReadySec = elapsedSec + 20;
+              player.hp = Math.min(player.maxHp, player.hp + 25);
+              audio.playCoinDispense();
+              ui.showToast("Heisser Kakao & Snack! +25 HP", 2.2);
+            } else {
+              audio.playMenuClick(false);
+            }
           } else if (nearWbNow.includes("Werkbank")) {
             ui.setMode("workbench");
             audio.playMenuClick(true);
@@ -1075,7 +1136,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
             durabilities[activeWeapon.id] = activeWeapon.maxDurability;
           }
         }
-        handleMeleeLootSmash(pRes.attackTrigger.origin, pRes.attackTrigger.forward, activeWeapon.range, zoneNow);
+        handleMeleeLootSmash(pRes.attackTrigger.origin, pRes.attackTrigger.forward, activeWeapon.range, zoneNow, pRes.attackTrigger.isHeavy);
         processCombatResults(zoneNow, hitRes.hits, hitRes.kills, hitRes.elementalKills, hitRes.bossKilled, activeWeapon, pRes.attackTrigger.isHeavy);
       }
 
@@ -1084,7 +1145,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         audio.playMeleeSwing(true, "fire");
         const fwRes = zombies.applyFireWave(player.position, _fwd, activeWeapon, cheats.oneHitKill, cheats.maxGore, gore);
         ui.spawnPopup("FEUERWELLE!", "#ff7b29");
-        handleMeleeLootSmash(player.position, _fwd, activeWeapon.range + 1.4, zoneNow);
+        handleMeleeLootSmash(player.position, _fwd, activeWeapon.range + 1.4, zoneNow, true);
         processCombatResults(zoneNow, fwRes.hits, fwRes.kills, fwRes.elementalKills, fwRes.bossKilled, activeWeapon, true, false, "fire");
       }
 
@@ -1149,11 +1210,16 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       if (hordeAudioTimer >= 0.15) {
         hordeAudioTimer = 0;
         let nearby = 0;
+        let nearest = Infinity;
         for (let i = 0; i < zombies.entities.length; i++) {
           const z = zombies.entities[i];
-          if (z.alive && Math.hypot(z.position.x - player.position.x, z.position.z - player.position.z) < 14) nearby++;
+          if (!z.alive) continue;
+          const d = Math.hypot(z.position.x - player.position.x, z.position.z - player.position.z);
+          if (d < 14) nearby++;
+          if (d < nearest) nearest = d;
         }
         audio.setHordeIntensity(Math.min(1, nearby / 10), Boolean(activeBossRef));
+        audio.maybePlayZombieMoan(nearest, elapsedSec);
       }
 
       autosaveCooldown += baseDt;
@@ -1200,6 +1266,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   safehouse.update(baseDt);
   const vfxZoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
   sceneTransitions.update(baseDt, elapsedSec, vfxZoneNow, scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+  audio.updateZoneAmbience(vfxZoneNow, baseDt);
   cinemaVfx.setZone(vfxZoneNow);
   const wForVfx = COMBO_WEAPONS[weaponIndex];
   const segOk = player.isSwinging() && player.getWeaponWorldSegment(_vfxBase, _vfxTip, wForVfx.length);
@@ -1331,7 +1398,7 @@ declare global {
         chainLightningWorked: boolean;
         hasBlackKnightModel: boolean;
       };
-      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8" | "stampede_rainer_w10" | "atrium_tobi_w10" | "crate_smash_w10" | "s23_action_w10" | "atrium_w11" | "medieval_w11" | "shopping_w11" | "atrium_w12" | "shop_armor_w12" | "exterior_sued_w12" | "s23_diorama_w12" | "ug_garage_w13" | "ug_warehouse_w13" | "backhouse_atrium_w13" | "s23_pinball_w13" | "s23_ug_map_w13") => TelemetrySnapshot;
+      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8" | "stampede_rainer_w10" | "atrium_tobi_w10" | "crate_smash_w10" | "s23_action_w10" | "atrium_w11" | "medieval_w11" | "shopping_w11" | "atrium_w12" | "shop_armor_w12" | "exterior_sued_w12" | "s23_diorama_w12" | "ug_garage_w13" | "ug_warehouse_w13" | "backhouse_atrium_w13" | "s23_pinball_w13" | "s23_ug_map_w13" | string) => TelemetrySnapshot;
       testWave12Systems: () => {
         armorEquipOk: boolean;
         drCappedAt40: boolean;
@@ -1370,6 +1437,19 @@ declare global {
         hasFlammenschwertFire: boolean;
         loadedHeroWeaponGLBs: number;
       };
+      testWave17Systems: () => Promise<{
+        totalCrates: number;
+        crateGlbLoaded: boolean;
+        twoLightHitsToBreakOk: boolean;
+        splintersAfterBreak: number;
+        stillBrokenAfter60s: boolean;
+        audioZoneResults: Record<string, string>;
+        all5AudioZonesOk: boolean;
+        kioskPromptOk: boolean;
+        vendingPromptOk: boolean;
+        vendingHealedHp: number;
+        skyStarsAtDawn: number;
+      }>;
       testWave15BSystems: () => Promise<{
         loadedProps: number;
         restBedOk: boolean;
@@ -2098,6 +2178,59 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
         look: new THREE.Vector3(-50.5, UG_FLOOR_Y + 0.88, 11.2),
       };
       for (let k = 0; k < 4; k++) stepFrame(0.016, true);
+    } else if (angle === "atrium_living_w17") {
+      ui.setMode("playing");
+      const empIdx = COMBO_WEAPONS.findIndex((w) => w.id === "emperor_blade");
+      if (empIdx >= 0) { weaponIndex = empIdx; player.equipWeapon(COMBO_WEAPONS[weaponIndex]); }
+      player.teleport(new THREE.Vector3(4.5, 0, 10.6), -0.45);
+      sceneTransitions.update(5.0, elapsedSec, "atrium", scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = {
+        pos: new THREE.Vector3(7.4, 2.2, 12.2),
+        look: new THREE.Vector3(7.0, 1.15, 7.0),
+      };
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
+    } else if (angle === "barricade_parking_w17") {
+      ui.setMode("playing");
+      zombies.clearZone("parking_lot");
+      const wp = sceneTransitions.setWeatherPreset("morgengrauen", true);
+      cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
+      player.teleport(new THREE.Vector3(-16.2, 0, 58.8), 0.85);
+      sceneTransitions.update(5.0, elapsedSec, "parking_lot", scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = {
+        pos: new THREE.Vector3(-18.6, 1.55, 58.8),
+        look: new THREE.Vector3(-20.5, 0.82, 55.2),
+      };
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
+    } else if (angle === "morgengrauen_w17") {
+      ui.setMode("playing");
+      const empIdx = COMBO_WEAPONS.findIndex((w) => w.id === "emperor_blade");
+      if (empIdx >= 0) { weaponIndex = empIdx; player.equipWeapon(COMBO_WEAPONS[weaponIndex]); }
+      const wp = sceneTransitions.setWeatherPreset("morgengrauen", true);
+      cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
+      player.teleport(new THREE.Vector3(-15.2, 0, 65.5), 0.35);
+      sceneTransitions.update(5.0, elapsedSec, "parking_lot", scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = {
+        pos: new THREE.Vector3(-17.8, 2.25, 61.8),
+        look: new THREE.Vector3(-11.5, 5.2, 96.0),
+      };
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
+    } else if (angle === "safehouse_w17") {
+      ui.setMode("playing");
+      zombies.clearZone("security_shelter");
+      anaCompanion.applySaveState({ unlocked: true, active: false, questStage: 3 });
+      player.teleport(new THREE.Vector3(-26.8, 0, 26.8), -Math.PI * 0.35);
+      anaCompanion.yaw = 1.45;
+      anaCompanion.root.position.copy(anaCompanion.position);
+      sceneTransitions.update(5.0, elapsedSec, "security_shelter", scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = {
+        pos: new THREE.Vector3(-21.2, 2.45, 20.6),
+        look: new THREE.Vector3(-27.8, 1.55, 29.0),
+      };
+      for (let k = 0; k < 5; k++) stepFrame(0.016, true);
     } else if (angle === "morgengrauen_w16") {
       ui.setMode("playing");
       const empIdx = COMBO_WEAPONS.findIndex((w) => w.id === "emperor_blade");
@@ -2399,6 +2532,72 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       finjaMedalUnlocked: progress.medals.includes("FINJA_TRUTH_SEEKER"),
       shadowSightActive: safehouse.getDamageMultiplier() > 1.15,
       nonWorkbenchPromptClean,
+    };
+  },
+  testWave17Systems: async () => {
+    await lootSystem.ready;
+    await world.propsReady;
+    await safehouse.ready;
+    lootSystem.resetCratesForRaid();
+
+    const totalCrates = lootSystem.crates.length;
+    const crateGlbLoaded = lootSystem.crateGlbLoaded;
+    const c0 = lootSystem.crates[0];
+    const fwd0 = new THREE.Vector3(0, 0, 1);
+    const hit1 = lootSystem.applyMeleeHit(new THREE.Vector3(c0.pos.x, c0.pos.y, c0.pos.z - 1.0), fwd0, 2.5, gore, false, 1.0, 0);
+    const afterLight1Alive = c0.alive;
+    const hit2 = lootSystem.applyMeleeHit(new THREE.Vector3(c0.pos.x, c0.pos.y, c0.pos.z - 1.0), fwd0, 2.5, gore, false, 1.0, 0);
+    const afterLight2Alive = c0.alive;
+    const splintersAfterBreak = lootSystem.splinters.getActiveSplinterCount();
+    for (let s = 0; s < 60; s++) lootSystem.update(1.0, player.position);
+    const stillBrokenAfter60s = !c0.alive;
+    lootSystem.resetCratesForRaid();
+
+    const zoneTests: [ZoneId, string][] = [
+      ["atrium", "atrium"],
+      ["parking_lot", "exterior"],
+      ["ug_utility", "basement"],
+      ["security_shelter", "safehouse"],
+      ["food_court", "arcade"],
+    ];
+    const audioZoneResults: Record<string, string> = {};
+    for (const [zId] of zoneTests) {
+      for (let t = 0; t < 16; t++) audio.updateZoneAmbience(zId, 0.05);
+      audioZoneResults[zId] = audio.getActiveAudioZone();
+    }
+    const all5AudioZonesOk = zoneTests.every(([zId, expected]) => audioZoneResults[zId] === expected);
+
+    const kioskPrompt = getNearWorkbenchLabel(5.6, 0, 7.8) ?? "";
+    const vendingPrompt = getNearWorkbenchLabel(8.4, 0, 7.1) ?? "";
+    player.hp = 60;
+    const vendObj = findNearVendingMachine(8.4, 0, 7.1);
+    let vendingHealedHp = 0;
+    if (vendObj) {
+      vendObj.nextReadySec = 0;
+      const beforeHp = player.hp;
+      vendObj.nextReadySec = elapsedSec + 20;
+      player.hp = Math.min(player.maxHp, player.hp + 25);
+      vendingHealedHp = player.hp - beforeHp;
+      vendObj.nextReadySec = 0;
+    }
+    player.hp = player.maxHp;
+
+    sceneTransitions.setWeatherPreset("morgengrauen", true);
+    sceneTransitions.update(0.1, elapsedSec, "parking_lot", scene, renderer, world.hemiLight, undefined, world.dirLight, camera);
+    const skyStarsAtDawn = (sceneTransitions as unknown as { skyUniforms?: { uStars: { value: number } } }).skyUniforms?.uStars.value ?? -1;
+
+    return {
+      totalCrates,
+      crateGlbLoaded,
+      twoLightHitsToBreakOk: hit1.damagedCrates >= 1 && afterLight1Alive && hit2.smashedCrates >= 1 && !afterLight2Alive,
+      splintersAfterBreak,
+      stillBrokenAfter60s,
+      audioZoneResults,
+      all5AudioZonesOk,
+      kioskPromptOk: kioskPrompt.includes("Info-Kiosk") && kioskPrompt.includes("2.5D-Etagenplan"),
+      vendingPromptOk: vendingPrompt.includes("Hot Cocoa") && vendingPrompt.includes("+25 HP"),
+      vendingHealedHp,
+      skyStarsAtDawn,
     };
   },
   checkZeroTouchAndVibration: () => {

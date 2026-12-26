@@ -795,9 +795,13 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     activeZone: string,
     playerPos: THREE.Vector3
   ): void => {
-    // Update flickering red emergency lights (Zero-GC)
+    // Update flickering red emergency lights & Wave-17 subtle fluorescent horror flicker (Zero-GC, 0 extra PointLights!)
     if (isUnderground) {
       emergencyLightMat.emissiveIntensity = sampleEmergencyFlicker(elapsed, 0.4);
+    }
+    if (isUnderground || activeZone === "backhouse_corridor") {
+      const wave = Math.sin(elapsed * 19.0) * Math.sin(elapsed * 7.3);
+      fluoroMat.emissiveIntensity = wave > 0.72 ? 0.14 : 0.34 + 0.06 * Math.sin(elapsed * 3.1);
     }
 
     // Strict 3-Level Floor/Portal Culling

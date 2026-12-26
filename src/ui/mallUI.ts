@@ -1482,11 +1482,11 @@ export class MallUI {
 
     // Radial wings (interior only) — spread labels cleanly outside the crowded inner ring with leader lines!
     const wingLabelOffsets: Record<string, [number, number]> = {
-      santa_plaza: [0, -56],
-      food_court: [-68, -6],
-      medieval_wing: [58, -46],
-      security_shelter: [-62, 42],
-      shopping_gallery: [64, 22],
+      santa_plaza: [0, -58],
+      food_court: [-72, -10],
+      medieval_wing: [62, -48],
+      security_shelter: [-66, 46],
+      shopping_gallery: [72, 28],
     };
     for (const wing of WINGS) {
       if (wing.id === "atrium" || wing.id === "parking_lot" || wing.id === "film_backlot" || wing.id === "holiday_market" || wing.id === "biohazard_checkpoint" || wing.id === "doomsday_bunker" || wing.id === "radar_armored_convoy" || wing.id === "ferris_wheel_ruin" || wing.id === "backhouse_corridor" || wing.id === "loading_dock" || wing.id.startsWith("ug_")) continue;
@@ -1510,7 +1510,7 @@ export class MallUI {
       }
     }
     if (isFullMap) {
-      deferredLabels.push({ text: "ATRIUM", lx: cx, ly: cy - 6, fg: "#fff5d6" });
+      deferredLabels.push({ text: "ATRIUM", lx: cx, ly: cy - 11, fg: "#fff5d6" });
     }
 
     // Exported STAIR_RAMPS (glowing gold escalator arcs)

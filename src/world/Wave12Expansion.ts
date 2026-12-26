@@ -23,10 +23,12 @@ function makeDiegeticShopSignTexture(title: string, accentHex: string): THREE.Ca
   ctx.fillStyle = accentHex;
   ctx.fillRect(14, 14, 10, 100);
   ctx.fillStyle = "#f4efe6";
-  ctx.font = "700 34px system-ui, -apple-system, sans-serif";
+  const upper = title.toUpperCase();
+  const fontSize = upper.length > 20 ? 27 : 33;
+  ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(title.toUpperCase(), 264, 64);
+  ctx.fillText(upper, 268, 64, 452);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;

@@ -99,6 +99,7 @@ export class CircularMallWorld {
   private contactShadowInstances: { x: number; y: number; z: number; sx: number; sz: number }[] = [];
   private exteriorChunks: CulledChunk[] = [];
   private flickerMats: THREE.MeshStandardMaterial[] = [];
+  private beaconMats: THREE.MeshStandardMaterial[] = [];
   public readonly propsReady: Promise<number>;
 
   constructor(scene: THREE.Scene, isMobile: boolean) {
@@ -158,6 +159,7 @@ export class CircularMallWorld {
     const w5 = buildWave5WorldExpansion(this.group, this.contactShadowInstances);
     this.exteriorChunks.push(...w5.chunks);
     this.flickerMats = w5.flickerMats;
+    this.beaconMats = w5.beaconMats;
     this.wave12 = buildWave12Expansion(this.group);
     this.wave13Group.name = "Wave13Root";
     scene.add(this.wave13Group);
@@ -1912,6 +1914,19 @@ export class CircularMallWorld {
     // Gentle star rotation & Fresnel volumetric light breathing
     if (this.treeStar) {
       this.treeStar.rotation.y = elapsed * 0.7;
+    }
+    // Wave 17 Living Mall: subtle holiday fairy-light twinkle + DR4 barricade red beacon pulse (em <= 0.42, 0 extra PointLights!)
+    if (this.fairyMesh) {
+      const fMat = this.fairyMesh.material as THREE.MeshStandardMaterial;
+      if (fMat && "emissiveIntensity" in fMat) {
+        fMat.emissiveIntensity = 0.30 + 0.11 * Math.sin(elapsed * 2.6);
+      }
+    }
+    if (this.beaconMats.length > 0) {
+      const bEm = 0.15 + 0.27 * (0.5 + 0.5 * Math.sin(elapsed * 3.4));
+      for (let i = 0; i < this.beaconMats.length; i++) {
+        this.beaconMats[i].emissiveIntensity = bEm;
+      }
     }
     if (this.godRayMat) {
       this.godRayMat.uniforms.uTime.value = elapsed;

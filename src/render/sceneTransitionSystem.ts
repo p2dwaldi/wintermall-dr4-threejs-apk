@@ -102,8 +102,8 @@ export const WEATHER_TIME_PRESETS: Record<WeatherTimePresetId, WeatherTimePreset
     skylightIntensity: 1.25,
     rimHex: 0xffd1a3,
     rimStrength: 0.34,
-    snowParkingCount: 65,
-    snowAtriumCount: 15,
+    snowParkingCount: 0,
+    snowAtriumCount: 0,
     windVx: -0.9,
     windVy: -1.8,
     skyZenith: 0x182342,
@@ -523,7 +523,11 @@ export class SceneTransitionSystem {
       this.skyUniforms.uSunRim.value.lerp(this.tmpSunRim, alpha);
       this.skyUniforms.uSunDir.value.lerp(this.tmpSunDir, alpha).normalize();
       this.skyUniforms.uSunGlow.value += (weather.skySunGlow - this.skyUniforms.uSunGlow.value) * alpha;
-      this.skyUniforms.uStars.value += (weather.skyStars - this.skyUniforms.uStars.value) * alpha;
+      if (weather.id === "morgengrauen" || weather.skyStars <= 0.0) {
+        this.skyUniforms.uStars.value = 0.0;
+      } else {
+        this.skyUniforms.uStars.value += (weather.skyStars - this.skyUniforms.uStars.value) * alpha;
+      }
       this.skyUniforms.uCloudBand.value += (weather.skyCloudBand - this.skyUniforms.uCloudBand.value) * alpha;
     }
     if (this.alpineRing) {

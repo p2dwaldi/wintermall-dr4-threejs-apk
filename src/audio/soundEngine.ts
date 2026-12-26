@@ -1,4 +1,5 @@
-import type { ElementType } from "../types";
+import type { ElementType, ZoneId } from "../types";
+import { audioZoneFromZoneId, type ZoneAudioId } from "./audioZones";
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -20,6 +21,21 @@ export class SoundEngine {
   private lastImpactMs = 0;
   private activeVoices = 0;
   private readonly maxVoices = 12;
+
+  // Wave 17 (Damira): 5-Zone Procedural Ambience, Elemental Impacts & Zombie Moans
+  private zoneBuses: Record<ZoneAudioId, GainNode> | null = null;
+  private activeAudioZone: ZoneAudioId = "atrium";
+  private pendingAudioZone: ZoneAudioId = "atrium";
+  private pendingZoneElapsed = 0;
+  private nextZoneEventAt: Record<ZoneAudioId, number> = { atrium: 0, exterior: 0, basement: 0, safehouse: 0, arcade: 0 };
+  private arcadeStep = 0;
+  private zoneAccents = 0;
+  private lastElemImpactMs = 0;
+  private elemVoices = 0;
+  private nextMoanAt = 0;
+  private moanActive = false;
+  private static readonly ZONE_IDS: ZoneAudioId[] = ["atrium", "exterior", "basement", "safehouse", "arcade"];
+  private static readonly dbToGain = (db: number) => Math.pow(10, db / 20);
 
   constructor() {
     if (typeof document !== "undefined") {
@@ -72,6 +88,7 @@ export class SoundEngine {
         this.startAmbient();
         this.initHordeDrone();
         this.initMowerEngine();
+        this.initZoneAmbience();
       }
       if (this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => {});
@@ -316,53 +333,387 @@ export class SoundEngine {
     thud.stop(now + 0.16);
     this.spawnNoise(0.09, 980, "bandpass", isKill ? 0.22 : 0.15, now, 420, 1.5);
 
-    if (element === "ice") {
-      const freqs = [2100, 3180, 4420, 5600];
-      freqs.forEach((f, idx) => {
-        const o = this.ctx!.createOscillator();
-        const og = this.ctx!.createGain();
-        o.type = idx % 2 === 0 ? "sine" : "triangle";
-        o.frequency.setValueAtTime(f, now + idx * 0.012);
-        og.gain.setValueAtTime(0.06, now + idx * 0.012);
-        og.gain.exponentialRampToValueAtTime(0.0001, now + 0.18 + idx * 0.03);
-        o.connect(og).connect(this.sfxBus!);
-        o.start(now + idx * 0.012);
-        o.stop(now + 0.28);
-      });
-      this.spawnNoise(0.11, 4100, "highpass", 0.12, now);
-    } else if (element === "electric") {
-      const car = this.ctx.createOscillator();
-      const mod = this.ctx.createOscillator();
-      const modG = this.ctx.createGain();
-      const cg = this.ctx.createGain();
+  }
+
+  public getActiveAudioZone(): ZoneAudioId {
+    return this.activeAudioZone;
+  }
+
+  private initZoneAmbience(): void {
+    if (!this.ctx || !this.ambienceBus || !this.noiseBuffer || this.zoneBuses) return;
+    const ctx = this.ctx;
+    const mk = (v: number) => {
+      const g = ctx.createGain();
+      g.gain.value = v;
+      g.connect(this.ambienceBus!);
+      return g;
+    };
+    this.zoneBuses = {
+      atrium: mk(1),
+      exterior: mk(0.0001),
+      basement: mk(0.0001),
+      safehouse: mk(0.0001),
+      arcade: mk(0.0001),
+    };
+
+    const loop = ctx.createBufferSource();
+    loop.buffer = this.noiseBuffer;
+    loop.loop = true;
+    loop.start();
+
+    // atrium: warm mall hall air 240-700 Hz
+    const hall = ctx.createBiquadFilter();
+    hall.type = "bandpass";
+    hall.frequency.value = 410;
+    hall.Q.value = 0.9;
+    const hallG = ctx.createGain();
+    hallG.gain.value = 0.05;
+    loop.connect(hall).connect(hallG).connect(this.zoneBuses.atrium);
+
+    // exterior: winter wind 420-1150 Hz with 0.14 Hz gust LFO
+    const wind = ctx.createBiquadFilter();
+    wind.type = "bandpass";
+    wind.frequency.value = 780;
+    wind.Q.value = 3.8;
+    const windG = ctx.createGain();
+    windG.gain.value = 0.07;
+    const gust = ctx.createOscillator();
+    gust.frequency.value = 0.14;
+    const gustF = ctx.createGain();
+    gustF.gain.value = 260;
+    const gustA = ctx.createGain();
+    gustA.gain.value = 0.035;
+    gust.connect(gustF).connect(wind.frequency);
+    gust.connect(gustA).connect(windG.gain);
+    gust.start();
+    loop.connect(wind).connect(windG).connect(this.zoneBuses.exterior);
+
+    // basement: generator 50 Hz + 100 Hz lowpass 180 Hz
+    const humLp = ctx.createBiquadFilter();
+    humLp.type = "lowpass";
+    humLp.frequency.value = 180;
+    const humG = ctx.createGain();
+    humG.gain.value = 0.06;
+    humLp.connect(humG).connect(this.zoneBuses.basement);
+    for (const [f, type, v] of [[50, "sine", 1.0], [100, "triangle", 0.45]] as const) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f;
+      const og = ctx.createGain();
+      og.gain.value = v;
+      o.connect(og).connect(humLp);
+      o.start();
+    }
+
+    // safehouse: cozy warm 110 Hz hearth bed + gentle radio/fire crackle
+    const hearth = ctx.createOscillator();
+    hearth.type = "sine";
+    hearth.frequency.value = 110;
+    const hearthG = ctx.createGain();
+    hearthG.gain.value = 0.045;
+    hearth.connect(hearthG).connect(this.zoneBuses.safehouse);
+    hearth.start();
+    const crackle = ctx.createBiquadFilter();
+    crackle.type = "highpass";
+    crackle.frequency.value = 2200;
+    const crackleG = ctx.createGain();
+    crackleG.gain.value = 0.006;
+    loop.connect(crackle).connect(crackleG).connect(this.zoneBuses.safehouse);
+
+    // arcade / food court: warm room hum (300 Hz lowpass noise)
+    const room = ctx.createBiquadFilter();
+    room.type = "lowpass";
+    room.frequency.value = 300;
+    const roomG = ctx.createGain();
+    roomG.gain.value = 0.035;
+    loop.connect(room).connect(roomG).connect(this.zoneBuses.arcade);
+
+    const t = ctx.currentTime;
+    for (const id of SoundEngine.ZONE_IDS) this.nextZoneEventAt[id] = t + 2 + Math.random() * 3;
+  }
+
+  /** Called per frame from main.ts. Zero allocations per frame, 0.6s hysteresis, 1.2s crossfade. */
+  public updateZoneAmbience(zone: ZoneId, dt: number): void {
+    const want = audioZoneFromZoneId(zone);
+    if (want !== this.pendingAudioZone) {
+      this.pendingAudioZone = want;
+      this.pendingZoneElapsed = 0;
+    } else if (this.pendingAudioZone !== this.activeAudioZone) {
+      this.pendingZoneElapsed += dt;
+      if (this.pendingZoneElapsed >= 0.6) {
+        this.activeAudioZone = this.pendingAudioZone;
+        if (this.ctx && this.zoneBuses) {
+          const now = this.ctx.currentTime;
+          for (const id of SoundEngine.ZONE_IDS) {
+            const p = this.zoneBuses[id].gain;
+            p.cancelScheduledValues(now);
+            p.setValueAtTime(p.value, now);
+            p.linearRampToValueAtTime(id === this.activeAudioZone ? 1 : 0.0001, now + 1.2);
+          }
+          if (this.muzakGain) {
+            this.muzakGain.gain.setTargetAtTime(this.activeAudioZone === "atrium" ? 0.026 : 0.004, now, 0.4);
+          }
+        }
+      }
+    }
+
+    if (!this.ctx || !this.zoneBuses || this.muted || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const id = this.activeAudioZone;
+    if (now >= this.nextZoneEventAt[id]) {
+      this.playZoneAccent(id, now);
+    }
+  }
+
+  private playZoneAccent(id: ZoneAudioId, now: number): void {
+    if (!this.ctx || !this.zoneBuses || this.zoneAccents >= 3) {
+      this.nextZoneEventAt[id] = now + 0.5;
+      return;
+    }
+    const bus = this.zoneBuses[id];
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    const tone = (type: OscillatorType, f0: number, f1: number, dur: number, gain: number, t0 = now, dest: AudioNode = bus) => {
+      const o = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t0);
+      if (f1 > 0 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(gain, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(dest);
+      this.zoneAccents++;
+      o.onended = () => {
+        this.zoneAccents = Math.max(0, this.zoneAccents - 1);
+        o.disconnect();
+        g.disconnect();
+      };
+      o.start(t0);
+      o.stop(t0 + dur + 0.02);
+    };
+
+    switch (id) {
+      case "atrium": {
+        const penta = [1046.5, 1174.7, 1318.5, 1568.0, 1760.0];
+        tone(Math.random() < 0.5 ? "sine" : "triangle", penta[(Math.random() * 5) | 0], 0, 1.6, SoundEngine.dbToGain(-26));
+        this.nextZoneEventAt[id] = now + rnd(3.5, 6.5);
+        break;
+      }
+      case "exterior": {
+        if (Math.random() < 0.5) tone("sine", 1320, 1310, 0.9, 0.035);
+        else tone("sawtooth", rnd(180, 260), rnd(120, 160), 0.7, 0.025);
+        this.nextZoneEventAt[id] = now + rnd(6, 11);
+        break;
+      }
+      case "basement": {
+        tone("sine", 1400, 900, 0.055, 0.05);
+        this.nextZoneEventAt[id] = now + rnd(2.5, 5.5);
+        break;
+      }
+      case "safehouse": {
+        if (this.noiseBuffer) {
+          const s = this.ctx.createBufferSource();
+          s.buffer = this.noiseBuffer;
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = "highpass";
+          hp.frequency.value = rnd(2200, 4800);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(rnd(0.012, 0.03), now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+          s.connect(hp).connect(g).connect(bus);
+          this.zoneAccents++;
+          s.onended = () => {
+            this.zoneAccents = Math.max(0, this.zoneAccents - 1);
+            s.disconnect();
+            hp.disconnect();
+            g.disconnect();
+          };
+          s.start(now, Math.random() * 1.5, 0.03);
+        }
+        this.nextZoneEventAt[id] = now + rnd(0.18, 0.6);
+        break;
+      }
+      case "arcade": {
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 1800;
+        lp.connect(bus);
+        const arp = [523.25, 659.25, 783.99, 1046.5];
+        for (let i = 0; i < 3; i++) {
+          tone("square", arp[(this.arcadeStep + i) % 4], 0, 0.09, SoundEngine.dbToGain(-28), now + i * 0.1, lp);
+        }
+        this.arcadeStep = (this.arcadeStep + 1) % 4;
+        this.nextZoneEventAt[id] = now + rnd(3, 6);
+        break;
+      }
+    }
+  }
+
+  /** Wave 17 (Damira): Elemental & Heavy Blunt Impact Synthesis (45ms debounce, max 4 voices). */
+  public playElementalImpact(element: ElementType, weaponId: string, isHeavy: boolean): void {
+    if (!this.ctx || !this.sfxBus || !this.noiseBuffer || this.muted) return;
+    const ms = performance.now();
+    if (ms - this.lastElemImpactMs < 45 || this.elemVoices >= 4) return;
+    this.lastElemImpactMs = ms;
+
+    const heavyWeapon = weaponId === "goldbar_hammer" || weaponId === "emergency_pickaxe" || weaponId === "rebar_maul";
+    const fam: "fire" | "electric" | "ice" | "heavy" | "none" =
+      element === "fire"
+        ? "fire"
+        : element === "electric"
+        ? "electric"
+        : element === "ice"
+        ? "ice"
+        : element === "explosive" || heavyWeapon || isHeavy
+        ? "heavy"
+        : "none";
+    if (fam === "none") return;
+
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    const now = ctx.currentTime;
+    const k = isHeavy ? 1.15 : 1.0;
+    const voice = (node: AudioScheduledSourceNode, tail: AudioNode) => {
+      this.elemVoices++;
+      node.onended = () => {
+        this.elemVoices = Math.max(0, this.elemVoices - 1);
+        node.disconnect();
+        tail.disconnect();
+      };
+    };
+    const osc = (type: OscillatorType, f0: number, f1: number, dur: number, gain: number, filter?: BiquadFilterNode) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, now);
+      if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, now + dur);
+      g.gain.setValueAtTime(gain * k, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      if (filter) o.connect(filter).connect(g);
+      else o.connect(g);
+      g.connect(bus);
+      voice(o, g);
+      o.start(now);
+      o.stop(now + dur + 0.02);
+    };
+    const noise = (type: BiquadFilterType, f0: number, f1: number, dur: number, gain: number, q = 1.2) => {
+      const s = ctx.createBufferSource();
+      s.buffer = this.noiseBuffer;
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.Q.value = q;
+      f.frequency.setValueAtTime(f0, now);
+      if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, now + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(gain * k, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      s.connect(f).connect(g).connect(bus);
+      voice(s, g);
+      s.start(now, Math.random() * 1.2, dur + 0.01);
+    };
+
+    if (fam === "fire") {
+      noise("bandpass", 900, 300, 0.16, 0.14, 1.4);
+      noise("highpass", 1800, 5500, 0.14, 0.11);
+      osc("triangle", 160, 65, 0.14, 0.16);
+    } else if (fam === "electric") {
+      const car = ctx.createOscillator();
+      const mod = ctx.createOscillator();
+      const mg = ctx.createGain();
+      const cg = ctx.createGain();
       car.type = "sawtooth";
-      car.frequency.value = 185;
-      mod.frequency.value = 95;
-      modG.gain.value = 140;
-      mod.connect(modG).connect(car.frequency);
-      cg.gain.setValueAtTime(0.12, now);
-      cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-      car.connect(cg).connect(this.sfxBus);
+      car.frequency.setValueAtTime(2400, now);
+      car.frequency.exponentialRampToValueAtTime(380, now + 0.075);
+      mod.type = "square";
+      mod.frequency.value = 60;
+      mg.gain.value = 220;
+      mod.connect(mg).connect(car.frequency);
+      cg.gain.setValueAtTime(0.12 * k, now);
+      cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+      car.connect(cg).connect(bus);
+      voice(car, cg);
       mod.start(now);
       car.start(now);
-      mod.stop(now + 0.19);
-      car.stop(now + 0.19);
-      this.spawnNoise(0.08, 3600, "highpass", 0.13, now);
-    } else if (element === "fire") {
-      this.spawnNoise(0.22, 1800, "bandpass", 0.16, now, 620, 1.6);
-    } else if (element === "explosive") {
-      const boom = this.ctx.createOscillator();
-      const bg = this.ctx.createGain();
-      boom.type = "sine";
-      boom.frequency.setValueAtTime(92, now);
-      boom.frequency.exponentialRampToValueAtTime(22, now + 0.34);
-      bg.gain.setValueAtTime(0.32, now);
-      bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
-      boom.connect(bg).connect(this.sfxBus);
-      boom.start(now);
-      boom.stop(now + 0.38);
-      this.spawnNoise(0.30, 520, "lowpass", 0.28, now, 110);
+      mod.stop(now + 0.08);
+      car.stop(now + 0.08);
+      osc("square", 60, 60, 0.12, 0.05);
+    } else if (fam === "ice") {
+      [2600, 3900, 5400].forEach((f, i) =>
+        osc(i === 1 ? "triangle" : "sine", f * (1 + (i - 1) * 0.006), f, 0.22 + i * 0.03, 0.055)
+      );
+      noise("highpass", 5000, 5000, 0.045, 0.12);
+    } else {
+      osc("sine", 95, 28, 0.13, 0.34);
+      const ring = ctx.createBiquadFilter();
+      ring.type = "bandpass";
+      ring.frequency.value = 720;
+      ring.Q.value = 6;
+      osc("triangle", 720, 700, 0.26, 0.10, ring);
+      noise("bandpass", 1400, 500, 0.12, 0.18, 2.2);
     }
+  }
+
+  /** Wave 17 (Damira): Rate-limited proximity zombie moan (5.0-8.5s interval, max 1 voice, <= 14m, -22 dB). */
+  public maybePlayZombieMoan(nearestDistM: number, nowSec: number): void {
+    if (!this.ctx || !this.sfxBus || this.muted || this.moanActive) return;
+    if (nearestDistM > 14 || nowSec < this.nextMoanAt) return;
+    this.nextMoanAt = nowSec + 5.0 + Math.random() * 3.5;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const dist = Math.max(0, Math.min(1, 1 - nearestDistM / 14));
+    const peak = SoundEngine.dbToGain(-22) * dist * dist;
+    if (peak < 0.004) return;
+
+    const o = ctx.createOscillator();
+    o.type = Math.random() < 0.5 ? "sawtooth" : "triangle";
+    o.frequency.setValueAtTime(145, now);
+    o.frequency.exponentialRampToValueAtTime(88, now + 1.1);
+    const f1 = ctx.createBiquadFilter();
+    f1.type = "bandpass";
+    f1.frequency.value = 420;
+    f1.Q.value = 2.2;
+    const f2 = ctx.createBiquadFilter();
+    f2.type = "bandpass";
+    f2.frequency.value = 640;
+    f2.Q.value = 3.0;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(peak, now + 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+    o.connect(f1);
+    o.connect(f2);
+    f1.connect(g);
+    f2.connect(g);
+    g.connect(this.sfxBus);
+    this.moanActive = true;
+    o.onended = () => {
+      this.moanActive = false;
+      o.disconnect();
+      f1.disconnect();
+      f2.disconnect();
+      g.disconnect();
+    };
+    o.start(now);
+    o.stop(now + 1.25);
+  }
+
+  /** Wave 17: Metallic coin-drop & warm dispense chime for Hot Cocoa & Snacks vending machine. */
+  public playCoinDispense(): void {
+    if (!this.ctx || !this.sfxBus || this.muted) return;
+    const now = this.ctx.currentTime;
+    const tones = [2250, 2980, 660, 880];
+    tones.forEach((f, idx) => {
+      const t0 = now + (idx < 2 ? idx * 0.045 : 0.16 + (idx - 2) * 0.075);
+      const o = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      o.type = idx < 2 ? "sine" : "triangle";
+      o.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(idx < 2 ? 0.08 : 0.11, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + (idx < 2 ? 0.09 : 0.22));
+      o.connect(g).connect(this.sfxBus!);
+      o.start(t0);
+      o.stop(t0 + 0.25);
+    });
   }
 
   public playUiTick(confirm = false): void {
