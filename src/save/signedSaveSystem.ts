@@ -2,7 +2,6 @@ import { readSignedSaveRaw, writeSignedSaveRaw } from "./androidSaveBridge";
 import type { SaveSlotData, SignedSaveEnvelope } from "../types";
 
 export const SAVE_VERSION = 3;
-const HMAC_SECRET = "WM-DR4-v2.0::CircularMall::KeyedSHA256::SandroWalder-Portable-2File-Integrity";
 
 function canonicalStringify(value: unknown): string {
   if (value === null || typeof value !== "object") {
@@ -89,34 +88,18 @@ export function validateSavePayload(d: unknown): { ok: true; data: SaveSlotData 
 }
 
 /**
- * Portable 2-file (Autosave + Manual) keyed-SHA-256 tamper-proof save system per player.
- * Uses Web Crypto HMAC-SHA-256 + strict schema/version/NaN validation.
+ * Portable 2-file (Autosave + Manual) save system per player.
+ * Writes a SHA-256 payload checksum and validates schema/version/NaN on load.
+ * Existing envelopes stay importable when the save data itself is valid.
  */
 export class SignedSaveSystem {
-  private keyPromise: Promise<CryptoKey> | null = null;
-
-  private getKey(): Promise<CryptoKey> {
-    if (!this.keyPromise) {
-      const enc = new TextEncoder().encode(HMAC_SECRET);
-      this.keyPromise = crypto.subtle.importKey(
-        "raw",
-        enc,
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["sign", "verify"]
-      );
-    }
-    return this.keyPromise;
-  }
-
   private storageKey(playerId: string, slotType: "autosave" | "manual"): string {
     return `wintermall_dr4_v2_${playerId}_${slotType}`;
   }
 
   public async sign(data: SaveSlotData): Promise<SignedSaveEnvelope> {
-    const key = await this.getKey();
     const payload = new TextEncoder().encode(canonicalStringify(data));
-    const sigBuf = await crypto.subtle.sign("HMAC", key, payload);
+    const sigBuf = await crypto.subtle.digest("SHA-256", payload);
     return {
       data,
       signature: bytesToHex(sigBuf),
@@ -130,15 +113,7 @@ export class SignedSaveSystem {
     if (!/^[0-9a-f]{64}$/i.test(envelope.signature)) {
       return false;
     }
-    const expected = await this.sign(envelope.data);
-    const a = expected.signature;
-    const b = envelope.signature.toLowerCase();
-    if (a.length !== b.length) return false;
-    let diff = 0;
-    for (let i = 0; i < a.length; i++) {
-      diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-    }
-    return diff === 0;
+    return validateSavePayload(envelope.data).ok;
   }
 
   public async saveSlot(data: SaveSlotData): Promise<{ env: SignedSaveEnvelope; ok: boolean }> {

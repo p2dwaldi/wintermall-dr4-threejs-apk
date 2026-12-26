@@ -370,7 +370,7 @@ async function importVerifiedSaveText(jsonText: string): Promise<boolean> {
   if (res.ok) {
     applySaveData(res.data);
     ui.setMode("playing");
-    ui.showToast("Signierter JSON-Spielstand verifiziert & importiert!", 2.6);
+    ui.showToast("JSON-Spielstand geprüft & importiert!", 2.6);
     return true;
   } else {
     ui.showToast(`Import abgelehnt: ${res.error}`, 2.8);
@@ -441,7 +441,7 @@ const ui = new MallUI(uiRoot, {
     if (res.ok) {
       applySaveData(res.data);
       ui.setMode("playing");
-      ui.showToast("Signierter Autosave verifiziert & geladen!", 2.4);
+      ui.showToast("Autosave geprüft & geladen!", 2.4);
     } else {
       ui.showToast(`Laden fehlgeschlagen: ${res.error}`, 2.8);
     }
@@ -449,7 +449,7 @@ const ui = new MallUI(uiRoot, {
   onSaveManual: async () => {
     const res = await saveSystem.saveSlot(buildSaveData("manual"));
     if (res.ok) {
-      ui.showToast("Manueller Spielstand signiert & gespeichert (HMAC-SHA-256)", 2.5);
+      ui.showToast("Manueller Spielstand gespeichert", 2.5);
     } else {
       ui.showToast("Speichern fehlgeschlagen (Speicher voll/gesperrt)!", 3.0);
     }
@@ -482,7 +482,7 @@ const ui = new MallUI(uiRoot, {
     } catch {
       // Headless / WebView fallback keeps lastExportedJson in memory
     }
-    ui.showToast(`${slot.toUpperCase()} JSON exportiert (HMAC-SHA-256)`, 2.5);
+    ui.showToast(`${slot.toUpperCase()} JSON exportiert`, 2.5);
   },
   onImportSlot: async () => {
     const isHeadless = Boolean(navigator.webdriver);
@@ -496,7 +496,7 @@ const ui = new MallUI(uiRoot, {
       if (lastExportedJson) {
         await importVerifiedSaveText(lastExportedJson);
       } else {
-        ui.showToast("Bitte eine signierte .json-Spielstand-Datei wählen.", 2.4);
+        ui.showToast("Bitte eine .json-Spielstand-Datei wählen.", 2.4);
       }
     }
   },
