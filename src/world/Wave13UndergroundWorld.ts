@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { getIrregularBloodSplatterTexture } from "./proceduralTextures";
 import { getWetBloodRoughnessMap, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { ensureUV2, getHazardChevronTexture, getCornerAOTexture, getPBRTextures, getWeatheredConcretePillarTexture, getUgParkingMarkingsTexture, getUgNotausgangSignTexture, getFlareFloorBounceTexture } from "./proceduralTextures";
+import { ensureUV2, getHazardChevronTexture, getCornerAOTexture, getPBRTextures, getWeatheredConcretePillarTexture, getUgParkingMarkingsTexture, getUgNotausgangSignTexture,
+  getContactShadowTexture, getFlareFloorBounceTexture } from "./proceduralTextures";
 
 export const UG_FLOOR_Y = -5.5;
 export const UG_CEILING_Y = -1.1;
@@ -1127,7 +1128,7 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       loadGlb("/models/props/simready_pallet_jack_lowprofile.glb"),
       loadGlb("/models/props/simready_steel_drum.glb"),
       loadGlb("/models/cc0/garage_delivery_van.glb"),
-      loadGlb("/models/cc0/garage_compact_car.glb"),
+      loadGlb("/models/props/prop_ug_suv_aaa.glb"),
       loadGlb("/models/cc0/garage_concrete_barrier.glb"),
       loadGlb("/models/cc0/delivery_handtruck_or_forklift.glb"),
       loadGlb("/models/cc0/storage_oil_barrel.glb"),
@@ -1155,12 +1156,46 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       pillarB1Glb, shutterGateGlb, simReadyUtilityCartGlb, simReadyWoodCrateGlb,
     ].forEach(count);
 
-    // 1. UG Garage parked vans, compact cars & concrete barriers
+    // 1. UG Garage parked vans, Wave-30 Lena AAA SUVs (prop_ug_suv_aaa.glb) & concrete barriers
     placeClone(vanGlb, ugGarageGroup, -16, UG_FLOOR_Y, 12, 0.15, 1.0);
     placeClone(vanGlb, ugGarageGroup, 20, UG_FLOOR_Y, -6, Math.PI - 0.1, 1.0);
-    placeClone(carGlb, ugGarageGroup, -6, UG_FLOOR_Y, -6, 0.2, 1.0);
-    placeClone(carGlb, ugGarageGroup, 18, UG_FLOOR_Y, 18, -Math.PI * 0.5, 1.0);
-    placeClone(carGlb, ugGarageGroup, -14, UG_FLOOR_Y, 24, 1.4, 1.0);
+    placeClone(carGlb, ugGarageGroup, -6.8, UG_FLOOR_Y, -5.2, 0.34, 1.0);
+    placeClone(carGlb, ugGarageGroup, 18.2, UG_FLOOR_Y, 17.5, -Math.PI * 0.5, 1.0);
+    placeClone(carGlb, ugGarageGroup, -14.2, UG_FLOOR_Y, 23.6, 1.42, 1.0);
+    // Wave 30: Grounded dark chassis ContactShadows under all parked UG Garage SUVs & vans (+1 DC InstancedMesh)
+    {
+      const vehShadowMat = new THREE.MeshBasicMaterial({
+        map: getContactShadowTexture(),
+        color: 0x05070c,
+        opacity: 0.86,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const vehShadowGeo = new THREE.PlaneGeometry(1.0, 1.0);
+      vehShadowGeo.rotateX(-Math.PI / 2);
+      const vehShadowSpecs: [number, number, number, number, number][] = [
+        [-6.8, -5.2, 0.34, 2.55, 5.35],
+        [18.2, 17.5, -Math.PI * 0.5, 2.55, 5.35],
+        [-14.2, 23.6, 1.42, 2.55, 5.35],
+        [-16, 12, 0.15, 2.65, 5.6],
+        [20, -6, Math.PI - 0.1, 2.65, 5.6],
+      ];
+      const vehShadowInst = new THREE.InstancedMesh(vehShadowGeo, vehShadowMat, vehShadowSpecs.length);
+      vehShadowInst.name = "wave30_ug_vehicle_contact_shadows";
+      const sd = new THREE.Object3D();
+      vehShadowSpecs.forEach(([sx, sz, srot, sw, sl], idx) => {
+        sd.position.set(sx, UG_FLOOR_Y + 0.017, sz);
+        sd.rotation.set(0, srot, 0);
+        sd.scale.set(sw, 1, sl);
+        sd.updateMatrix();
+        vehShadowInst.setMatrixAt(idx, sd.matrix);
+      });
+      vehShadowInst.instanceMatrix.needsUpdate = true;
+      ugGarageGroup.add(vehShadowInst);
+    }
     placeClone(barrierGlb, ugGarageGroup, 2.2, UG_FLOOR_Y, 26.5, 0.1, 0.65);
     placeClone(barrierGlb, ugGarageGroup, 14.2, UG_FLOOR_Y, 26.5, -0.1, 0.65);
     placeClone(barrierGlb, ugGarageGroup, -21, UG_FLOOR_Y, 2.0, Math.PI / 2, 0.65);

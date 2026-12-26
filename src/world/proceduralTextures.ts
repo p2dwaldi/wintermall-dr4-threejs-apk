@@ -198,30 +198,31 @@ export function createTerrazzoMarbleTextures(size = 512): {
   const oCtx = aoC.getContext("2d")!;
   const height = new Float32Array(size * size);
 
-  const tiles = 4;
+  // Wave 30 (Nora Veto #4 — Kill Millimeterpapier): Larger luxury stone slabs (2x2) with 60% softer, thinner mid-slate seams (#565c66)
+  const tiles = 2;
   const step = size / tiles;
 
-  // 1) Wave 24 Gritty DR4 Dark Slate Mall Terrazzo grout base (matte charcoal)
-  aCtx.fillStyle = "#20242c";
+  // 1) Soft mid-slate architectural grout seam (60% softer contrast than harsh charcoal)
+  aCtx.fillStyle = "#565c66";
   aCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = "rgb(235,235,235)"; // roughness ~0.92
+  rCtx.fillStyle = "rgb(198,198,198)"; // matte stone seam ~0.78
   rCtx.fillRect(0, 0, size, size);
-  oCtx.fillStyle = "rgb(108,108,108)";
+  oCtx.fillStyle = "rgb(208,208,208)"; // subtle seam AO instead of black grid
   oCtx.fillRect(0, 0, size, size);
-  height.fill(0.14);
+  height.fill(0.48);
 
   let seed = 1337;
   const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
-  // 2) 4x4 Weathered Dark Slate-Stone Mall Terrazzo tiles (real Willamette Megaplex zombie-outbreak grit!)
+  // 2) 2x2 Large Luxury Slate-Marble Shopping-Center Stone Slabs
   for (let ty = 0; ty < tiles; ty++) {
     for (let tx = 0; tx < tiles; tx++) {
-      const x = tx * step + 2;
-      const y = ty * step + 2;
-      const w = step - 4;
-      const h = step - 4;
-      const v = Math.floor((rand() - 0.5) * 14);
-      aCtx.fillStyle = `rgb(${82 + v}, ${86 + v}, ${94 + v})`;
+      const x = tx * step + 1;
+      const y = ty * step + 1;
+      const w = step - 2;
+      const h = step - 2;
+      const v = Math.floor((rand() - 0.5) * 10);
+      aCtx.fillStyle = `rgb(${88 + v}, ${92 + v}, ${100 + v})`;
       aCtx.fillRect(x, y, w, h);
 
       // Wave 28: High-contrast waxed tile centers (roughness 0.14-0.28) vs scuffed foot-traffic matte patches (0.58-0.78)
@@ -1354,21 +1355,24 @@ export function tuneCharacterMaterialRealism(sm: THREE.MeshStandardMaterial): vo
     sm.envMapIntensity = 1.28;
     if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.014; }
   } else if (isLeather) {
-    // Wave 25 Anti-Doll: weathered matte-satin leather (roughness 0.68-0.78, zero plastic sheen!)
-    sm.roughness = Math.max(0.68, Math.min(0.78, sm.roughness || 0.72));
-    sm.metalness = Math.min(sm.metalness, 0.05);
-    sm.envMapIntensity = 0.74;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.036; }
+    // Wave 30 (Nora Veto #2): Distinct semi-satin leather boots/belts (roughness 0.40) clearly separated from matte cloth
+    sm.roughness = 0.40;
+    sm.metalness = 0.05;
+    sm.envMapIntensity = 0.58;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.032; }
   } else if (isSkin) {
-    sm.roughness = Math.max(0.62, Math.min(0.70, sm.roughness || 0.66));
+    sm.roughness = Math.max(0.64, Math.min(0.72, sm.roughness || 0.68));
     sm.metalness = 0.0;
-    sm.envMapIntensity = 0.62;
+    sm.envMapIntensity = 0.48;
     if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.024; }
   } else {
-    sm.roughness = Math.max(0.84, Math.min(0.92, sm.roughness || 0.88));
-    sm.metalness = Math.min(sm.metalness, 0.03);
-    sm.envMapIntensity = 0.72;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.038; }
+    // Wave 30 (Nora Veto #2 — Zero Shiny Catsuit Sheen): Enforce true matte woven fabric on Ana v2 & all Zombies
+    sm.roughness = Math.max(0.86, Math.min(0.92, sm.roughness || 0.90));
+    sm.metalness = 0.02;
+    sm.envMapIntensity = 0.28;
+    if (sm.roughnessMap) sm.roughnessMap = null;
+    if (sm.metalnessMap) sm.metalnessMap = null;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.042; }
   }
   sm.needsUpdate = true;
 }
@@ -1742,5 +1746,353 @@ export function getUgNotausgangSignTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   ugNotausgangCache = tex;
+  return tex;
+}
+
+
+// === WAVE 30 (Nora Veto #3): 2x3 (6-Shop) Procedural Storefront Interior Atlas (1024x1024, 0 extra DC!) ===
+// Tile 0 (col 0, row 0): WINTER HARDWARE | Tile 1 (col 1, row 0): ALPEN SPORT
+// Tile 2 (col 0, row 1): TOY EMPORIUM    | Tile 3 (col 1, row 1): HOLIDAY PHARMACY
+// Tile 4 (col 0, row 2): BUTCHER & DELI  | Tile 5 (col 1, row 2): NORDIC FASHION
+let _storefrontAtlasTex: THREE.CanvasTexture | null = null;
+export function getStorefrontInteriorAtlasTexture(): THREE.CanvasTexture {
+  if (_storefrontAtlasTex) return _storefrontAtlasTex;
+  const W = 1024;
+  const H = 1024;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d")!;
+  const tw = W / 2; // 512
+  const th = H / 3; // 341.33
+
+  const drawTileFrame = (col: number, row: number, fn: (x0: number, y0: number, w: number, h: number) => void) => {
+    const x0 = col * tw;
+    const y0 = row * th;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, y0, tw, th);
+    ctx.clip();
+    fn(x0, y0, tw, th);
+    // Subtle dark recessed display glass vignette & vertical mullion hints
+    const vig = ctx.createRadialGradient(x0 + tw * 0.5, y0 + th * 0.48, tw * 0.16, x0 + tw * 0.5, y0 + th * 0.5, tw * 0.62);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(6,8,14,0.44)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(x0, y0, tw, th);
+    // Subtle glass reflection diagonal
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.beginPath();
+    ctx.moveTo(x0 + tw * 0.08, y0);
+    ctx.lineTo(x0 + tw * 0.24, y0);
+    ctx.lineTo(x0 + tw * 0.06, y0 + th);
+    ctx.lineTo(x0 - tw * 0.08, y0 + th);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // 0. WINTER HARDWARE (col 0, row 0): Dark pegboard, hanging saws/axes/chainsaws, red steel toolboxes, warm tungsten work-lamps
+  drawTileFrame(0, 0, (x0, y0, w, h) => {
+    const bg = ctx.createLinearGradient(x0, y0, x0, y0 + h);
+    bg.addColorStop(0, "#3a2818");
+    bg.addColorStop(0.55, "#281c14");
+    bg.addColorStop(1, "#18120e");
+    ctx.fillStyle = bg;
+    ctx.fillRect(x0, y0, w, h);
+
+    // Warm tungsten ceiling work-lamp cones
+    for (const lx of [0.22, 0.50, 0.78]) {
+      const cone = ctx.createRadialGradient(x0 + w * lx, y0 + h * 0.08, 6, x0 + w * lx, y0 + h * 0.42, w * 0.26);
+      cone.addColorStop(0, "rgba(255, 206, 118, 0.92)");
+      cone.addColorStop(0.45, "rgba(255, 162, 68, 0.36)");
+      cone.addColorStop(1, "rgba(255, 140, 40, 0)");
+      ctx.fillStyle = cone;
+      ctx.fillRect(x0, y0, w, h);
+      ctx.fillStyle = "#fff1cc";
+      ctx.fillRect(x0 + w * lx - 18, y0 + 8, 36, 10);
+    }
+
+    // Dark workshop pegboard with grid holes
+    ctx.fillStyle = "#2b2420";
+    ctx.fillRect(x0 + 24, y0 + 44, w - 48, h * 0.50);
+    ctx.fillStyle = "rgba(18,14,12,0.75)";
+    for (let px = x0 + 36; px < x0 + w - 34; px += 14) {
+      for (let py = y0 + 54; py < y0 + 44 + h * 0.46; py += 14) {
+        ctx.fillRect(px, py, 3, 3);
+      }
+    }
+
+    // Hanging saws, axes & red chainsaw silhouettes on pegboard
+    ctx.fillStyle = "#cfd8e2";
+    for (let i = 0; i < 4; i++) {
+      const sx = x0 + 56 + i * 54;
+      ctx.fillRect(sx, y0 + 72, 18, 72); // saw blade
+      ctx.fillStyle = "#b83228";
+      ctx.fillRect(sx - 4, y0 + 62, 26, 14); // handle
+      ctx.fillStyle = "#cfd8e2";
+    }
+    // Axes
+    for (let i = 0; i < 3; i++) {
+      const ax = x0 + 290 + i * 58;
+      ctx.fillStyle = "#8a5a32";
+      ctx.fillRect(ax + 6, y0 + 70, 9, 86);
+      ctx.fillStyle = "#bcc6d0";
+      ctx.fillRect(ax - 8, y0 + 66, 30, 22);
+    }
+
+    // Workbench & red steel toolboxes
+    ctx.fillStyle = "#3f2e22";
+    ctx.fillRect(x0, y0 + h * 0.68, w, h * 0.32);
+    for (const bx of [0.10, 0.38, 0.68]) {
+      ctx.fillStyle = "#b82222";
+      ctx.fillRect(x0 + w * bx, y0 + h * 0.56, w * 0.22, h * 0.24);
+      ctx.fillStyle = "#e8e8ec";
+      ctx.fillRect(x0 + w * bx + 12, y0 + h * 0.62, w * 0.22 - 24, 5);
+      ctx.fillRect(x0 + w * bx + 12, y0 + h * 0.70, w * 0.22 - 24, 5);
+    }
+  });
+
+  // 1. ALPEN SPORT (col 1, row 0): Alpine skis, snowboards, puffer jackets on racks, crisp cool-ice-blue accent lighting
+  drawTileFrame(1, 0, (x0, y0, w, h) => {
+    const bg = ctx.createLinearGradient(x0, y0, x0, y0 + h);
+    bg.addColorStop(0, "#1c3858");
+    bg.addColorStop(0.5, "#152b44");
+    bg.addColorStop(1, "#0d1b2c");
+    ctx.fillStyle = bg;
+    ctx.fillRect(x0, y0, w, h);
+
+    // Crisp cool ice-blue LED ceiling strip & wall glow
+    ctx.fillStyle = "#b8ecff";
+    ctx.fillRect(x0 + 28, y0 + 12, w - 56, 10);
+    const iceGlow = ctx.createRadialGradient(x0 + w * 0.5, y0 + h * 0.18, 20, x0 + w * 0.5, y0 + h * 0.45, w * 0.56);
+    iceGlow.addColorStop(0, "rgba(128, 214, 255, 0.68)");
+    iceGlow.addColorStop(0.55, "rgba(68, 152, 224, 0.28)");
+    iceGlow.addColorStop(1, "rgba(20, 60, 110, 0)");
+    ctx.fillStyle = iceGlow;
+    ctx.fillRect(x0, y0, w, h);
+
+    // Vertical alpine skis & snowboards mounted in bright display rack (left & center)
+    const skiColors = ["#f0f6ff", "#e83c38", "#38b8ff", "#ffd048", "#2ad4a8", "#f4f8ff"];
+    for (let i = 0; i < 6; i++) {
+      const sx = x0 + 44 + i * 38;
+      ctx.fillStyle = skiColors[i];
+      ctx.beginPath();
+      ctx.roundRect(sx, y0 + 54, 20, h * 0.66, 10);
+      ctx.fill();
+      ctx.fillStyle = "#182436";
+      ctx.fillRect(sx + 2, y0 + h * 0.42, 16, 22); // bindings
+    }
+
+    // Winter puffer jackets on chrome display rail (right)
+    ctx.fillStyle = "#a8c8e0";
+    ctx.fillRect(x0 + w * 0.56, y0 + 96, w * 0.36, 6);
+    const coatColors = ["#d63232", "#1e68b8", "#f0a828", "#e8eef4"];
+    for (let i = 0; i < 4; i++) {
+      const cx = x0 + w * 0.58 + i * 44;
+      ctx.fillStyle = coatColors[i];
+      ctx.beginPath();
+      ctx.roundRect(cx, y0 + 106, 36, 104, 8);
+      ctx.fill();
+      // Puffer quilt lines
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
+      for (let q = 1; q <= 4; q++) ctx.fillRect(cx + 2, y0 + 106 + q * 20, 32, 3);
+    }
+    // Bright snowy display podium
+    ctx.fillStyle = "#c8dff0";
+    ctx.fillRect(x0, y0 + h * 0.80, w, h * 0.20);
+  });
+
+  // 2. TOY EMPORIUM (col 0, row 1): Colorful red/gold/emerald holiday toy shelves, stacked board-game boxes, glowing festive star lights
+  drawTileFrame(0, 1, (x0, y0, w, h) => {
+    const bg = ctx.createLinearGradient(x0, y0, x0, y0 + h);
+    bg.addColorStop(0, "#4a1c22");
+    bg.addColorStop(0.55, "#32141a");
+    bg.addColorStop(1, "#1e0d12");
+    ctx.fillStyle = bg;
+    ctx.fillRect(x0, y0, w, h);
+
+    // Warm festive golden star lights across ceiling
+    const starGlow = ctx.createRadialGradient(x0 + w * 0.5, y0 + h * 0.25, 24, x0 + w * 0.5, y0 + h * 0.45, w * 0.55);
+    starGlow.addColorStop(0, "rgba(255, 224, 118, 0.72)");
+    starGlow.addColorStop(0.6, "rgba(232, 130, 60, 0.28)");
+    starGlow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = starGlow;
+    ctx.fillRect(x0, y0, w, h);
+    for (let s = 0; s < 5; s++) {
+      const sx = x0 + 68 + s * 94;
+      ctx.fillStyle = "#fff2a6";
+      ctx.beginPath();
+      ctx.arc(sx, y0 + 36 + (s % 2) * 14, 11, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3 tiers of colorful holiday toy shelves with stacked board-game boxes
+    const boxPalette = ["#e63946", "#2a9d6f", "#f4c430", "#3a86ff", "#ff6b35", "#e8eef5"];
+    for (let r = 0; r < 3; r++) {
+      const sy = y0 + 92 + r * 72;
+      ctx.fillStyle = "#7a4424";
+      ctx.fillRect(x0 + 24, sy + 44, w - 48, 10);
+      for (let b = 0; b < 8; b++) {
+        const bx = x0 + 34 + b * 56;
+        const bh = 28 + ((r * 7 + b * 13) % 16);
+        ctx.fillStyle = boxPalette[(r * 3 + b) % boxPalette.length];
+        ctx.fillRect(bx, sy + 44 - bh, 46, bh);
+        ctx.fillStyle = "rgba(255,255,255,0.45)";
+        ctx.fillRect(bx + 6, sy + 44 - bh + 6, 34, 6);
+      }
+    }
+  });
+
+  // 3. HOLIDAY PHARMACY (col 1, row 1): Crisp clean teal-white medical shelves, glowing green pharmacy cross, counter glass
+  drawTileFrame(1, 1, (x0, y0, w, h) => {
+    const bg = ctx.createLinearGradient(x0, y0, x0, y0 + h);
+    bg.addColorStop(0, "#d8f2ec");
+    bg.addColorStop(0.6, "#b4e0d8");
+    bg.addColorStop(1, "#6ea89e");
+    ctx.fillStyle = bg;
+    ctx.fillRect(x0, y0, w, h);
+
+    // Bright clinical ceiling tubes
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x0 + 36, y0 + 12, w - 72, 12);
+
+    // Glowing emerald-green pharmacy cross (+) on center back wall
+    const cx = x0 + w * 0.5;
+    const cy = y0 + h * 0.36;
+    const crossGlow = ctx.createRadialGradient(cx, cy, 8, cx, cy, 86);
+    crossGlow.addColorStop(0, "rgba(46, 224, 138, 0.85)");
+    crossGlow.addColorStop(1, "rgba(46, 224, 138, 0)");
+    ctx.fillStyle = crossGlow;
+    ctx.fillRect(x0, y0, w, h);
+    ctx.fillStyle = "#14b866";
+    ctx.fillRect(cx - 18, cy - 48, 36, 96);
+    ctx.fillRect(cx - 48, cy - 18, 96, 36);
+
+    // Clean white medical shelves flanking the cross
+    for (const side of [0, 1]) {
+      const sx = side === 0 ? x0 + 26 : x0 + w - 166;
+      for (let r = 0; r < 3; r++) {
+        const sy = y0 + 68 + r * 54;
+        ctx.fillStyle = "#f4faf8";
+        ctx.fillRect(sx, sy + 32, 140, 7);
+        for (let b = 0; b < 5; b++) {
+          ctx.fillStyle = b % 2 === 0 ? "#24947e" : "#ffffff";
+          ctx.fillRect(sx + 6 + b * 26, sy + 8, 20, 24);
+        }
+      }
+    }
+
+    // Frosted glass pharmacy counter
+    ctx.fillStyle = "#e6f6f2";
+    ctx.fillRect(x0, y0 + h * 0.72, w, h * 0.28);
+    ctx.fillStyle = "#329c84";
+    ctx.fillRect(x0, y0 + h * 0.72, w, 10);
+  });
+
+  // 4. BUTCHER & DELI (col 0, row 2): Warm white tiled deli walls, stainless meat display counter, hanging sausages, warm amber counter glow
+  drawTileFrame(0, 2, (x0, y0, w, h) => {
+    const bg = ctx.createLinearGradient(x0, y0, x0, y0 + h);
+    bg.addColorStop(0, "#f2e2c8");
+    bg.addColorStop(0.6, "#d8c0a0");
+    bg.addColorStop(1, "#6e5240");
+    ctx.fillStyle = bg;
+    ctx.fillRect(x0, y0, w, h);
+
+    // Subtle subway tile lines
+    ctx.strokeStyle = "rgba(120, 96, 76, 0.28)";
+    ctx.lineWidth = 2;
+    for (let ty = y0 + 28; ty < y0 + h * 0.62; ty += 24) {
+      ctx.beginPath(); ctx.moveTo(x0, ty); ctx.lineTo(x0 + w, ty); ctx.stroke();
+    }
+
+    // Warm amber counter heat-lamps & hanging sausages
+    const warmGlow = ctx.createRadialGradient(x0 + w * 0.5, y0 + h * 0.45, 20, x0 + w * 0.5, y0 + h * 0.52, w * 0.52);
+    warmGlow.addColorStop(0, "rgba(255, 186, 86, 0.76)");
+    warmGlow.addColorStop(1, "rgba(255, 140, 40, 0)");
+    ctx.fillStyle = warmGlow;
+    ctx.fillRect(x0, y0, w, h);
+
+    // Hanging rail & cured sausages / hams
+    ctx.fillStyle = "#484e58";
+    ctx.fillRect(x0 + 36, y0 + 42, w - 72, 6);
+    for (let i = 0; i < 7; i++) {
+      const sx = x0 + 66 + i * 62;
+      ctx.fillStyle = i % 2 === 0 ? "#9e2a24" : "#b8442c";
+      ctx.beginPath();
+      ctx.roundRect(sx, y0 + 50, 22, 66 + (i % 3) * 14, 11);
+      ctx.fill();
+    }
+
+    // Stainless-steel deli display counter with glowing glass case
+    ctx.fillStyle = "#ffdca0";
+    ctx.fillRect(x0 + 24, y0 + h * 0.58, w - 48, h * 0.18);
+    ctx.fillStyle = "#b8362a";
+    for (let m = 0; m < 4; m++) {
+      ctx.fillRect(x0 + 42 + m * 112, y0 + h * 0.64, 92, 24);
+    }
+    ctx.fillStyle = "#9aa4b0";
+    ctx.fillRect(x0, y0 + h * 0.74, w, h * 0.26);
+    ctx.fillStyle = "#cfd6de";
+    ctx.fillRect(x0, y0 + h * 0.74, w, 10);
+  });
+
+  // 5. NORDIC FASHION (col 1, row 2): Upscale dark-wood boutique shelves, winter coat racks, mannequin silhouettes, warm champagne spotlighting
+  drawTileFrame(1, 2, (x0, y0, w, h) => {
+    const bg = ctx.createLinearGradient(x0, y0, x0, y0 + h);
+    bg.addColorStop(0, "#3a2e26");
+    bg.addColorStop(0.55, "#261e1a");
+    bg.addColorStop(1, "#161210");
+    ctx.fillStyle = bg;
+    ctx.fillRect(x0, y0, w, h);
+
+    // Warm champagne boutique spotlights
+    for (const sx of [0.28, 0.72]) {
+      const spot = ctx.createRadialGradient(x0 + w * sx, y0 + h * 0.14, 8, x0 + w * sx, y0 + h * 0.54, w * 0.28);
+      spot.addColorStop(0, "rgba(255, 236, 192, 0.90)");
+      spot.addColorStop(0.45, "rgba(240, 206, 148, 0.38)");
+      spot.addColorStop(1, "rgba(200, 160, 100, 0)");
+      ctx.fillStyle = spot;
+      ctx.fillRect(x0, y0, w, h);
+    }
+
+    // Dark-wood boutique wall shelving with folded cashmere sweaters
+    ctx.fillStyle = "#563e2c";
+    for (let r = 0; r < 3; r++) {
+      ctx.fillRect(x0 + w * 0.40, y0 + 70 + r * 54, w * 0.20, 8);
+      ctx.fillStyle = r === 0 ? "#e8dcc8" : r === 1 ? "#8a2232" : "#2c3c52";
+      ctx.fillRect(x0 + w * 0.42, y0 + 48 + r * 54, w * 0.16, 22);
+      ctx.fillStyle = "#563e2c";
+    }
+
+    // Two boutique mannequin silhouettes in luxury winter coats (burgundy & cream)
+    const drawMannequin = (mx: number, coatColor: string) => {
+      ctx.fillStyle = "#e8dcc8";
+      ctx.beginPath(); ctx.arc(mx, y0 + 96, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = coatColor;
+      ctx.beginPath();
+      ctx.moveTo(mx - 24, y0 + 114);
+      ctx.lineTo(mx + 24, y0 + 114);
+      ctx.lineTo(mx + 34, y0 + 236);
+      ctx.lineTo(mx - 34, y0 + 236);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#221a16";
+      ctx.fillRect(mx - 12, y0 + 236, 9, 54);
+      ctx.fillRect(mx + 3, y0 + 236, 9, 54);
+    };
+    drawMannequin(x0 + w * 0.26, "#8c1e2e");
+    drawMannequin(x0 + w * 0.74, "#e6d8be");
+
+    // Champagne plinth floor
+    ctx.fillStyle = "#c8b294";
+    ctx.fillRect(x0, y0 + h * 0.84, w, h * 0.16);
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  _storefrontAtlasTex = tex;
   return tex;
 }

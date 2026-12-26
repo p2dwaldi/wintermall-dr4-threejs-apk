@@ -1347,15 +1347,15 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   // Wave 23 (Luna): Unified 1-DC Instanced Contact Shadow Pool
   contactShadowPool.beginFrame();
   if (player.root.visible) {
-    contactShadowPool.addDisc(player.position.x, player.position.y, player.position.z, 0.85, 0.85);
+    contactShadowPool.addDisc(player.position.x, player.position.y, player.position.z, 0.74, 0.74);
   }
   if (anaCompanion.root.visible) {
-    contactShadowPool.addDisc(anaCompanion.position.x, anaCompanion.position.y, anaCompanion.position.z, 0.82, 0.82);
+    contactShadowPool.addDisc(anaCompanion.position.x, anaCompanion.position.y, anaCompanion.position.z, 0.68, 0.68);
   }
   for (let zi = 0; zi < zombies.entities.length; zi++) {
     const z = zombies.entities[zi];
     if (!z.alive || !z.mesh.visible) continue;
-    const r = z.isBoss ? 1.35 : 0.80;
+    const r = z.isBoss ? 1.28 : 0.68;
     contactShadowPool.addDisc(z.position.x, z.position.y, z.position.z, r, r);
   }
   for (let vi = 0; vi < vehicles.vehicles.length; vi++) {

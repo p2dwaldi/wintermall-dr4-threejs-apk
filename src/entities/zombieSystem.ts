@@ -293,7 +293,7 @@ export class ZombieSystem {
                 sm.color.lerp(new THREE.Color(0x3a1c1a), 0.12);
               }
               if (sm.bumpMap) sm.bumpScale = Math.max(sm.bumpScale || 0.03, 0.044);
-              applyFresnelRim(sm, z.isBoss ? 0xff6e4a : 0x9ad2ff, z.isBoss ? 0.52 : 0.38, 2.2);
+              applyFresnelRim(sm, z.isBoss ? 0xff6e4a : 0x9ad2ff, z.isBoss ? 0.26 : 0.14, 3.5);
               z.hitMaterials.push(sm);
             }
             if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
@@ -311,7 +311,7 @@ export class ZombieSystem {
               sm.color.lerp(new THREE.Color(0x3a1c1a), 0.12);
             }
             if (sm.bumpMap) sm.bumpScale = Math.max(sm.bumpScale || 0.03, 0.044);
-            applyFresnelRim(sm, z.isBoss ? 0xff6e4a : 0x9ad2ff, z.isBoss ? 0.52 : 0.38, 2.2);
+            applyFresnelRim(sm, z.isBoss ? 0xff6e4a : 0x9ad2ff, z.isBoss ? 0.26 : 0.14, 3.5);
             z.hitMaterials.push(sm);
           }
           if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
@@ -389,9 +389,9 @@ export class ZombieSystem {
       roughnessMap: (isMetal ? metalTex : fabricTex).roughnessMap,
       aoMap: (isMetal ? metalTex : fabricTex).aoMap,
       color: spec.shirtColor,
-      roughness: isMetal ? 0.36 : 0.84,
-      metalness: isMetal ? 0.82 : 0.06,
-      envMapIntensity: isMetal ? 1.45 : 0.9
+      roughness: isMetal ? 0.36 : 0.90,
+      metalness: isMetal ? 0.82 : 0.02,
+      envMapIntensity: isMetal ? 1.45 : 0.28
     });
 
     const pantsMat = new THREE.MeshStandardMaterial({
@@ -400,8 +400,9 @@ export class ZombieSystem {
       roughnessMap: fabricTex.roughnessMap,
       aoMap: fabricTex.aoMap,
       color: spec.pantsColor,
-      roughness: 0.86,
-      metalness: 0.05
+      roughness: 0.90,
+      metalness: 0.02,
+      envMapIntensity: 0.28
     });
 
     const skinMat = new THREE.MeshStandardMaterial({

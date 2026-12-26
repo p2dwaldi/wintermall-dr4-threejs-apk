@@ -23,10 +23,12 @@ export class ContactShadowPool {
     canvas.height = 128;
     const ctx = canvas.getContext("2d");
     if (ctx) {
-      const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-      grad.addColorStop(0.0, "rgba(8, 10, 16, 0.64)");
-      grad.addColorStop(0.55, "rgba(8, 10, 16, 0.30)");
-      grad.addColorStop(1.0, "rgba(8, 10, 16, 0.0)");
+      // Wave 30 (Nora Veto #2): Stronger grounded foot contact-shadow core (0.74 center, smooth Gaussian falloff)
+      const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+      grad.addColorStop(0.0, "rgba(6, 8, 14, 0.74)");
+      grad.addColorStop(0.36, "rgba(6, 8, 14, 0.50)");
+      grad.addColorStop(0.68, "rgba(6, 8, 14, 0.18)");
+      grad.addColorStop(1.0, "rgba(6, 8, 14, 0.0)");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 128, 128);
     }

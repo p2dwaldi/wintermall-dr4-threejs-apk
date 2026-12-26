@@ -3,7 +3,8 @@ import * as THREE from "three";
 import { createSkylightGodRayMaterial, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WingInfo, ZoneId, FloorId } from "../types";
-import { ensureUV2, getContactShadowTexture, getCornerAOTexture, getPBRTextures, getStorefrontGlowTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry, getOutbreakFloorDebrisTexture, getFlareFloorBounceTexture, getMallWayfindingSignTexture } from "./proceduralTextures";
+import { ensureUV2, getContactShadowTexture, getCornerAOTexture, getPBRTextures, getStorefrontGlowTexture,
+  getStorefrontInteriorAtlasTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry, getOutbreakFloorDebrisTexture, getFlareFloorBounceTexture, getMallWayfindingSignTexture } from "./proceduralTextures";
 import { buildWave5WorldExpansion, CulledChunk } from "./Wave5WorldExpansion";
 import { buildWave12Expansion, Wave12ExpansionHandle } from "./Wave12Expansion";
 import { createWave13UndergroundWorld, getWave13FloorHeight, resolveWave13Collision, Wave13UndergroundHandle } from "./Wave13UndergroundWorld";
@@ -483,35 +484,110 @@ export class CircularMallWorld {
       frameGeo.setAttribute("uv", new THREE.Float32BufferAttribute(fUv, 2));
       ensureUV2(frameGeo);
 
-      const bayGlassGeo = new THREE.PlaneGeometry(fw - 0.28, fh - 0.30);
-      bayGlassGeo.rotateY(Math.PI); // Wave 28: Face inward so interior SALE neon reads left-to-right!
-      const bayGlassTex = getStorefrontGlowTexture("#FFD288", false);
+      // Wave 30 (Nora Veto #3): 6-Shop Distinct Lit Storefront Interior Atlas (2x3, 1024x1024) merged into 1 single DrawCall!
+      // Tile 0: WINTER HARDWARE | 1: ALPEN SPORT | 2: TOY EMPORIUM | 3: HOLIDAY PHARMACY | 4: BUTCHER & DELI | 5: NORDIC FASHION
+      const shopTileForAngle = (ang: number): number => {
+        const twoPi = Math.PI * 2;
+        const normA = ((ang % twoPi) + twoPi) % twoPi;
+        let bestId = "hardware";
+        let bestDist = Infinity;
+        for (const s of MALL_SHOPS) {
+          const sNorm = ((s.angle % twoPi) + twoPi) % twoPi;
+          const d = Math.abs(Math.atan2(Math.sin(normA - sNorm), Math.cos(normA - sNorm)));
+          if (d < bestDist) {
+            bestDist = d;
+            bestId = s.id;
+          }
+        }
+        switch (bestId) {
+          case "hardware": return 0;
+          case "sports": return 1;
+          case "toys": return 2;
+          case "pharmacy": return 3;
+          case "deli":
+          case "food": return 4;
+          case "fashion": return 5;
+          case "tech": return 1;
+          default: return 0;
+        }
+      };
+
+      const atlasTex = getStorefrontInteriorAtlasTexture();
       const bayGlassMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        map: bayGlassTex,
-        emissive: 0xffe4b8,
-        emissiveMap: bayGlassTex,
-        emissiveIntensity: 1.14,
-        roughness: 0.18,
-        metalness: 0.10,
-        envMapIntensity: 1.35,
+        map: atlasTex,
+        emissive: 0xffffff,
+        emissiveMap: atlasTex,
+        emissiveIntensity: 1.18,
+        roughness: 0.20,
+        metalness: 0.08,
+        envMapIntensity: 1.25,
         side: THREE.DoubleSide,
       });
 
-      // Wave 27 (Nora Veto #2): Populate BOTH tallWallMats (EG + OG1) AND shortWallMats (OG1 above wing entrances!) so ZERO pitch-black shop voids remain on OG1!
       const bayCount = tallWallMats.length * 2 + shortWallMats.length;
       const frameInst = new THREE.InstancedMesh(frameGeo, mullionMat, bayCount);
-      const glassInst = new THREE.InstancedMesh(bayGlassGeo, bayGlassMat, bayCount);
-      const bayTintPalette = [0xffe0a3, 0xffcc7a, 0xffdfa8, 0x9ed4c2, 0xf2ba72, 0xffd18c];
-      const bCol = new THREE.Color();
+      const gPos: number[] = [];
+      const gNorm: number[] = [];
+      const gUv: number[] = [];
+      const gIdx: number[] = [];
+      let gVertCount = 0;
+
+      const pushBayQuad = (
+        cx: number,
+        cy: number,
+        cz: number,
+        quat: THREE.Quaternion,
+        qw: number,
+        qh: number,
+        tileIdx: number
+      ) => {
+        const col = tileIdx % 2;
+        const row = Math.floor(tileIdx / 2); // 0 = top row, 2 = bottom row
+        const padU = 0.006;
+        const padV = 0.006;
+        const u0 = col * 0.5 + padU;
+        const u1 = (col + 1) * 0.5 - padU;
+        // Canvas row 0 is top -> WebGL V = 1.0 - row/3
+        const vTop = 1.0 - row / 3 - padV;
+        const vBot = 1.0 - (row + 1) / 3 + padV;
+
+        const hw = qw * 0.5;
+        const hh = qh * 0.5;
+        // Local quad facing inward (-Z after wall rotation, matching bayGlassGeo.rotateY(Math.PI))
+        const localCorners = [
+          new THREE.Vector3(hw, -hh, 0),
+          new THREE.Vector3(-hw, -hh, 0),
+          new THREE.Vector3(-hw, hh, 0),
+          new THREE.Vector3(hw, hh, 0),
+        ];
+        const nVec = new THREE.Vector3(0, 0, -1).applyQuaternion(quat).normalize();
+        const baseV = gVertCount;
+        for (const lc of localCorners) {
+          lc.applyQuaternion(quat);
+          gPos.push(cx + lc.x, cy + lc.y, cz + lc.z);
+          gNorm.push(nVec.x, nVec.y, nVec.z);
+        }
+        gUv.push(u0, vBot, u1, vBot, u1, vTop, u0, vTop);
+        gIdx.push(baseV, baseV + 1, baseV + 2, baseV, baseV + 2, baseV + 3);
+        gVertCount += 4;
+      };
+
+      const gw = fw - 0.28;
+      const gh = fh - 0.30;
       let bi = 0;
       const tmpPos = new THREE.Vector3();
       const tmpQuat = new THREE.Quaternion();
       const tmpScale = new THREE.Vector3();
       const inward = new THREE.Vector3();
+      const egLitCenters: { x: number; z: number; angle: number }[] = [];
+
       for (let idx = 0; idx < tallWallMats.length; idx++) {
         tallWallMats[idx].decompose(tmpPos, tmpQuat, tmpScale);
         inward.set(-tmpPos.x, 0, -tmpPos.z).normalize();
+        const ang = Math.atan2(tmpPos.z, tmpPos.x);
+        const tile = shopTileForAngle(ang);
+        egLitCenters.push({ x: tmpPos.x + inward.x * 2.4, z: tmpPos.z + inward.z * 2.4, angle: ang });
         for (const levelY of [2.15, OG1_HEIGHT + 2.15]) {
           dummy.position.set(tmpPos.x + inward.x * 0.50, levelY, tmpPos.z + inward.z * 0.50);
           dummy.quaternion.copy(tmpQuat);
@@ -519,18 +595,24 @@ export class CircularMallWorld {
           dummy.updateMatrix();
           frameInst.setMatrixAt(bi, dummy.matrix);
 
-          dummy.position.set(tmpPos.x + inward.x * 0.46, levelY, tmpPos.z + inward.z * 0.46);
-          dummy.quaternion.copy(tmpQuat);
-          dummy.scale.set(1, 1, 1);
-          dummy.updateMatrix();
-          glassInst.setMatrixAt(bi, dummy.matrix);
-          glassInst.setColorAt(bi, bCol.setHex(bayTintPalette[bi % bayTintPalette.length]));
+          pushBayQuad(
+            tmpPos.x + inward.x * 0.46,
+            levelY,
+            tmpPos.z + inward.z * 0.46,
+            tmpQuat,
+            gw,
+            gh,
+            tile
+          );
           bi++;
         }
       }
       for (let idx = 0; idx < shortWallMats.length; idx++) {
         shortWallMats[idx].decompose(tmpPos, tmpQuat, tmpScale);
         inward.set(-tmpPos.x, 0, -tmpPos.z).normalize();
+        const ang = Math.atan2(tmpPos.z, tmpPos.x);
+        const tile = shopTileForAngle(ang);
+        egLitCenters.push({ x: tmpPos.x + inward.x * 2.6, z: tmpPos.z + inward.z * 2.6, angle: ang });
         const levelY = OG1_HEIGHT + 2.15;
         dummy.position.set(tmpPos.x + inward.x * 0.50, levelY, tmpPos.z + inward.z * 0.50);
         dummy.quaternion.copy(tmpQuat);
@@ -538,18 +620,96 @@ export class CircularMallWorld {
         dummy.updateMatrix();
         frameInst.setMatrixAt(bi, dummy.matrix);
 
-        dummy.position.set(tmpPos.x + inward.x * 0.46, levelY, tmpPos.z + inward.z * 0.46);
-        dummy.quaternion.copy(tmpQuat);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        glassInst.setMatrixAt(bi, dummy.matrix);
-        glassInst.setColorAt(bi, bCol.setHex(bayTintPalette[bi % bayTintPalette.length]));
+        pushBayQuad(
+          tmpPos.x + inward.x * 0.46,
+          levelY,
+          tmpPos.z + inward.z * 0.46,
+          tmpQuat,
+          gw,
+          gh,
+          tile
+        );
+
+        // Wave 30 (Kill Pitch-Black EG Under-Balcony Void): Warm backlit EG side-showcase vitrine flanking wing portal edges (0 extra DC!)
+        const tang = new THREE.Vector3(-inward.z, 0, inward.x);
+        pushBayQuad(
+          tmpPos.x + inward.x * 0.52 + tang.x * (gw * 0.42),
+          2.15,
+          tmpPos.z + inward.z * 0.52 + tang.z * (gw * 0.42),
+          tmpQuat,
+          1.45,
+          3.15,
+          (tile + 1) % 6
+        );
+        pushBayQuad(
+          tmpPos.x + inward.x * 0.52 - tang.x * (gw * 0.42),
+          2.15,
+          tmpPos.z + inward.z * 0.52 - tang.z * (gw * 0.42),
+          tmpQuat,
+          1.45,
+          3.15,
+          tile
+        );
         bi++;
       }
+
+      const mergedGlassGeo = new THREE.BufferGeometry();
+      mergedGlassGeo.setAttribute("position", new THREE.Float32BufferAttribute(gPos, 3));
+      mergedGlassGeo.setAttribute("normal", new THREE.Float32BufferAttribute(gNorm, 3));
+      mergedGlassGeo.setAttribute("uv", new THREE.Float32BufferAttribute(gUv, 2));
+      mergedGlassGeo.setIndex(gIdx);
+      ensureUV2(mergedGlassGeo);
+      const glassMesh = new THREE.Mesh(mergedGlassGeo, bayGlassMat);
+      glassMesh.name = "wave30_6shop_storefront_interiors";
+
+      // Wave 30 (Kill Pitch-Black EG Under-Balcony Void): Warm recessed under-balcony soffit cove light strips (+1 DC) & EG floor warm bounce spill (+1 DC)
+      const coveMat = new THREE.MeshStandardMaterial({
+        color: 0xffe4b8,
+        emissive: 0xffc97a,
+        emissiveIntensity: 1.45,
+        roughness: 0.25,
+        metalness: 0.05,
+      });
+      const coveGeo = new THREE.BoxGeometry(5.6, 0.14, 0.34);
+      const coveInst = new THREE.InstancedMesh(coveGeo, coveMat, egLitCenters.length);
+      coveInst.name = "wave30_eg_under_balcony_cove_lights";
+
+      const spillMat = new THREE.MeshBasicMaterial({
+        map: getFlareFloorBounceTexture(),
+        color: 0xffcc7e,
+        opacity: 0.26,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const spillGeo = new THREE.PlaneGeometry(7.2, 7.2);
+      spillGeo.rotateX(-Math.PI / 2);
+      const spillInst = new THREE.InstancedMesh(spillGeo, spillMat, egLitCenters.length);
+      spillInst.name = "wave30_eg_perimeter_bounce_spill";
+
+      egLitCenters.forEach((c, idx) => {
+        const rx = Math.cos(c.angle) * (ATRIUM_RADIUS - 3.2);
+        const rz = Math.sin(c.angle) * (ATRIUM_RADIUS - 3.2);
+        dummy.position.set(rx, OG1_HEIGHT - 0.16, rz);
+        dummy.rotation.set(0, -c.angle + Math.PI / 2, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        coveInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(c.x, 0.024, c.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        spillInst.setMatrixAt(idx, dummy.matrix);
+      });
+      coveInst.instanceMatrix.needsUpdate = true;
+      spillInst.instanceMatrix.needsUpdate = true;
+
       frameInst.instanceMatrix.needsUpdate = true;
-      glassInst.instanceMatrix.needsUpdate = true;
-      if (glassInst.instanceColor) glassInst.instanceColor.needsUpdate = true;
-      this.group.add(frameInst, glassInst);
+      this.group.add(frameInst, glassMesh, coveInst, spillInst);
     }
 
     // Instanced rotunda pillars (1 DrawCall!)
@@ -670,10 +830,10 @@ export class CircularMallWorld {
         const ang = (i * Math.PI * 2) / 6 + 0.26;
         wfSpecs.push([ang, 18.8, OG1_HEIGHT - 1.05]);
       }
-      // 4 suspended along OG1 upper gallery walkway
+      // Wave 30 (Nora Veto #3): Raise 4 OG1 wayfinding signs cleanly ABOVE shop fascia signs (y=11.05 vs signs y=9.45) on column axes so ALPEN SPORT & every shop sign is 100% unobstructed!
       for (let i = 0; i < 4; i++) {
-        const ang = (i * Math.PI * 2) / 4 + 0.52;
-        wfSpecs.push([ang, 20.6, OG1_HEIGHT + 3.72]);
+        const ang = (i * Math.PI * 2) / 4;
+        wfSpecs.push([ang, 20.4, OG1_HEIGHT + 5.05]);
       }
       const wfInst = new THREE.InstancedMesh(wfGeo, wfMat, wfSpecs.length);
       wfInst.name = "wave29_mall_wayfinding_signs";
@@ -1053,14 +1213,14 @@ export class CircularMallWorld {
       side: THREE.FrontSide,
       envMapIntensity: 0.95
     });
-    // Wave 27 (Nora Veto #2): Offset -70% SALE banners by 22.5° onto columns BETWEEN shop signs + slim/raise so 100% of shop signs (incl. WINTER HARDWARE) are unobstructed!
-    const bannerGeo = ensureUV2(new THREE.PlaneGeometry(1.75, 2.25));
+    // Wave 30 (Nora Veto #3): Raise & slim -70% SALE banners to y=11.45 (h=1.65m) cleanly ABOVE all OG1 shop fascia signs (y=9.45) so ALPEN SPORT & every shop sign is 100% unobstructed!
+    const bannerGeo = ensureUV2(new THREE.PlaneGeometry(1.55, 1.65));
     const bannerInst = new THREE.InstancedMesh(bannerGeo, bannerMat, 16);
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI * 2) / 8;
       const bx = Math.cos(a) * (BALCONY_INNER_RADIUS - 0.35);
       const bz = Math.sin(a) * (BALCONY_INNER_RADIUS - 0.35);
-      const by = 9.75;
+      const by = 11.45;
       // Front face (readable from atrium center)
       dummy.position.set(bx - Math.cos(a) * 0.015, by, bz - Math.sin(a) * 0.015);
       dummy.rotation.set(0, -a - Math.PI / 2, 0);

@@ -206,7 +206,7 @@ export class AnaCompanionSystem {
             if (mat && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
               const sm = mat as THREE.MeshStandardMaterial;
               tuneCharacterMaterialRealism(sm);
-              applyFresnelRim(sm, 0xffc88a, 0.40, 2.3);
+              applyFresnelRim(sm, 0xffc88a, 0.14, 3.6);
             }
           }
         }
