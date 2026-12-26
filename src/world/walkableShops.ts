@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ZoneId } from "../types";
-import { ensureUV2, getPBRTextures } from "./proceduralTextures";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { ensureUV2, getPBRTextures, getWalkableShopWallAtlasTexture } from "./proceduralTextures";
 
 export interface WalkableShopDef {
   id: string;
@@ -380,37 +381,46 @@ export function buildWalkableMallShops(
     side: THREE.DoubleSide,
   });
 
-  const counterBodyMat = new THREE.MeshStandardMaterial({
-    color: 0x5c402c,
-    roughness: 0.68,
-    metalness: 0.12,
-    emissive: 0x120c08,
-    emissiveIntensity: 0.18,
-  });
-
-  const posScreenMat = new THREE.MeshStandardMaterial({
-    color: 0x1e2630,
-    emissive: 0x1b4d6e,
-    emissiveIntensity: 0.55,
-    roughness: 0.34,
-    metalness: 0.65,
-  });
-
-  const shelfFrameMat = new THREE.MeshStandardMaterial({
-    color: 0x2a313d,
-    roughness: 0.48,
-    metalness: 0.62,
-    emissive: 0x0b0e13,
-    emissiveIntensity: 0.15,
-  });
-
-  const merchMat = new THREE.MeshStandardMaterial({
+  // Wave 32 (Nora Fix #3): Shop-themed textured interior wall panels (1 DC for all 6 shops!)
+  const themedWallMat = new THREE.MeshStandardMaterial({
+    map: getWalkableShopWallAtlasTexture(),
     color: 0xffffff,
-    roughness: 0.54,
-    metalness: 0.12,
-    emissive: 0x141210,
+    roughness: 0.80,
+    metalness: 0.06,
+    emissive: 0x1a1714,
     emissiveIntensity: 0.22,
+    envMapIntensity: 0.72,
   });
+  const twPos: number[] = [];
+  const twNorm: number[] = [];
+  const twUv: number[] = [];
+  const twIdx: number[] = [];
+  let twVert = 0;
+
+  const pushThemedWallQuad = (
+    s: WalkableShopDef,
+    sIdx: number,
+    p0: THREE.Vector3,
+    p1: THREE.Vector3,
+    p2: THREE.Vector3,
+    p3: THREE.Vector3,
+    normal: THREE.Vector3
+  ) => {
+    const col = sIdx % 3;
+    const row = Math.floor(sIdx / 3);
+    const u0 = col / 3 + 0.004;
+    const u1 = (col + 1) / 3 - 0.004;
+    const vTop = 1.0 - row * 0.5 - 0.004;
+    const vBot = 1.0 - (row + 1) * 0.5 + 0.004;
+    const base = twVert;
+    for (const pt of [p0, p1, p2, p3]) {
+      twPos.push(pt.x, pt.y, pt.z);
+      twNorm.push(normal.x, normal.y, normal.z);
+    }
+    twUv.push(u0, vBot, u1, vBot, u1, vTop, u0, vTop);
+    twIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    twVert += 4;
+  };
 
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
@@ -441,10 +451,7 @@ export function buildWalkableMallShops(
   const lightMats: THREE.Matrix4[] = [];
   const steelMats: THREE.Matrix4[] = [];
   const glassMats: THREE.Matrix4[] = [];
-  const counterMats: THREE.Matrix4[] = [];
-  const posMats: THREE.Matrix4[] = [];
-  const shelfMats: THREE.Matrix4[] = [];
-  const merchMats: { mat: THREE.Matrix4; col: number }[] = [];
+
 
   for (let sIdx = 0; sIdx < WALKABLE_SHOPS.length; sIdx++) {
     const s = WALKABLE_SHOPS[sIdx];
@@ -506,53 +513,75 @@ export function buildWalkableMallShops(
       // Clear alpha-blended flanking display window glass
       glassMats.push(makeShopMatrix(s, 0.05, winCenterX, 1.92, sideWinW - 0.18, 2.55, 0.05));
     }
-    // Interior baseboard molding along back & side walls
+    // Interior baseboard + ceiling cornice molding along back & side walls
     steelMats.push(makeShopMatrix(s, D - 0.16, 0, 0.12, W - 0.2, 0.24, 0.08));
     steelMats.push(makeShopMatrix(s, D * 0.5, -W * 0.5 + 0.16, 0.12, 0.08, 0.24, D - 0.3));
     steelMats.push(makeShopMatrix(s, D * 0.5, W * 0.5 - 0.16, 0.12, 0.08, 0.24, D - 0.3));
+    steelMats.push(makeShopMatrix(s, D - 0.16, 0, H - 0.14, W - 0.2, 0.14, 0.10));
+    steelMats.push(makeShopMatrix(s, D * 0.5, -W * 0.5 + 0.16, H - 0.14, 0.10, 0.14, D - 0.3));
+    steelMats.push(makeShopMatrix(s, D * 0.5, W * 0.5 - 0.16, H - 0.14, 0.10, 0.14, D - 0.3));
 
-    // 6) Checkout Counter on the right-front side (leaves wide open center aisle!)
-    counterMats.push(makeShopMatrix(s, 2.75, 3.05, 0.54, 1.15, 1.08, 2.65));
-    // Counter granite top overhang
-    steelMats.push(makeShopMatrix(s, 2.75, 3.05, 1.10, 1.28, 0.08, 2.78));
-    // POS Cash Register Terminal + Glowing Screen on checkout counter
-    posMats.push(makeShopMatrix(s, 2.45, 3.05, 1.34, 0.42, 0.38, 0.36, -0.35));
-
-    // 7) Stocked Retail Gondola Shelves (2 parallel aisles on left/center-back + 3 back-wall display racks)
-    const shelfSpecs: [number, number, number, number, number][] = [
-      // [along, perp, widthX, heightY, depthZ]
-      [4.2, -2.55, 0.88, 1.85, 3.4],  // Left aisle gondola
-      [6.4, 2.45,  0.88, 1.85, 2.6],  // Right-back gondola
-      [D - 0.62, -2.6, 2.4, 2.25, 0.68], // Back wall rack Left
-      [D - 0.62,  0.0, 2.4, 2.25, 0.68], // Back wall rack Center
-      [D - 0.62,  2.6, 2.4, 2.25, 0.68], // Back wall rack Right
-    ];
-
-    for (const [sa, sp, sw, sh, sd] of shelfSpecs) {
-      // Main gondola upright spine + base plinth
-      shelfMats.push(makeShopMatrix(s, sa, sp, sh * 0.5, sw, sh, sd));
-      // Stocked merchandise boxes lining 3 shelf tiers!
-      const isBackRack = sw > sd;
-      const tiers = isBackRack ? [0.85, 1.65] : [0.55, 1.15, 1.72];
-      const countAlong = isBackRack ? 2 : 3;
-      for (let t = 0; t < tiers.length; t++) {
-        if (tiers[t] > sh - 0.1) continue;
-        for (let m = 0; m < countAlong; m++) {
-          const frac = (m + 0.5) / countAlong - 0.5;
-          const mAlong = isBackRack ? sa - sd * 0.45 : sa + frac * (sd - 0.45);
-          const mPerp = isBackRack ? sp + frac * (sw - 0.35) : sp + (t % 2 === 0 ? 0.38 : -0.38);
-          const bw = 0.34 + ((m * 17 + t * 11 + sIdx) % 3) * 0.08;
-          const bh = 0.26 + ((m * 13 + sIdx * 7) % 3) * 0.09;
-          const bd = 0.32 + ((m * 7 + t * 5) % 2) * 0.08;
-          const pal = s.merchPalette[(m + t * 2 + sIdx) % s.merchPalette.length];
-          merchMats.push({
-            mat: makeShopMatrix(s, mAlong, mPerp, tiers[t], bw, bh, bd),
-            col: pal,
-          });
-        }
-      }
-    }
+    // Wave 32 (Nora Fix #3): Shop-themed textured interior wall cladding panels (flush inside room walls!)
+    const cosA = Math.cos(s.angle);
+    const sinA = Math.sin(s.angle);
+    const nBack = new THREE.Vector3(-cosA, 0, -sinA);
+    const nLeft = new THREE.Vector3(-sinA, 0, cosA);
+    const nRight = new THREE.Vector3(sinA, 0, -cosA);
+    const wIn = W * 0.5 - 0.14;
+    const dIn = D - 0.15;
+    // Back wall (2 crisp tiled panels side-by-side so aspect stays sharp!)
+    pushThemedWallQuad(
+      s, sIdx,
+      shopLocalToWorld(s, dIn, 0, 0.22),
+      shopLocalToWorld(s, dIn, -wIn, 0.22),
+      shopLocalToWorld(s, dIn, -wIn, H - 0.18),
+      shopLocalToWorld(s, dIn, 0, H - 0.18),
+      nBack
+    );
+    pushThemedWallQuad(
+      s, sIdx,
+      shopLocalToWorld(s, dIn, wIn, 0.22),
+      shopLocalToWorld(s, dIn, 0, 0.22),
+      shopLocalToWorld(s, dIn, 0, H - 0.18),
+      shopLocalToWorld(s, dIn, wIn, H - 0.18),
+      nBack
+    );
+    // Left wall (2 panels)
+    pushThemedWallQuad(
+      s, sIdx,
+      shopLocalToWorld(s, 0.22, -wIn, 0.22),
+      shopLocalToWorld(s, dIn * 0.5, -wIn, 0.22),
+      shopLocalToWorld(s, dIn * 0.5, -wIn, H - 0.18),
+      shopLocalToWorld(s, 0.22, -wIn, H - 0.18),
+      nLeft
+    );
+    pushThemedWallQuad(
+      s, sIdx,
+      shopLocalToWorld(s, dIn * 0.5, -wIn, 0.22),
+      shopLocalToWorld(s, dIn, -wIn, 0.22),
+      shopLocalToWorld(s, dIn, -wIn, H - 0.18),
+      shopLocalToWorld(s, dIn * 0.5, -wIn, H - 0.18),
+      nLeft
+    );
+    // Right wall (2 panels)
+    pushThemedWallQuad(
+      s, sIdx,
+      shopLocalToWorld(s, dIn, wIn, 0.22),
+      shopLocalToWorld(s, dIn * 0.5, wIn, 0.22),
+      shopLocalToWorld(s, dIn * 0.5, wIn, H - 0.18),
+      shopLocalToWorld(s, dIn, wIn, H - 0.18),
+      nRight
+    );
+    pushThemedWallQuad(
+      s, sIdx,
+      shopLocalToWorld(s, dIn * 0.5, wIn, 0.22),
+      shopLocalToWorld(s, 0.22, wIn, 0.22),
+      shopLocalToWorld(s, 0.22, wIn, H - 0.18),
+      shopLocalToWorld(s, dIn * 0.5, wIn, H - 0.18),
+      nRight
+    );
   }
+  // Procedural checkout counters, POS, shelves & merch boxes removed in Wave 32 -> replaced by Mila & Lena's verified AAA GLBs!
 
   const unitBox = ensureUV2(new THREE.BoxGeometry(1, 1, 1));
 
@@ -593,35 +622,20 @@ export function buildWalkableMallShops(
   addPlainInst(lightMats, lightTroughMat, "wave31_shop_light_troughs", false);
   addPlainInst(steelMats, darkSteelMat, "wave31_shop_steel_frames", true);
   addPlainInst(glassMats, glassMat, "wave31_shop_display_glass", false);
-  addPlainInst(counterMats, counterBodyMat, "wave31_shop_checkout_counters", true);
+  // Wave 32 (Nora Fix #3): Merged UV-mapped shop-themed interior wall cladding (1 DC for all 6 shops!)
+  const twGeo = new THREE.BufferGeometry();
+  twGeo.setAttribute("position", new THREE.Float32BufferAttribute(twPos, 3));
+  twGeo.setAttribute("normal", new THREE.Float32BufferAttribute(twNorm, 3));
+  twGeo.setAttribute("uv", new THREE.Float32BufferAttribute(twUv, 2));
+  twGeo.setIndex(twIdx);
+  ensureUV2(twGeo);
+  const themedWallMesh = new THREE.Mesh(twGeo, themedWallMat);
+  themedWallMesh.name = "wave32_shop_themed_walls";
+  themedWallMesh.receiveShadow = true;
+  shopRoot.add(themedWallMesh);
 
-  // Real multi-part beveled POS Cash Register (cash drawer + neck + slim monitor screen = 1 DC!)
-  const posGeo = mergeUnitBoxes([
-    [0, -0.36, 0, 1.0, 0.26, 0.95],      // cash drawer base
-    [0, -0.05, -0.10, 0.22, 0.36, 0.20], // monitor stand neck
-    [0, 0.24, -0.06, 0.92, 0.56, 0.14],  // slim POS monitor bezel
-  ]);
-  const posInst = new THREE.InstancedMesh(posGeo, posScreenMat, posMats.length);
-  posInst.name = "wave31_shop_pos_terminals";
-  posMats.forEach((m, i) => posInst.setMatrixAt(i, m));
-  posInst.instanceMatrix.needsUpdate = true;
-  shopRoot.add(posInst);
-
-  // Real open multi-tier steel retail gondola shelf (base plinth + thin back spine + 4 horizontal decks = 1 DC!)
-  const shelfGeo = mergeUnitBoxes([
-    [0,  0.0,  0, 0.14, 0.98, 0.96],     // center pegboard spine
-    [0, -0.18, 0, 0.96, 0.04, 0.98],     // lower shelf deck
-    [0,  0.14, 0, 0.94, 0.04, 0.98],     // middle shelf deck
-    [0,  0.46, 0, 0.92, 0.05, 0.98],     // top cap shelf
-  ]);
-  const shelfInst = new THREE.InstancedMesh(shelfGeo, shelfFrameMat, shelfMats.length);
-  shelfInst.name = "wave31_shop_gondola_shelves";
-  shelfInst.receiveShadow = true;
-  shelfMats.forEach((m, i) => shelfInst.setMatrixAt(i, m));
-  shelfInst.instanceMatrix.needsUpdate = true;
-  shopRoot.add(shelfInst);
-
-  addColoredInst(merchMats, merchMat, "wave31_shop_merchandise", true);
+  // Wave 32: Load & Instance Mila & Lena's Verified AAA Shop GLBs (0 transmission, 100% AO, InstancedMesh for lean DrawCalls!)
+  void loadWalkableShopAAAGLBs(shopRoot);
 
   // 11) Single-DrawCall Backlit Entrance Fascia Sign Atlas across all 6 walkable shops!
   const signAtlasTex = createWalkableShopSignAtlas();
@@ -684,6 +698,152 @@ export function buildWalkableMallShops(
   signMesh.name = "wave31_walkable_shop_signs";
   shopRoot.add(signMesh);
 }
+
+async function loadWalkableShopAAAGLBs(shopRoot: THREE.Group): Promise<void> {
+  const loader = new GLTFLoader();
+  const loadOne = (url: string) =>
+    new Promise<THREE.Group | null>((resolve) => {
+      loader.load(url, (gltf) => resolve(gltf.scene), undefined, () => resolve(null));
+    });
+
+  const sanitizeMat = (mat: THREE.Material) => {
+    const std = mat as THREE.MeshStandardMaterial;
+    if (std && std.isMeshStandardMaterial) {
+      const phys = std as THREE.MeshPhysicalMaterial;
+      if ("transmission" in phys && phys.transmission > 0) phys.transmission = 0;
+      std.envMapIntensity = Math.min(std.envMapIntensity ?? 1.0, 1.05);
+      if (std.emissive && (std.emissive.r > 0.05 || std.emissive.g > 0.05 || std.emissive.b > 0.05)) {
+        std.emissiveIntensity = Math.min(0.42, std.emissiveIntensity || 0.35);
+      }
+    }
+  };
+
+  type Placement = { pos: THREE.Vector3; rotY: number; rotX?: number; rotZ?: number; scale?: number };
+
+  const mountInstanced = (tpl: THREE.Group | null, placements: Placement[], tag: string, castShadow = false) => {
+    if (!tpl || placements.length === 0) return;
+    tpl.updateMatrixWorld(true);
+    const meshes: THREE.Mesh[] = [];
+    tpl.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    const dummy = new THREE.Object3D();
+    const localM = new THREE.Matrix4();
+    const finalM = new THREE.Matrix4();
+    meshes.forEach((src, mIdx) => {
+      ensureUV2(src.geometry);
+      const mats = Array.isArray(src.material) ? src.material : [src.material];
+      mats.forEach(sanitizeMat);
+      localM.copy(src.matrixWorld);
+      const inst = new THREE.InstancedMesh(src.geometry, src.material, placements.length);
+      inst.name = `${tag}_p${mIdx}`;
+      inst.castShadow = castShadow;
+      inst.receiveShadow = true;
+      inst.frustumCulled = true;
+      placements.forEach((pl, i) => {
+        dummy.position.copy(pl.pos);
+        dummy.rotation.set(pl.rotX ?? 0, pl.rotY, pl.rotZ ?? 0);
+        const sc = pl.scale ?? 1.0;
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        finalM.multiplyMatrices(dummy.matrix, localM);
+        inst.setMatrixAt(i, finalM);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      shopRoot.add(inst);
+    });
+  };
+
+  const mountSingle = (tpl: THREE.Group | null, pl: Placement, tag: string, castShadow = false) => {
+    if (!tpl) return;
+    const obj = tpl.clone(true);
+    obj.name = tag;
+    obj.position.copy(pl.pos);
+    obj.rotation.set(pl.rotX ?? 0, pl.rotY, pl.rotZ ?? 0);
+    const sc = pl.scale ?? 1.0;
+    obj.scale.set(sc, sc, sc);
+    obj.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        const m = o as THREE.Mesh;
+        ensureUV2(m.geometry);
+        m.castShadow = castShadow;
+        m.receiveShadow = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        mats.forEach(sanitizeMat);
+      }
+    });
+    shopRoot.add(obj);
+  };
+
+  const [checkoutGlb, shelfGlb, butcherCounterGlb, hardwareWallGlb, mannequinGlb, sledgeGlb] = await Promise.all([
+    loadOne("/models/props/prop_shop_checkout_counter_aaa.glb"),
+    loadOne("/models/props/prop_shop_retail_shelf_aaa.glb"),
+    loadOne("/models/props/prop_butcher_meat_counter_aaa.glb"),
+    loadOne("/models/props/prop_hardware_tool_wall_aaa.glb"),
+    loadOne("/models/props/prop_winter_mannequin_aaa.glb"),
+    loadOne("/models/weapons/weapon_sledgehammer_aaa.glb"),
+  ]);
+
+  const checkoutPlacements: Placement[] = [];
+  const shelfPlacements: Placement[] = [];
+  const mannequinPlacements: Placement[] = [];
+
+  for (const s of WALKABLE_SHOPS) {
+    const cosA = Math.cos(s.angle);
+    const sinA = Math.sin(s.angle);
+    const faceDoorY = Math.atan2(-cosA, -sinA);
+    const faceCenterFromRightY = Math.atan2(sinA, -cosA);
+    const faceCenterFromLeftY = Math.atan2(-sinA, cosA);
+
+    // 1) Mila Checkout Counter (2.20 x 1.11 x 0.85m, Front +Z) on right-front side facing into the aisle!
+    checkoutPlacements.push({
+      pos: shopLocalToWorld(s, 2.75, 2.85, 0),
+      rotY: faceCenterFromRightY,
+    });
+
+    // 2) Mila Retail Gondola Shelf (2.41 x 1.88 x 0.71m, Front +Z) along left aisle (4 retail shops; fashion & sports feature mannequins!)
+    if (s.id !== "fashion" && s.id !== "sports") {
+      shelfPlacements.push({
+        pos: shopLocalToWorld(s, 4.35, -2.35, 0),
+        rotY: faceCenterFromLeftY,
+      });
+    }
+
+    // 3) Shop-Specific Signature Hero Props:
+    if (s.id === "deli") {
+      // Mila Butcher & Deli Meat Counter (2.80 x 0.97 x 1.29m, Front +Z) prominently in center-back facing doorway!
+      mountSingle(butcherCounterGlb, {
+        pos: shopLocalToWorld(s, 5.95, 0.15, 0),
+        rotY: faceDoorY,
+      }, "wave32_butcher_meat_counter_aaa", false);
+    } else if (s.id === "hardware") {
+      // Mila Winter Hardware Tool Wall (2.60 x 2.10 x 0.73m, Front +Z) flush on back wall facing doorway!
+      mountSingle(hardwareWallGlb, {
+        pos: shopLocalToWorld(s, s.roomDepth - 0.56, 0.0, 0),
+        rotY: faceDoorY,
+      }, "wave32_hardware_tool_wall_aaa", false);
+      // Lena Forged Sledgehammer (weapon_sledgehammer_aaa.glb) prominently displayed on the hardware counter/workbench!
+      mountSingle(sledgeGlb, {
+        pos: shopLocalToWorld(s, s.roomDepth - 0.92, 0.62, 0.92),
+        rotY: faceDoorY + 0.55,
+        rotZ: Math.PI * 0.44,
+        scale: 1.15,
+      }, "wave32_hardware_sledgehammer_pickup_aaa", false);
+    } else if (s.id === "fashion" || s.id === "sports") {
+      // Lena Winter Mannequin (prop_winter_mannequin_aaa.glb, Front +Z) featured inside Nordic Fashion & Alpen Sport!
+      mannequinPlacements.push({
+        pos: shopLocalToWorld(s, 5.8, 0.0, 0),
+        rotY: faceDoorY + (s.id === "fashion" ? 0.18 : -0.18),
+      });
+    }
+  }
+
+  mountInstanced(checkoutGlb, checkoutPlacements, "wave32_shop_checkout_aaa", false);
+  mountInstanced(shelfGlb, shelfPlacements, "wave32_shop_retail_shelf_aaa", false);
+  mountInstanced(mannequinGlb, mannequinPlacements, "wave32_shop_winter_mannequin_aaa", false);
+}
+
 
 /**
  * Architectural Ceiling & Balustrade Depth Polish (+2 DC total!):

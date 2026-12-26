@@ -552,7 +552,7 @@ function loadMilaMallProps(
       ],
     },
     {
-      url: "./models/props/prop_shopping_cart.glb",
+      url: "./models/props/prop_shopping_cart_aaa.glb",
       placements: [
         { target: atriumParent, pos: [-13.2, 0, 14.5], ry: 0.9, rz: 1.48 },
         { target: atriumParent, pos: [9.4, 0, 12.2], ry: -0.6 },

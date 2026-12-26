@@ -73,6 +73,8 @@ export type ZombieArchetype =
   | "zombie_hazmat_bio"
   | "zombie_warehouse_boss"
   | "zombie_vault_guard"
+  | "zombie_butcher"
+  | "zombie_winter_coat"
   | "boss_santa"
   | "boss_black_knight"
   | "boss_bio_bauer"

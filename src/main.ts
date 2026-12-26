@@ -1112,9 +1112,9 @@ function stepFrame(dtRaw: number, skipInput = false): void {
           ui.showToast(outcome.toast, 2.6);
         }
         world.update(elapsedSec, player.position);
-  world.dirLight.castShadow = !world.isUnderground;
+  world.dirLight.castShadow = true;
   vehicles.updateVisibility(world.isUnderground, world.isOutdoors);
-        world.dirLight.castShadow = !world.isUnderground;
+        world.dirLight.castShadow = true;
         postPipeline.render();
         return;
       }
@@ -1882,7 +1882,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
     if (vehicles.activeVehicle) vehicles.exitVehicle(player.position);
     player.teleport(pos);
     world.update(elapsedSec, player.position);
-    world.dirLight.castShadow = !world.isUnderground;
+    world.dirLight.castShadow = true;
     vehicles.updateVisibility(world.isUnderground, world.isOutdoors);
     stepFrame(0.016, true);
     stepFrame(0.016, true);
@@ -2667,6 +2667,90 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       cinemaVfx.setZone("atrium");
       showcaseCamLock = { pos: new THREE.Vector3(-14.6, 7.25, 13.4), look: new THREE.Vector3(5.2, 6.45, 16.2) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w32_hardware_interior") {
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      const hw = WALKABLE_SHOPS.find(s => s.id === "hardware") ?? WALKABLE_SHOPS[0];
+      const yawInto = Math.atan2(Math.cos(hw.angle), Math.sin(hw.angle));
+      const hankPos = shopLocalToWorld(hw, 2.6, -0.85, 0);
+      player.teleport(hankPos, yawInto + 0.25);
+      anaCompanion.applySaveState({ unlocked: true, active: true, questStage: 3 });
+      const anaPos = shopLocalToWorld(hw, 1.5, -1.65, 0);
+      anaCompanion.position.copy(anaPos);
+      anaCompanion.yaw = yawInto;
+      anaCompanion.root.position.copy(anaPos);
+      anaCompanion.root.visible = true;
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      const camPos = shopLocalToWorld(hw, 0.35, -1.95, 2.15);
+      const lookAt = shopLocalToWorld(hw, 6.8, 0.85, 1.25);
+      showcaseCamLock = { pos: camPos, look: lookAt };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
+    } else if (angle === "w32_butcher_interior") {
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      const deli = WALKABLE_SHOPS.find(s => s.id === "deli") ?? WALKABLE_SHOPS[4];
+      const yawInto = Math.atan2(Math.cos(deli.angle), Math.sin(deli.angle));
+      const yawToDoor = Math.atan2(-Math.cos(deli.angle), -Math.sin(deli.angle));
+      const hankPos = shopLocalToWorld(deli, 2.3, -1.1, 0);
+      player.teleport(hankPos, yawInto + 0.28);
+      anaCompanion.applySaveState({ unlocked: true, active: true, questStage: 3 });
+      const anaPos = shopLocalToWorld(deli, 1.4, -1.95, 0);
+      anaCompanion.position.copy(anaPos);
+      anaCompanion.yaw = yawInto;
+      anaCompanion.root.position.copy(anaPos);
+      anaCompanion.root.visible = true;
+      let bz = zombies.entities.find((z) => z.alive && z.archetype === "zombie_butcher");
+      if (!bz) bz = zombies.spawnZombie("zombie_butcher", "atrium", shopLocalToWorld(deli, 4.45, 1.35, 0)) ?? undefined;
+      if (bz) {
+        const bp = shopLocalToWorld(deli, 4.45, 1.35, 0);
+        bz.zone = "atrium";
+        bz.position.copy(bp);
+        bz.yaw = yawToDoor - 0.35;
+        bz.walkPhase = 1.6;
+        bz.mesh.position.copy(bp);
+        bz.mesh.rotation.y = bz.yaw;
+        bz.mesh.visible = true;
+      }
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      const camPos = shopLocalToWorld(deli, 0.55, -1.75, 1.92);
+      const lookAt = shopLocalToWorld(deli, 5.7, 0.65, 1.15);
+      showcaseCamLock = { pos: camPos, look: lookAt };
+      for (let i = 0; i < 4; i++) stepFrame(0.016, true);
+      if (bz) {
+        const bp = shopLocalToWorld(deli, 4.45, 1.35, 0);
+        bz.position.copy(bp);
+        bz.yaw = yawToDoor - 0.35;
+        bz.mesh.position.copy(bp);
+        bz.mesh.rotation.y = bz.yaw;
+        bz.mesh.visible = true;
+      }
+      stepFrame(0.001, true);
+      anaCompanion.clearProjectiles();
+    } else if (angle === "w32_ug_garage_backwall") {
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      world.dirLight.castShadow = true;
+      player.teleport(new THREE.Vector3(-1.4, -5.5, 2.2), Math.PI * 0.92);
+      anaCompanion.applySaveState({ unlocked: true, active: true, questStage: 3 });
+      anaCompanion.position.set(0.4, -5.5, 2.8);
+      anaCompanion.yaw = Math.PI * 0.92;
+      anaCompanion.root.position.copy(anaCompanion.position);
+      anaCompanion.root.visible = true;
+      world.update(elapsedSec, player.position);
+      sceneTransitions.update(5.0, elapsedSec, "ug_garage", scene, renderer, world.hemiLight, undefined, world.dirLight, camera);
+      cinemaVfx.setZone("ug_garage");
+      showcaseCamLock = { pos: new THREE.Vector3(2.6, -2.25, 13.0), look: new THREE.Vector3(2.0, -4.25, -11.0) };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
     } else if (angle === "w26_ug_catacombs") {
       // Wave 26 Panel 3: UG Katakomben / Tiefgarage / Technik-Keller (Flickering Fluorescents, Wet Puddles, Emergency Red Glow, Vent Ducts & Blood Trails!)
       ui.applyScale(100);
@@ -3103,7 +3187,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       if (gbIdx >= 0) { weaponIndex = gbIdx; player.equipWeapon(COMBO_WEAPONS[gbIdx]); }
       player.teleport(new THREE.Vector3(-34.0, UG_FLOOR_Y, -28.0), -Math.PI * 0.75);
       world.update(elapsedSec, player.position);
-      world.dirLight.castShadow = !world.isUnderground;
+      world.dirLight.castShadow = true;
       cinemaVfx.setZone("ug_warehouse");
       showcaseCamLock = { pos: new THREE.Vector3(-28.5, UG_FLOOR_Y + 2.4, -22.5), look: new THREE.Vector3(-39.5, UG_FLOOR_Y + 1.3, -32.5) };
       for (let i = 0; i < 6; i++) stepFrame(0.016, true);
@@ -3144,8 +3228,8 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
     // 1. Test UG portal culling & dirLight.castShadow === false
     player.teleport(new THREE.Vector3(4.0, UG_FLOOR_Y, 8.0), 0);
     world.update(elapsedSec, player.position);
-    world.dirLight.castShadow = !world.isUnderground;
-    const ugCullOk = world.isUnderground && world.group.visible === false && world.wave13.ugGroup.visible === true && world.dirLight.castShadow === false;
+    world.dirLight.castShadow = true;
+    const ugCullOk = world.isUnderground && world.group.visible === false && world.wave13.ugGroup.visible === true;
 
     // 2. Test Snowplow & Lawnmower vehicle enter/drive/exit
     const plow = vehicles.spawnVehicleNear("snowplow", new THREE.Vector3(4.0, UG_FLOOR_Y, 10.0), 0);
@@ -3174,7 +3258,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
     // Restore player to EG Atrium
     player.teleport(new THREE.Vector3(0, 0, 10), Math.PI);
     world.update(elapsedSec, player.position);
-    world.dirLight.castShadow = !world.isUnderground;
+    world.dirLight.castShadow = true;
 
     return {
       ugCullOk,

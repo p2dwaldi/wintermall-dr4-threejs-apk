@@ -124,11 +124,11 @@ export class CircularMallWorld {
     this.hemiLight = new THREE.HemisphereLight(0xffd89b, 0x1a2233, 0.24);
     this.group.add(this.hemiLight);
 
-    // Main skylight DirectionalLight with tight PCFSoftShadowMap frustum
+    // Main skylight DirectionalLight with 2048x2048 PCFSoftShadowMap frustum (attached to scene so UG also casts crisp directional shadows!)
     this.dirLight = new THREE.DirectionalLight(0xffcf94, 1.38);
     this.dirLight.position.set(16, 32, 12);
     this.dirLight.castShadow = true;
-    const shadowRes = isMobile ? 1024 : 2048;
+    const shadowRes = 2048;
     this.dirLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 85;
@@ -137,10 +137,10 @@ export class CircularMallWorld {
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.0003;
+    this.dirLight.shadow.bias = -0.00035;
     this.dirLight.shadow.normalBias = 0.025;
-    this.group.add(this.dirLight);
-    this.group.add(this.dirLight.target);
+    scene.add(this.dirLight);
+    scene.add(this.dirLight.target);
 
     // 5 static festive PointLights (leaves 1 slot for dynamic combat/weapon light = 6 max)
     const lightConfigs: { pos: [number, number, number]; color: number; intensity: number; dist: number }[] = [
@@ -375,7 +375,7 @@ export class CircularMallWorld {
       envMapIntensity: 0.35
     });
     const og1InnerBorderTop = new THREE.Mesh(
-      new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.08, 0.075, 5, 32),
+      new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.08, 0.075, 4, 24),
       contactAoTrimMat
     );
     og1InnerBorderTop.rotation.x = Math.PI / 2;
@@ -391,13 +391,13 @@ export class CircularMallWorld {
 
     // Balcony inner chrome rail & alpha-blended glass balustrade
     const railGlassGeo = ensureUV2(
-      new THREE.CylinderGeometry(BALCONY_INNER_RADIUS + 0.15, BALCONY_INNER_RADIUS + 0.15, 1.1, 40, 1, true)
+      new THREE.CylinderGeometry(BALCONY_INNER_RADIUS + 0.15, BALCONY_INNER_RADIUS + 0.15, 1.1, 28, 1, true)
     );
     const railGlass = new THREE.Mesh(railGlassGeo, glassMat);
     railGlass.position.y = OG1_HEIGHT + 0.55;
     this.group.add(railGlass);
 
-    const railTopGeo = ensureUV2(new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.15, 0.075, 5, 32));
+    const railTopGeo = ensureUV2(new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.15, 0.075, 4, 24));
     railTopGeo.rotateX(Math.PI / 2);
     const railTop = new THREE.Mesh(railTopGeo, chromeMat);
     railTop.position.y = OG1_HEIGHT + 1.12;
@@ -730,11 +730,57 @@ export class CircularMallWorld {
     }
 
     // Instanced rotunda pillars (1 DrawCall!)
-    const pillarGeo = ensureUV2(new THREE.CylinderGeometry(0.45, 0.52, 12.4, 12));
+    const pillarGeo = ensureUV2(new THREE.CylinderGeometry(0.45, 0.52, 12.4, 10));
     const pillarInst = new THREE.InstancedMesh(pillarGeo, plasterMat, colMatrices.length);
     colMatrices.forEach((m, idx) => pillarInst.setMatrixAt(idx, m));
+    pillarInst.castShadow = true;
     pillarInst.receiveShadow = true;
     this.group.add(pillarInst);
+
+    // Wave 32 (Nora Fix #3): Architectural Cornice Molding + Recessed Warm Downlight Ring along OG1 Upper Concrete Band (+2 DC instanced!)
+    {
+      const corniceMat = new THREE.MeshStandardMaterial({
+        color: 0x252c38,
+        roughness: 0.42,
+        metalness: 0.68,
+        envMapIntensity: 1.15,
+      });
+      const corniceGeo = ensureUV2(new THREE.BoxGeometry(wallSegW - 0.15, 0.34, 0.52));
+      const corniceInst = new THREE.InstancedMesh(corniceGeo, corniceMat, wallSegments * 2);
+      corniceInst.name = "wave32_og1_upper_cornice_molding";
+      const downlightMat = new THREE.MeshStandardMaterial({
+        color: 0xfff3dc,
+        emissive: 0xffd28c,
+        emissiveIntensity: 0.85,
+        roughness: 0.25,
+      });
+      const downlightGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.06, 6);
+      const downlightInst = new THREE.InstancedMesh(downlightGeo, downlightMat, wallSegments * 2);
+      downlightInst.name = "wave32_og1_upper_downlight_ring";
+      let ci = 0;
+      let di = 0;
+      for (let i = 0; i < wallSegments; i++) {
+        const midA = i * segArc;
+        for (const cy of [10.45, 11.75]) {
+          dummy.position.set(Math.cos(midA) * (ATRIUM_RADIUS - 0.48), cy, Math.sin(midA) * (ATRIUM_RADIUS - 0.48));
+          dummy.rotation.set(0, -midA + Math.PI / 2, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          corniceInst.setMatrixAt(ci++, dummy.matrix);
+        }
+        for (const off of [-0.28, 0.28]) {
+          const da = midA + off * segArc;
+          dummy.position.set(Math.cos(da) * (ATRIUM_RADIUS - 0.82), 10.30, Math.sin(da) * (ATRIUM_RADIUS - 0.82));
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          downlightInst.setMatrixAt(di++, dummy.matrix);
+        }
+      }
+      corniceInst.instanceMatrix.needsUpdate = true;
+      downlightInst.instanceMatrix.needsUpdate = true;
+      this.group.add(corniceInst, downlightInst);
+    }
 
     // === WAVE 29: Architectural Micro-Detail & DR4 Blackest-Friday Outbreak Storytelling ===
     {
@@ -745,9 +791,9 @@ export class CircularMallWorld {
         metalness: 0.82,
         envMapIntensity: 1.35,
       });
-      const collarA = new THREE.CylinderGeometry(0.62, 0.70, 0.22, 8);
+      const collarA = new THREE.CylinderGeometry(0.62, 0.70, 0.22, 6);
       collarA.translate(0, 0.11, 0);
-      const collarB = new THREE.CylinderGeometry(0.75, 0.79, 0.10, 8);
+      const collarB = new THREE.CylinderGeometry(0.75, 0.79, 0.10, 6);
       collarB.translate(0, -0.05, 0);
       const cPos: number[] = [], cNorm: number[] = [], cUv: number[] = [];
       for (const part of [collarA, collarB]) {
@@ -909,11 +955,11 @@ export class CircularMallWorld {
 
       // 4. Overturned Mall Stanchions & Velvet Crowd-Control Ropes (+1 DC InstancedMesh, vertex-colored!)
       const stParts: { geo: THREE.BufferGeometry; col: [number, number, number] }[] = [];
-      const stBase = new THREE.CylinderGeometry(0.18, 0.20, 0.06, 10);
+      const stBase = new THREE.CylinderGeometry(0.18, 0.20, 0.06, 6);
       stBase.translate(0, 0.03, 0);
-      const stPole = new THREE.CylinderGeometry(0.032, 0.036, 0.94, 8);
+      const stPole = new THREE.CylinderGeometry(0.032, 0.036, 0.94, 5);
       stPole.translate(0, 0.50, 0);
-      const stFinial = new THREE.SphereGeometry(0.056, 8, 6);
+      const stFinial = new THREE.SphereGeometry(0.056, 5, 4);
       stFinial.translate(0, 1.00, 0);
       const ropeCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0.04, 0.88, 0),
@@ -988,8 +1034,8 @@ export class CircularMallWorld {
       ];
       const flareBodyGeo = new THREE.CylinderGeometry(0.032, 0.036, 0.34, 8);
       flareBodyGeo.rotateZ(Math.PI * 0.48);
-      const flareTipGeo = new THREE.SphereGeometry(0.078, 8, 6);
-      flareTipGeo.translate(0.18, 0.02, 0);
+      const flareTipGeo = new THREE.SphereGeometry(0.048, 8, 6);
+      flareTipGeo.translate(0.18, 0.018, 0);
       const flPos: number[] = [], flNorm: number[] = [];
       for (const fg of [flareBodyGeo, flareTipGeo]) {
         const ng = fg.index ? fg.toNonIndexed() : fg;
@@ -1005,22 +1051,22 @@ export class CircularMallWorld {
       flareGeo.setAttribute("position", new THREE.Float32BufferAttribute(flPos, 3));
       flareGeo.setAttribute("normal", new THREE.Float32BufferAttribute(flNorm, 3));
       const flareMat = new THREE.MeshStandardMaterial({
-        color: 0xffd6cc,
-        emissive: 0xff2618,
-        emissiveIntensity: 2.35,
-        roughness: 0.25,
-        metalness: 0.1,
+        color: 0x3a1210,
+        emissive: 0xd82414,
+        emissiveIntensity: 1.05,
+        roughness: 0.42,
+        metalness: 0.08,
       });
       const flareInst = new THREE.InstancedMesh(flareGeo, flareMat, atriumFlarePos.length);
       flareInst.name = "wave29_atrium_emergency_flares";
 
-      const flareBounceGeo = new THREE.PlaneGeometry(3.8, 3.8);
+      const flareBounceGeo = new THREE.PlaneGeometry(2.2, 2.2);
       flareBounceGeo.rotateX(-Math.PI / 2);
       const flareBounceMat = new THREE.MeshBasicMaterial({
         map: getFlareFloorBounceTexture(),
-        color: 0xff3b24,
+        color: 0xb81a10,
         transparent: true,
-        opacity: 0.68,
+        opacity: 0.28,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -1144,7 +1190,7 @@ export class CircularMallWorld {
     // Wave 25 (Nora Veto #3): Iconic Real Megaplex Shopping-Center Steel Truss Glass Skylight Dome Overhead!
     // Springing cleanly from upper cornice y=11.8 up to apex y=19.8 so steel truss grid is clearly visible in Atrium!
     const domeGlassGeo = ensureUV2(
-      new THREE.SphereGeometry(ATRIUM_RADIUS + 0.2, 20, 8, 0, Math.PI * 2, 0, Math.PI * 0.42)
+      new THREE.SphereGeometry(ATRIUM_RADIUS + 0.2, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.42)
     );
     const domeGlass = new THREE.Mesh(domeGlassGeo, this.makeAlphaGlassMat(0x6c96c8, 0.20));
     domeGlass.position.y = 11.4;
@@ -1158,7 +1204,7 @@ export class CircularMallWorld {
       metalness: 0.84,
       envMapIntensity: 1.2,
     });
-    const ribGeo = ensureUV2(new THREE.TorusGeometry(ATRIUM_RADIUS - 0.2, 0.30, 4, 20, Math.PI));
+    const ribGeo = ensureUV2(new THREE.TorusGeometry(ATRIUM_RADIUS - 0.2, 0.30, 4, 14, Math.PI));
     const ribInst = new THREE.InstancedMesh(ribGeo, steelTrussMat, 8);
     for (let i = 0; i < 8; i++) {
       dummy.position.set(0, 11.5, 0);
@@ -1224,6 +1270,32 @@ export class CircularMallWorld {
     }
     this.group.add(stepEdgeInst);
 
+    // Wave 32 (Nora Fix #3): Lit architectural service/shutter wall backing behind EG escalators (+1 DC instanced, closes dark holes!)
+    {
+      const backWallMat = new THREE.MeshStandardMaterial({
+        color: 0x343c48,
+        roughness: 0.72,
+        metalness: 0.32,
+        emissive: 0x242018,
+        emissiveIntensity: 0.34,
+      });
+      const backWallGeo = ensureUV2(new THREE.BoxGeometry(5.6, 4.6, 0.32));
+      const backWallInst = new THREE.InstancedMesh(backWallGeo, backWallMat, STAIR_RAMPS.length);
+      backWallInst.name = "wave32_escalator_lit_backing";
+      STAIR_RAMPS.forEach((ramp, i) => {
+        const a = ramp.angle;
+        const br = ramp.rMax + 0.35;
+        dummy.position.set(Math.cos(a) * br, 2.3, Math.sin(a) * br);
+        dummy.rotation.set(0, -a + Math.PI / 2, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        backWallInst.setMatrixAt(i, dummy.matrix);
+      });
+      backWallInst.instanceMatrix.needsUpdate = true;
+      backWallInst.receiveShadow = true;
+      this.group.add(backWallInst);
+    }
+
     // Raise & slim the 8 Hanging Black Friday Sale Banners (y=9.4, 2.2x2.8m) so OG1 balcony sightline is 100% unobstructed
     const bannerMat = this.makePBRMat("festiveBanner", 1, 1, {
       roughness: 0.78,
@@ -1280,7 +1352,7 @@ export class CircularMallWorld {
 
     // Wave 31: Subtle warm blooming micro-fairy halo fitted closely to Lena's sculpted 4.74m x 9.02m AAA Hero Tree (+1 DC, saves 1 DC!)
     {
-      const fairyCount = 64;
+      const fairyCount = 32;
       const fairyGeo = new THREE.OctahedronGeometry(0.056, 0);
       const fairyMat = new THREE.MeshStandardMaterial({
         color: 0xfff0cc,
@@ -1336,6 +1408,15 @@ export class CircularMallWorld {
             }
           }
         });
+        // Lean 1-DC 48-tri conical shadow caster inside Hero Tree so it casts a crisp directional shadow on Atrium terrazzo within tri budget!
+        const shadowProxy = new THREE.Mesh(
+          new THREE.ConeGeometry(2.35, 8.6, 8),
+          new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })
+        );
+        shadowProxy.position.set(0, 4.4, 0);
+        shadowProxy.castShadow = true;
+        shadowProxy.receiveShadow = false;
+        treeRoot.add(shadowProxy);
         this.group.add(treeRoot);
         this.indoorCoreObjects.push(treeRoot);
       },
@@ -1397,7 +1478,7 @@ export class CircularMallWorld {
       roughness: 0.22,
       metalness: 0.1
     });
-    const ringBulbs = 48;
+    const ringBulbs = 28;
     const dummy = new THREE.Object3D();
     this.fairyMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, ringBulbs);
     const warmGold = new THREE.Color(0xffd275);
@@ -1426,7 +1507,7 @@ export class CircularMallWorld {
       { x: -5.4, z: 5.2, rotX: -0.13, rotZ: 0.14, scX: 0.88, scZ: 0.88 },
       { x: 5.6, z: 5.8, rotX: -0.12, rotZ: -0.14, scX: 0.92, scZ: 0.92 },
     ];
-    const geo = new THREE.CylinderGeometry(2.0, 4.4, 17.5, 12, 1, true);
+    const geo = new THREE.CylinderGeometry(2.0, 4.4, 17.5, 8, 1, true);
     const phases = new Float32Array(configs.length);
     for (let i = 0; i < configs.length; i++) phases[i] = i * 0.21;
     geo.setAttribute("aPhase", new THREE.InstancedBufferAttribute(phases, 1));
@@ -2054,21 +2135,7 @@ export class CircularMallWorld {
     this.snowMotes.frustumCulled = false;
     this.group.add(this.snowMotes);
 
-    // B. Warm draped golden fairy-light garlands along 2F (OG1) balcony railing
-    const garlandCount = 144;
-    const garlandGeo = new THREE.OctahedronGeometry(0.075, 0);
-    const garlandMat = new THREE.MeshBasicMaterial({ color: 0xffd275 });
-    const garlandMesh = new THREE.InstancedMesh(garlandGeo, garlandMat, garlandCount);
-    for (let i = 0; i < garlandCount; i++) {
-      const a = (i / garlandCount) * Math.PI * 2;
-      const drape = Math.sin(a * 18) * 0.16;
-      _p.set(Math.cos(a) * (BALCONY_INNER_RADIUS + 0.12), 5.25 - Math.abs(drape), Math.sin(a) * (BALCONY_INNER_RADIUS + 0.12));
-      _q.identity();
-      _s.setScalar(0.85 + (i % 3) * 0.22);
-      _m.compose(_p, _q, _s);
-      garlandMesh.setMatrixAt(i, _m);
-    }
-    this.group.add(garlandMesh);
+    // B. Wave 32: Removed redundant octahedron garlandMesh (OG1 balustrade already has Wave-31 swags + fairyMesh, -1 DC & -1,152 tris!)
 
     // C. Instanced Mall Benches (ring around Atrium + wings)
     const benchCoords: { x: number; z: number; rot: number }[] = [
@@ -2108,63 +2175,59 @@ export class CircularMallWorld {
 
     // D. Wave 24 Anti-Plastic Rule #3: Removed archaic solid-box procedural carts (replaced by Mila's sculpted wireframe prop_shopping_cart.glb, -2 DC!)
 
-    // E. Potted Snow-Dusted Pine Planters around Atrium & Wings
-    const planterSpots: [number, number][] = [];
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + 0.18;
-      planterSpots.push([Math.cos(a) * 18.8, Math.sin(a) * 18.8]);
-    }
-    const potGeo = ensureUV2(new THREE.CylinderGeometry(0.52, 0.42, 0.62, 10));
-    const pineGeo = ensureUV2(new THREE.ConeGeometry(0.76, 1.85, 8));
-    const snowGeoTop = ensureUV2(new THREE.ConeGeometry(0.42, 0.65, 8));
-    const pots = new THREE.InstancedMesh(potGeo, woodMat, planterSpots.length);
-    const pines = new THREE.InstancedMesh(pineGeo, pineMat, planterSpots.length);
-    const snowCaps = new THREE.InstancedMesh(snowGeoTop, snowCapMat, planterSpots.length);
-    pines.castShadow = false;
-    planterSpots.forEach(([px, pz], i) => {
-      _q.identity();
-      _s.set(1, 1, 1);
-      _p.set(px, 0.31, pz);
-      _m.compose(_p, _q, _s);
-      pots.setMatrixAt(i, _m);
-      _p.set(px, 1.48, pz);
-      _m.compose(_p, _q, _s);
-      pines.setMatrixAt(i, _m);
-      _p.set(px, 2.12, pz);
-      _m.compose(_p, _q, _s);
-      snowCaps.setMatrixAt(i, _m);
-      this.contactShadowInstances.push({ x: px, y: 0.015, z: pz, sx: 1.5, sz: 1.5 });
+    // E. Wave 32: Replaced archaic primitive cone mini-trees with 2x Lena sculpted alpha-needle prop_potted_mini_tree_aaa.glb (Instanced = 3 DC!)
+    const miniTreeSpots: [number, number, number][] = [
+      [Math.cos(0.48) * 16.4, Math.sin(0.48) * 16.4, 0.4],
+      [Math.cos(2.62) * 16.4, Math.sin(2.62) * 16.4, 2.3],
+    ];
+    miniTreeSpots.forEach(([px, pz]) => {
+      this.contactShadowInstances.push({ x: px, y: 0.015, z: pz, sx: 1.45, sz: 1.45 });
     });
-    this.group.add(pots, pines, snowCaps);
+    new GLTFLoader().load("/models/props/prop_potted_mini_tree_aaa.glb", (gltf) => {
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+      const meshes: THREE.Mesh[] = [];
+      root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+      const dObj = new THREE.Object3D();
+      const locM = new THREE.Matrix4();
+      const finM = new THREE.Matrix4();
+      meshes.forEach((src, mIdx) => {
+        ensureUV2(src.geometry);
+        const mats = Array.isArray(src.material) ? src.material : [src.material];
+        for (const mt of mats) {
+          const std = mt as THREE.MeshStandardMaterial;
+          if (std && std.isMeshStandardMaterial) {
+            const phys = std as THREE.MeshPhysicalMaterial;
+            if ("transmission" in phys && phys.transmission > 0) phys.transmission = 0;
+            std.envMapIntensity = 1.05;
+            if (std.emissive && (std.emissive.r > 0.05 || std.emissive.g > 0.05 || std.emissive.b > 0.05)) {
+              std.emissiveIntensity = Math.min(0.42, std.emissiveIntensity || 0.38);
+            }
+          }
+        }
+        locM.copy(src.matrixWorld);
+        const inst = new THREE.InstancedMesh(src.geometry, src.material, miniTreeSpots.length);
+        inst.name = `wave32_potted_mini_tree_aaa_${mIdx}`;
+        inst.castShadow = false;
+        inst.receiveShadow = true;
+        miniTreeSpots.forEach(([px, pz, ry], i) => {
+          dObj.position.set(px, 0, pz);
+          dObj.rotation.set(0, ry, 0);
+          dObj.scale.set(1.08, 1.08, 1.08);
+          dObj.updateMatrix();
+          finM.multiplyMatrices(dObj.matrix, locM);
+          inst.setMatrixAt(i, finM);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        this.group.add(inst);
+        this.indoorCoreObjects.push(inst);
+      });
+    }, undefined, () => {});
 
-    // F. Holiday Kiosks / Stalls (4 festive booths around outer Atrium)
-    const kioskAngles = [0.55, 2.25, 3.85, 5.45];
-    const kioskCounterGeo = ensureUV2(new THREE.BoxGeometry(3.2, 1.05, 1.6));
-    const kioskRoofGeo = ensureUV2(new THREE.ConeGeometry(2.35, 0.95, 4));
-    const kiosks = new THREE.InstancedMesh(kioskCounterGeo, woodMat, kioskAngles.length);
-    const kioskRoofs = new THREE.InstancedMesh(kioskRoofGeo, giftRedMat, kioskAngles.length);
-    kiosks.castShadow = false;
-    kioskRoofs.castShadow = false;
-    kioskAngles.forEach((a, i) => {
-      const kx = Math.cos(a) * 15.2;
-      const kz = Math.sin(a) * 15.2;
-      _e.set(0, -a + Math.PI * 0.5, 0);
-      _q.setFromEuler(_e);
-      _s.set(1, 1, 1);
-      _p.set(kx, 0.525, kz);
-      _m.compose(_p, _q, _s);
-      kiosks.setMatrixAt(i, _m);
-      _e.set(0, -a + Math.PI * 0.25, 0);
-      _q.setFromEuler(_e);
-      _p.set(kx, 2.65, kz);
-      _m.compose(_p, _q, _s);
-      kioskRoofs.setMatrixAt(i, _m);
-      this.contactShadowInstances.push({ x: kx, y: 0.015, z: kz, sx: 3.6, sz: 2.1 });
-    });
-    this.group.add(kiosks, kioskRoofs);
+    // F. Wave 32: Removed archaic box+cone procedural holiday kiosks (-2 DC, cleaner sightlines to walkable shops!)
 
     // G. Wave 24 Anti-Plastic Rule #3: Crisp Wrapped Gift Parcels & Tapered Paper Shopping Bags (0 giant cubes!)
-    const clutterCount = 26;
+    const clutterCount = 10;
     const boxGeo = ensureUV2(new THREE.BoxGeometry(0.34, 0.24, 0.30));
     const parcelMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -2298,42 +2361,7 @@ export class CircularMallWorld {
     }
     this.group.add(tornPapers);
 
-    // J. Wave 9 Cinema Lookdev: Festive Evergreen Swags + Gleaming Metallic Crimson (#A81C24) & Gold (#C9A66B) OG1 Baubles (2 DrawCalls!)
-    const garlandSegs = 64;
-    const swagPineMat = this.makePBRMat("pineFoliage", 1, 1, { color: 0x1e603b, roughness: 0.68, envMapIntensity: 1.1 });
-    const evergreenGarlandGeo = ensureUV2(new THREE.SphereGeometry(0.18, 6, 4));
-    const evergreenGarlandMesh = new THREE.InstancedMesh(evergreenGarlandGeo, swagPineMat, garlandSegs);
-    const baubleGeo = new THREE.SphereGeometry(0.135, 8, 6);
-    const baubleMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      metalness: 0.82,
-      roughness: 0.22,
-      envMapIntensity: 1.75
-    });
-    const garlandBaubles = new THREE.InstancedMesh(baubleGeo, baubleMat, garlandSegs);
-    const colCrimson = new THREE.Color(0xa81c24);
-    const colGold = new THREE.Color(0xc9a66b);
-    const garlandR = BALCONY_INNER_RADIUS + 0.04;
-    for (let i = 0; i < garlandSegs; i++) {
-      const a = (i / garlandSegs) * Math.PI * 2;
-      // Scalloped Christmas garland swags every 8 segments
-      const swag = Math.abs(Math.sin((i / garlandSegs) * Math.PI * 8));
-      const gy = OG1_HEIGHT + 0.96 - swag * 0.42;
-      _q.identity();
-      _s.set(1.25, 0.72, 1.05);
-      _p.set(Math.cos(a) * garlandR, gy, Math.sin(a) * garlandR);
-      _m.compose(_p, _q, _s);
-      evergreenGarlandMesh.setMatrixAt(i, _m);
-
-      const bScale = 0.88 + (i % 3) * 0.14;
-      _s.setScalar(bScale);
-      _p.set(Math.cos(a) * (garlandR - 0.16), gy - 0.08, Math.sin(a) * (garlandR - 0.16));
-      _m.compose(_p, _q, _s);
-      garlandBaubles.setMatrixAt(i, _m);
-      garlandBaubles.setColorAt(i, i % 2 === 0 ? colCrimson : colGold);
-    }
-    if (garlandBaubles.instanceColor) garlandBaubles.instanceColor.needsUpdate = true;
-    this.group.add(evergreenGarlandMesh, garlandBaubles);
+    // J. Wave 32: Removed redundant Wave-9 sphere garlands & baubles (OG1 already has Wave-31 swags & bows, -2 DC & -8,192 tris!)
 
     // K. Vivid Illuminated Shop Fascia Signs for all 8 Named Shops (1 Shared Atlas = 1 DrawCall!)
     this.buildIlluminatedShopFasciaSigns();
@@ -2599,8 +2627,13 @@ export class CircularMallWorld {
     const texelSize = 48 / this.dirLight.shadow.mapSize.x;
     const sx = Math.round(playerPos.x / texelSize) * texelSize;
     const sz = Math.round(playerPos.z / texelSize) * texelSize;
-    this.dirLight.target.position.set(sx, 0, sz);
-    this.dirLight.position.set(sx + 18, 34, sz + 14);
+    if (this.isUnderground) {
+      this.dirLight.target.position.set(sx, -5.5, sz);
+      this.dirLight.position.set(sx + 9, 10.5, sz + 7);
+    } else {
+      this.dirLight.target.position.set(sx, 0, sz);
+      this.dirLight.position.set(sx + 18, 34, sz + 14);
+    }
     this.dirLight.target.updateMatrixWorld();
 
     // Soft cold winter moonlight fill outdoors (Parking Lot / Film Backlot / Holiday Market) without extra lights

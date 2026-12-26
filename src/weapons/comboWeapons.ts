@@ -420,7 +420,7 @@ const HERO_WEAPON_URLS: Record<string, string> = {
   tesla_axe: "./models/weapons/tesla_axe.glb",
   frost_halberd: "./models/weapons/frost_halberd.glb",
   plasma_katana: "./models/weapons/plasma_katana.glb",
-  sledge_grenade: "./models/weapons/sledge_grenade.glb",
+  sledge_grenade: "./models/weapons/weapon_sledgehammer_aaa.glb",
   volt_spear: "./models/weapons/volt_spear.glb",
   holiday_wreath_saw: "./models/weapons/holiday_wreath_saw.glb",
   thermite_scythe: "./models/weapons/thermite_scythe.glb",

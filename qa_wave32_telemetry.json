@@ -1,0 +1,243 @@
+{
+  "wave": 32,
+  "timestamp": "2026-12-26T13:05:01.414Z",
+  "wave32Pass": true,
+  "modelsOk": true,
+  "maxDC": 246,
+  "maxTris": 132940,
+  "budget": {
+    "maxDC": 250,
+    "maxTris": 135000
+  },
+  "budgetViolations": [],
+  "zoneBudgets": {
+    "atrium": {
+      "dc": 246,
+      "tris": 132940
+    },
+    "atrium_OG1": {
+      "dc": 187,
+      "tris": 101236
+    },
+    "santa_plaza": {
+      "dc": 151,
+      "tris": 75204
+    },
+    "food_court": {
+      "dc": 173,
+      "tris": 96907
+    },
+    "medieval_wing": {
+      "dc": 127,
+      "tris": 71545
+    },
+    "security_shelter": {
+      "dc": 194,
+      "tris": 91888
+    },
+    "shopping_gallery": {
+      "dc": 245,
+      "tris": 124010
+    },
+    "parking_lot": {
+      "dc": 174,
+      "tris": 92564
+    },
+    "biohazard_checkpoint": {
+      "dc": 187,
+      "tris": 94774
+    },
+    "doomsday_bunker": {
+      "dc": 150,
+      "tris": 83779
+    },
+    "radar_armored_convoy": {
+      "dc": 194,
+      "tris": 99430
+    },
+    "ferris_wheel_ruin": {
+      "dc": 204,
+      "tris": 101237
+    },
+    "backhouse_corridor": {
+      "dc": 116,
+      "tris": 54498
+    },
+    "loading_dock": {
+      "dc": 88,
+      "tris": 39828
+    },
+    "ug_garage": {
+      "dc": 122,
+      "tris": 36698
+    },
+    "ug_utility": {
+      "dc": 93,
+      "tris": 20878
+    },
+    "ug_warehouse": {
+      "dc": 79,
+      "tris": 20025
+    },
+    "ug_secret_stash": {
+      "dc": 47,
+      "tris": 10235
+    }
+  },
+  "prodQaHookProof": {
+    "hostname": "localhost",
+    "qaHookType": "undefined",
+    "hasSetPlayerId": false,
+    "hasVignette": true
+  },
+  "distHasQaHookAssign": false,
+  "distHasLocalhostBypass": false,
+  "distHasGmSelfElevate": false,
+  "hudScale150Proof": {
+    "viewport": {
+      "width": 915,
+      "height": 412
+    },
+    "cssScale": 1.5,
+    "overlaps": 0,
+    "clips": 0,
+    "rects": [
+      {
+        "sel": ".wm-tl",
+        "left": 10,
+        "top": 6,
+        "right": 253,
+        "bottom": 92
+      },
+      {
+        "sel": ".wm-tc",
+        "left": 380,
+        "top": 6,
+        "right": 621,
+        "bottom": 65
+      },
+      {
+        "sel": ".wm-tr",
+        "left": 791,
+        "top": 6,
+        "right": 905,
+        "bottom": 120
+      },
+      {
+        "sel": ".wm-bl",
+        "left": 10,
+        "top": 322,
+        "right": 320,
+        "bottom": 406
+      }
+    ]
+  },
+  "pauseLegendProof": {
+    "legendVisible": true,
+    "rowCount": 10,
+    "hasEszett": false,
+    "hasBrand": false,
+    "panelFitsViewport": true
+  },
+  "sceneAudit": {
+    "transmissionCount": 0,
+    "weaponCount": 25,
+    "uniqueSpawnedArchetypes": 25,
+    "hasFlammenschwertFire": true,
+    "loadedHeroWeaponGLBs": 25
+  },
+  "zeroCheck": {
+    "touchElementsCount": 0,
+    "hasVibrationCalls": false,
+    "brandNamesInUI": []
+  },
+  "hasEszettInUI": false,
+  "wave18Persist": {
+    "brokenBeforeSave": [
+      0
+    ],
+    "brokenAfterReload": [
+      0
+    ],
+    "cratePersisted": true,
+    "staffModelsOk": true
+  },
+  "wave19Systems": {
+    "hasUgBlackout": true,
+    "hasFerrisFlare": true,
+    "fuseCount": 3,
+    "flareCount": 1,
+    "choirCount": 9,
+    "confettiVisible": true,
+    "gmAuthorizedDefault": false
+  },
+  "wave28Camera": {
+    "walkFov": 58,
+    "sprintFov": 64.95,
+    "shoulderOffset": 0.52,
+    "collisionPullIn": 0.719,
+    "punchMag": 0.0632,
+    "bloomThreshold": 0.9,
+    "bloomStrength": 0.36,
+    "msaaSamples": 4
+  },
+  "walkableShopsOk": true,
+  "walkableShopsTest": {
+    "shopCount": 6,
+    "results": [
+      {
+        "shopId": "hardware",
+        "insideShop": true,
+        "detectedShopId": "hardware",
+        "detectedShopTitle": "WINTER HARDWARE",
+        "pos": [
+          25.5,
+          5.5,
+          14.73
+        ],
+        "backWallBlocked": true
+      },
+      {
+        "shopId": "toys",
+        "insideShop": true,
+        "detectedShopId": "toys",
+        "detectedShopTitle": "TOY EMPORIUM",
+        "pos": [
+          14.73,
+          5.5,
+          25.5
+        ],
+        "backWallBlocked": true
+      },
+      {
+        "shopId": "deli",
+        "insideShop": true,
+        "detectedShopId": "deli",
+        "detectedShopTitle": "BUTCHER & DELI",
+        "pos": [
+          14.73,
+          0,
+          25.5
+        ],
+        "backWallBlocked": true
+      },
+      {
+        "shopId": "pharmacy",
+        "insideShop": true,
+        "detectedShopId": "pharmacy",
+        "detectedShopTitle": "HOLIDAY PHARMACY",
+        "pos": [
+          -14.73,
+          0,
+          -25.5
+        ],
+        "backWallBlocked": true
+      }
+    ]
+  },
+  "errors": {
+    "consoleErrors": [],
+    "pageErrors": [],
+    "prodErrors": []
+  }
+}

@@ -1823,24 +1823,10 @@ export function getUgParkingMarkingsTexture(): THREE.CanvasTexture {
   for (let y = 52; y < 480; y += 92) {
     ctx.fillRect(249, y, 14, 54);
   }
-  ctx.fillStyle = "rgba(232, 236, 240, 0.76)";
-  ctx.font = "900 44px system-ui, -apple-system, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("B1 · AUSFAHRT", 256, 140);
-  ctx.beginPath();
-  ctx.moveTo(256, 210);
-  ctx.lineTo(318, 286);
-  ctx.lineTo(280, 286);
-  ctx.lineTo(280, 392);
-  ctx.lineTo(232, 392);
-  ctx.lineTo(232, 286);
-  ctx.lineTo(194, 286);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "rgba(228, 174, 62, 0.78)";
-  ctx.font = "800 32px system-ui, -apple-system, sans-serif";
-  ctx.fillText("LAGER  →", 256, 456);
+  // Wave 32 (Nora Fix #4): Removed tiled AUSFAHRT/LAGER text from repeating parking stall texture!
+  // Clean parking bay divider T-bars & subtle oil-scuff wheel tracks only; AUSFAHRT & LAGER are single world-space decals.
+  ctx.fillStyle = "rgba(222, 226, 232, 0.45)";
+  ctx.fillRect(18, 486, 476, 12);
   ctx.globalCompositeOperation = "destination-out";
   for (let i = 0; i < 160; i++) {
     const cx = (i * 97) % 512;
@@ -2227,5 +2213,242 @@ export function getStorefrontInteriorAtlasTexture(): THREE.CanvasTexture {
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   _storefrontAtlasTex = tex;
+  return tex;
+}
+
+// === WAVE 32 (Nora Fix #4): Exact Single World-Space UG Floor Stencil Decals (ZERO 3x tiling!) ===
+const ugFloorDecalCache: Partial<Record<"ausfahrt" | "lager", THREE.CanvasTexture>> = {};
+export function getUgFloorTextDecalTexture(kind: "ausfahrt" | "lager"): THREE.CanvasTexture {
+  if (ugFloorDecalCache[kind]) return ugFloorDecalCache[kind]!;
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, 512, 512);
+
+  if (kind === "ausfahrt") {
+    // Crisp distressed white AUSFAHRT + bold upward arrow
+    ctx.fillStyle = "rgba(232, 236, 240, 0.86)";
+    ctx.beginPath();
+    ctx.moveTo(256, 62);
+    ctx.lineTo(352, 186);
+    ctx.lineTo(294, 186);
+    ctx.lineTo(294, 326);
+    ctx.lineTo(218, 326);
+    ctx.lineTo(218, 186);
+    ctx.lineTo(160, 186);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = "900 68px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("AUSFAHRT", 256, 412);
+    ctx.fillStyle = "rgba(226, 172, 54, 0.82)";
+    ctx.fillRect(68, 462, 376, 12);
+  } else {
+    // Crisp amber LAGER -> arrow
+    ctx.fillStyle = "rgba(234, 178, 58, 0.88)";
+    ctx.font = "900 76px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("LAGER", 256, 170);
+    ctx.beginPath();
+    ctx.moveTo(430, 310);
+    ctx.lineTo(310, 232);
+    ctx.lineTo(310, 278);
+    ctx.lineTo(96, 278);
+    ctx.lineTo(96, 342);
+    ctx.lineTo(310, 342);
+    ctx.lineTo(310, 388);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Distressed concrete tire wear scuffing
+  ctx.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 140; i++) {
+    const cx = (i * 113 + 37) % 512;
+    const cy = (i * 179 + 19) % 512;
+    ctx.fillStyle = "rgba(0,0,0," + (0.14 + (i % 4) * 0.12).toFixed(2) + ")";
+    ctx.fillRect(cx, cy, 7 + (i % 16), 5 + (i % 11));
+  }
+  ctx.globalCompositeOperation = "source-over";
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  ugFloorDecalCache[kind] = tex;
+  return tex;
+}
+
+// === WAVE 32 (Nora Fix #3): 3x2 Walkable Shop Themed Interior Wall Atlas (1024x1024, 1 DC for all 6 shops!) ===
+// Col 0 Row 0: hardware (dark workshop pegboard/concrete) | Col 1 Row 0: toys (warm festive wainscoting + colorful accent) | Col 2 Row 0: sports (alpine timber slat paneling)
+// Col 0 Row 1: fashion (warm Nordic boutique wood/plaster) | Col 1 Row 1: deli (clean white/slate subway tile + dark dado) | Col 2 Row 1: pharmacy (clean clinical medical paneling)
+let _walkableShopWallAtlas: THREE.CanvasTexture | null = null;
+export function getWalkableShopWallAtlasTexture(): THREE.CanvasTexture {
+  if (_walkableShopWallAtlas) return _walkableShopWallAtlas;
+  const W = 1024;
+  const H = 1024;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d")!;
+  const tw = W / 3;
+  const th = H / 2;
+
+  const paintPanel = (col: number, row: number, fn: (x0: number, y0: number, w: number, h: number) => void) => {
+    const x0 = col * tw;
+    const y0 = row * th;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, y0, tw, th);
+    ctx.clip();
+    fn(x0, y0, tw, th);
+    // Subtle ceiling cornice shadow + floor baseboard AO gradient
+    const topAO = ctx.createLinearGradient(0, y0, 0, y0 + th * 0.14);
+    topAO.addColorStop(0, "rgba(8,10,14,0.52)");
+    topAO.addColorStop(1, "rgba(8,10,14,0)");
+    ctx.fillStyle = topAO;
+    ctx.fillRect(x0, y0, tw, th * 0.14);
+    const botAO = ctx.createLinearGradient(0, y0 + th * 0.84, 0, y0 + th);
+    botAO.addColorStop(0, "rgba(8,10,14,0)");
+    botAO.addColorStop(1, "rgba(8,10,14,0.58)");
+    ctx.fillStyle = botAO;
+    ctx.fillRect(x0, y0 + th * 0.84, tw, th * 0.16);
+    ctx.restore();
+  };
+
+  // 0: WINTER HARDWARE (col 0, row 0) — dark workshop concrete + steel pegboard grid + orange safety stripe
+  paintPanel(0, 0, (x0, y0, w, h) => {
+    ctx.fillStyle = "#3a3f47";
+    ctx.fillRect(x0, y0, w, h);
+    // Upper concrete blocks
+    ctx.strokeStyle = "rgba(20,22,26,0.45)";
+    ctx.lineWidth = 2;
+    for (let y = y0; y < y0 + h * 0.35; y += 34) {
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); ctx.stroke();
+    }
+    // Mid dark steel pegboard panel
+    ctx.fillStyle = "#262b33";
+    ctx.fillRect(x0, y0 + h * 0.24, w, h * 0.50);
+    ctx.fillStyle = "#14171c";
+    for (let py = y0 + h * 0.27; py < y0 + h * 0.72; py += 16) {
+      for (let px = x0 + 10; px < x0 + w - 8; px += 16) {
+        ctx.fillRect(px, py, 4, 4);
+      }
+    }
+    // Safety orange & steel dado rail
+    ctx.fillStyle = "#c85a1c";
+    ctx.fillRect(x0, y0 + h * 0.74, w, 12);
+    ctx.fillStyle = "#2f333a";
+    ctx.fillRect(x0, y0 + h * 0.77, w, h * 0.23);
+  });
+
+  // 1: TOY EMPORIUM (col 1, row 0) — warm cream upper wall, festive red-gold-teal accent stripes & wood dado
+  paintPanel(1, 0, (x0, y0, w, h) => {
+    ctx.fillStyle = "#d9c8ae";
+    ctx.fillRect(x0, y0, w, h);
+    ctx.fillStyle = "#9e2b33";
+    ctx.fillRect(x0, y0 + h * 0.14, w, 22);
+    ctx.fillStyle = "#d6a43e";
+    ctx.fillRect(x0, y0 + h * 0.185, w, 9);
+    // Painted vertical playful paneling strips
+    const cols = ["#b83a42", "#2b6b56", "#d49c36", "#3a628c"];
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = cols[i % cols.length];
+      ctx.globalAlpha = 0.22;
+      ctx.fillRect(x0 + i * (w / 8), y0 + h * 0.22, w / 8 - 3, h * 0.48);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#6e4d34";
+    ctx.fillRect(x0, y0 + h * 0.70, w, h * 0.30);
+    ctx.strokeStyle = "#48301e";
+    ctx.lineWidth = 2;
+    for (let px = x0 + 28; px < x0 + w; px += 28) {
+      ctx.beginPath(); ctx.moveTo(px, y0 + h * 0.70); ctx.lineTo(px, y0 + h); ctx.stroke();
+    }
+  });
+
+  // 2: ALPEN SPORT (col 2, row 0) — alpine slate blue plaster + warm vertical cedar timber slats
+  paintPanel(2, 0, (x0, y0, w, h) => {
+    ctx.fillStyle = "#2c3d4f";
+    ctx.fillRect(x0, y0, w, h);
+    // Vertical warm alpine wood slats across mid/lower wall
+    for (let px = x0 + 6; px < x0 + w; px += 20) {
+      ctx.fillStyle = (Math.floor((px - x0) / 20) % 2 === 0) ? "#8a5e3b" : "#785030";
+      ctx.fillRect(px, y0 + h * 0.18, 14, h * 0.82);
+    }
+    ctx.fillStyle = "#1b2633";
+    ctx.fillRect(x0, y0 + h * 0.16, w, 12);
+    ctx.fillStyle = "#d9e4ee";
+    ctx.fillRect(x0, y0 + h * 0.145, w, 5);
+  });
+
+  // 3: NORDIC FASHION (col 0, row 1) — warm off-white gallery plaster + oak boutique vertical fluted slats + brass rail
+  paintPanel(0, 1, (x0, y0, w, h) => {
+    ctx.fillStyle = "#d6cec2";
+    ctx.fillRect(x0, y0, w, h);
+    // Framed boutique wall molding rectangles
+    ctx.strokeStyle = "#a89d8e";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(x0 + 18, y0 + 28, w * 0.42, h * 0.46);
+    ctx.strokeRect(x0 + w * 0.52, y0 + 28, w * 0.42, h * 0.46);
+    // Warm oak lower paneling + brass trim
+    ctx.fillStyle = "#b89552";
+    ctx.fillRect(x0, y0 + h * 0.62, w, 7);
+    for (let px = x0; px < x0 + w; px += 16) {
+      ctx.fillStyle = (Math.floor((px - x0) / 16) % 2 === 0) ? "#7d5b3e" : "#6b4c32";
+      ctx.fillRect(px, y0 + h * 0.64, 13, h * 0.36);
+    }
+  });
+
+  // 4: BUTCHER & DELI (col 1, row 1) — crisp white/slate subway tiles with dark grout + slate lower dado!
+  paintPanel(1, 1, (x0, y0, w, h) => {
+    ctx.fillStyle = "#d8dce0";
+    ctx.fillRect(x0, y0, w, h * 0.72);
+    const tileW = 42;
+    const tileH = 22;
+    ctx.strokeStyle = "#8a929b";
+    ctx.lineWidth = 2;
+    for (let rowIdx = 0; rowIdx * tileH < h * 0.72; rowIdx++) {
+      const ty = y0 + rowIdx * tileH;
+      const off = (rowIdx % 2) * (tileW * 0.5);
+      for (let tx = x0 - tileW; tx < x0 + w + tileW; tx += tileW) {
+        const shade = ((rowIdx * 7 + Math.floor((tx - x0) / tileW) * 13) % 5) * 4;
+        ctx.fillStyle = `rgb(${220 - shade},${224 - shade},${228 - shade})`;
+        ctx.fillRect(tx + off + 1, ty + 1, tileW - 2, tileH - 2);
+        ctx.strokeRect(tx + off, ty, tileW, tileH);
+      }
+    }
+    // Crimson butcher accent stripe + dark slate tile dado
+    ctx.fillStyle = "#8c2228";
+    ctx.fillRect(x0, y0 + h * 0.71, w, 14);
+    ctx.fillStyle = "#343a42";
+    ctx.fillRect(x0, y0 + h * 0.74, w, h * 0.26);
+    ctx.strokeStyle = "#22272e";
+    for (let ty = y0 + h * 0.74; ty < y0 + h; ty += 28) {
+      ctx.beginPath(); ctx.moveTo(x0, ty); ctx.lineTo(x0 + w, ty); ctx.stroke();
+    }
+  });
+
+  // 5: HOLIDAY PHARMACY (col 2, row 1) — clean clinical mint-white medical wall paneling + teal stripe
+  paintPanel(2, 1, (x0, y0, w, h) => {
+    ctx.fillStyle = "#dbe6e2";
+    ctx.fillRect(x0, y0, w, h);
+    ctx.strokeStyle = "#b4c7c0";
+    ctx.lineWidth = 2;
+    for (let px = x0 + 56; px < x0 + w; px += 56) {
+      ctx.beginPath(); ctx.moveTo(px, y0); ctx.lineTo(px, y0 + h); ctx.stroke();
+    }
+    ctx.fillStyle = "#1f7a62";
+    ctx.fillRect(x0, y0 + h * 0.56, w, 16);
+    ctx.fillStyle = "#eef5f2";
+    ctx.fillRect(x0, y0 + h * 0.585, w, 5);
+    ctx.fillStyle = "#c1d4cd";
+    ctx.fillRect(x0, y0 + h * 0.60, w, h * 0.40);
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _walkableShopWallAtlas = tex;
   return tex;
 }

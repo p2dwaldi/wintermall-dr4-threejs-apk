@@ -258,19 +258,26 @@ export class HankPlayer {
                 if (sm && sm.isMeshStandardMaterial) {
                   tuneCharacterMaterialRealism(sm);
                   const matL = (sm.name || "").toLowerCase();
-                  if (matL.includes("jacket") || matL.includes("leather") || matL.includes("coat") || matL.includes("torso")) {
+                  const isTrouser = matL.includes("pant") || matL.includes("trouser") || matL.includes("jean") || matL.includes("leg") || matL.includes("boot") || matL.includes("shoe") || mName.includes("leg") || mName.includes("pant");
+                  if (isTrouser) {
+                    // Wave 32 (Nora Fix #1): Strict matte denim/wool trousers — ZERO white specular/Fresnel sticker outline!
+                    sm.roughness = 0.91;
+                    sm.metalness = 0.0;
+                    sm.envMapIntensity = 0.14;
+                  } else if (matL.includes("jacket") || matL.includes("leather") || matL.includes("coat") || matL.includes("torso")) {
                     sm.roughness = 0.86;
                     sm.metalness = 0.03;
-                    sm.envMapIntensity = 0.28;
+                    sm.envMapIntensity = 0.26;
+                    applyFresnelRim(sm, 0xffd9b0, 0.12, 3.8);
                   } else if (matL.includes("skin") || matL.includes("face") || matL.includes("head") || matL.includes("hand")) {
                     sm.roughness = 0.72;
                     sm.metalness = 0.0;
-                    sm.envMapIntensity = 0.24;
+                    sm.envMapIntensity = 0.22;
+                    applyFresnelRim(sm, 0xffd9b0, 0.10, 4.0);
                   } else {
-                    sm.roughness = Math.max(sm.roughness, 0.76);
-                    sm.envMapIntensity = Math.min(sm.envMapIntensity ?? 1.0, 0.38);
+                    sm.roughness = Math.max(sm.roughness, 0.82);
+                    sm.envMapIntensity = Math.min(sm.envMapIntensity ?? 1.0, 0.24);
                   }
-                  applyFresnelRim(sm, 0xffd9b0, 0.34, 2.4);
                 }
               }
             }
@@ -285,9 +292,9 @@ export class HankPlayer {
           // Reparent weaponSocket to sculpted right hand WeaponMount!
           const mount = this.glbNodes.WeaponMount || this.glbNodes.ArmR;
           if (mount) {
-            // Wave 21 Fix (Nora Gate #1): Seat weapon leather grip dead-center inside Hank's right hand palm (0 visible gap!)
-            this.weaponSocket.position.set(0.018, -0.004, 0.038);
-            this.weaponSocket.rotation.set(-Math.PI * 0.46, 0, 0.04);
+            // Wave 32 (Nora Fix #1): Natural 38 deg forward/down combat carry at Hank's right side (ZERO horizontal hip-clipping!)
+            this.weaponSocket.position.set(0.048, -0.014, 0.044);
+            this.weaponSocket.rotation.set(-Math.PI * 0.63, 0.08, -0.18);
             mount.add(this.weaponSocket);
           }
           resolve(true);

@@ -90,6 +90,8 @@ const ARCHETYPE_SPECS: Record<ZombieArchetype, ArchetypeSpec> = {
   zombie_hazmat_bio: { name: "Hazmat Bio-Zombie", hp: 135, speed: 2.65, damage: 14, scale: 1.04, shirtColor: 0xc9a66b, pantsColor: 0x2b3038, skinColor: 0x6f8470, hatColor: 0xd9a520 },
   zombie_warehouse_boss: { name: "Lager-Vorarbeiter", hp: 240, speed: 2.35, damage: 17, scale: 1.16, shirtColor: 0xd4a024, pantsColor: 0x242830, skinColor: 0x778675, hatColor: 0xe6b800 },
   zombie_vault_guard: { name: "Tresor-Wache", hp: 195, speed: 2.55, damage: 16, scale: 1.12, shirtColor: 0x1a2638, pantsColor: 0x141a24, skinColor: 0x7b8979, hatColor: 0x1f2d42 },
+  zombie_butcher: { name: "Metzgerei-Zombie", hp: 135, speed: 2.45, damage: 14, scale: 1.0, shirtColor: 0xd8d4cc, pantsColor: 0x26282e, skinColor: 0x7a8a78 },
+  zombie_winter_coat: { name: "Winterparka-Zombie", hp: 110, speed: 2.55, damage: 11, scale: 1.0, shirtColor: 0x3a523e, pantsColor: 0x2a3444, skinColor: 0x7d8d7a },
   boss_santa: { name: "SANTA MANIAC", hp: 780, speed: 2.85, damage: 19, scale: 1.48, shirtColor: 0xb81d2a, pantsColor: 0x961722, skinColor: 0xc79b88, hatColor: 0xc9202e, isBoss: true },
   boss_black_knight: { name: "BLACK KNIGHT MANIAC", hp: 860, speed: 2.65, damage: 22, scale: 1.52, shirtColor: 0x1e2129, pantsColor: 0x15171d, skinColor: 0x30333b, hatColor: 0x262a33, isBoss: true },
   boss_bio_bauer: { name: "Bio-Bauer (Dekon-Boss)", hp: 460, speed: 2.35, damage: 22, scale: 1.0, shirtColor: 0xd9a520, pantsColor: 0x23262d, skinColor: 0x6d826e, hatColor: 0xd9a520, isBoss: true },
@@ -111,7 +113,7 @@ export class ZombieSystem {
   private readonly group = new THREE.Group();
   private readonly contactShadows: THREE.InstancedMesh;
   private readonly maxEntities = 68;
-  private glbTemplates: Partial<Record<"shopper" | "staff" | "security" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor", THREE.Group>> = {};
+  private glbTemplates: Partial<Record<"shopper" | "staff" | "security" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "zombie_butcher" | "zombie_winter_coat" | "boss_bio_bauer" | "boss_goldzahn_grigor", THREE.Group>> = {};
   private chefCleaverTemplate: THREE.Group | null = null;
   public gmFunToys: GMFunToysState = {
     spawnDensity: "normal",
@@ -172,7 +174,7 @@ export class ZombieSystem {
     this.spawnInitialMallPopulation();
 
     const loader = new GLTFLoader();
-    const loadOne = (key: "shopper" | "staff" | "security" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor", url: string) =>
+    const loadOne = (key: "shopper" | "staff" | "security" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "zombie_butcher" | "zombie_winter_coat" | "boss_bio_bauer" | "boss_goldzahn_grigor", url: string) =>
       new Promise<boolean>((resolve) => {
         loader.load(
           url,
@@ -218,6 +220,8 @@ export class ZombieSystem {
       loadOne("zombie_hazmat_bio", "./models/characters/zombie_hazmat_bio.glb"),
       loadOne("zombie_warehouse_boss", "./models/characters/zombie_warehouse_boss.glb"),
       loadOne("zombie_vault_guard", "./models/characters/zombie_vault_guard.glb"),
+      loadOne("zombie_butcher", "./models/characters/zombie_butcher_aaa.glb"),
+      loadOne("zombie_winter_coat", "./models/characters/zombie_winter_coat_aaa.glb"),
       loadOne("boss_bio_bauer", "./models/characters/boss_bio_bauer.glb"),
       loadOne("boss_goldzahn_grigor", "./models/characters/boss_goldzahn_grigor.glb"),
     ]).then((results) => {
@@ -230,7 +234,7 @@ export class ZombieSystem {
     });
   }
 
-  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "security" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor" {
+  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "security" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "zombie_butcher" | "zombie_winter_coat" | "boss_bio_bauer" | "boss_goldzahn_grigor" {
     if (archetype === "boss_black_knight") return "black_knight";
     if (archetype === "boss_bio_bauer") return "boss_bio_bauer";
     if (archetype === "boss_goldzahn_grigor") return "boss_goldzahn_grigor";
@@ -241,6 +245,8 @@ export class ZombieSystem {
     if (archetype === "zombie_hazmat_bio") return "zombie_hazmat_bio";
     if (archetype === "zombie_warehouse_boss") return "zombie_warehouse_boss";
     if (archetype === "zombie_vault_guard") return "zombie_vault_guard";
+    if (archetype === "zombie_butcher") return "zombie_butcher";
+    if (archetype === "zombie_winter_coat") return "zombie_winter_coat";
     if (archetype === "evo") return "evo_stalker";
     if (isBoss) return "boss";
     if (archetype === "sector51_tech") return "zombie_hazmat_bio";
@@ -271,10 +277,45 @@ export class ZombieSystem {
       z.mesh.remove(z.mesh.children[0]);
     }
 
+    const isWave32ShopZombie = key === "zombie_butcher" || key === "zombie_winter_coat";
     const clone = SkeletonUtils.clone(tpl);
-    clone.rotation.y = Math.PI; // Blender +Y -> glTF -Z -> rotate PI so zombie faces +Z forward
+    clone.rotation.y = isWave32ShopZombie ? 0 : Math.PI; // Wave-32 Finja shop zombies are native Front +Z!
     const nodes: NonNullable<ZombieEntity["glbNodes"]> = {};
     z.hitMaterials = [];
+
+    const tuneMat = (cm: THREE.Material) => {
+      const sm = cm as THREE.MeshStandardMaterial;
+      if (sm.isMeshStandardMaterial) {
+        tuneCharacterMaterialRealism(sm);
+        if (isWave32ShopZombie) {
+          const mn = (sm.name || "").toLowerCase();
+          if (mn.includes("apron") || mn.includes("leather") || mn.includes("boot") || mn.includes("blood")) {
+            sm.roughness = 0.38;
+            sm.metalness = 0.06;
+            sm.envMapIntensity = 0.55;
+          } else if (mn.includes("skin") || mn.includes("face")) {
+            sm.roughness = 0.72;
+            sm.metalness = 0.0;
+            sm.envMapIntensity = 0.28;
+          } else {
+            // Matte fabric roughness 0.85..0.92 on cloth (shirt, parka, scarf, jeans, pants)
+            sm.roughness = 0.89;
+            sm.metalness = 0.0;
+            sm.envMapIntensity = 0.22;
+          }
+        } else if (!z.isBoss) {
+          sm.color.multiplyScalar(0.78);
+          sm.color.lerp(new THREE.Color(0x3a1c1a), 0.12);
+        }
+        if (sm.bumpMap) sm.bumpScale = Math.max(sm.bumpScale || 0.03, 0.044);
+        applyFresnelRim(sm, z.isBoss ? 0xff6e4a : 0x9ad2ff, z.isBoss ? 0.26 : 0.10, 3.8);
+        z.hitMaterials.push(sm);
+      }
+      if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
+        sm.color.setHex(spec.shirtColor);
+      }
+      return cm;
+    };
 
     clone.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -282,47 +323,24 @@ export class ZombieSystem {
         mesh.castShadow = false;
         mesh.receiveShadow = true;
         ensureUV2(mesh.geometry);
-        // Clone materials so each zombie can flash red / burn / freeze / tint uniform independently
         if (Array.isArray(mesh.material)) {
-          mesh.material = mesh.material.map((m) => {
-            const cm = m.clone();
-            const sm = cm as THREE.MeshStandardMaterial;
-            if (sm.isMeshStandardMaterial) {
-              tuneCharacterMaterialRealism(sm);
-              if (!z.isBoss) {
-                sm.color.multiplyScalar(0.78);
-                sm.color.lerp(new THREE.Color(0x3a1c1a), 0.12);
-              }
-              if (sm.bumpMap) sm.bumpScale = Math.max(sm.bumpScale || 0.03, 0.044);
-              applyFresnelRim(sm, z.isBoss ? 0xff6e4a : 0x9ad2ff, z.isBoss ? 0.26 : 0.14, 3.5);
-              z.hitMaterials.push(sm);
-            }
-            if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
-              sm.color.setHex(spec.shirtColor);
-            }
-            return cm;
-          });
+          mesh.material = mesh.material.map((m) => tuneMat(m.clone()));
         } else if (mesh.material) {
-          const cm = mesh.material.clone();
-          const sm = cm as THREE.MeshStandardMaterial;
-          if (sm.isMeshStandardMaterial) {
-            tuneCharacterMaterialRealism(sm);
-            if (!z.isBoss) {
-              sm.color.multiplyScalar(0.78);
-              sm.color.lerp(new THREE.Color(0x3a1c1a), 0.12);
-            }
-            if (sm.bumpMap) sm.bumpScale = Math.max(sm.bumpScale || 0.03, 0.044);
-            applyFresnelRim(sm, z.isBoss ? 0xff6e4a : 0x9ad2ff, z.isBoss ? 0.26 : 0.14, 3.5);
-            z.hitMaterials.push(sm);
-          }
-          if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
-            sm.color.setHex(spec.shirtColor);
-          }
-          mesh.material = cm;
+          mesh.material = tuneMat(mesh.material.clone());
         }
       }
       if (["Torso", "Head", "ArmL", "ArmR", "LegL", "LegR"].includes(obj.name)) {
         nodes[obj.name as keyof typeof nodes] = obj;
+      } else if (obj.name === "Spine") {
+        nodes.Torso = obj;
+      } else if (obj.name === "LeftUpperArm") {
+        nodes.ArmL = obj;
+      } else if (obj.name === "RightUpperArm") {
+        nodes.ArmR = obj;
+      } else if (obj.name === "LeftUpperLeg") {
+        nodes.LegL = obj;
+      } else if (obj.name === "RightUpperLeg") {
+        nodes.LegR = obj;
       }
     });
 
@@ -688,9 +706,9 @@ export class ZombieSystem {
     const shopArchetype: Record<string, ZombieArchetype> = {
       hardware: "hardware_clerk",
       toys: "santa_elf",
-      sports: "retail_clerk",
-      fashion: "holiday_shopper",
-      deli: "food_chef",
+      sports: "zombie_winter_coat",
+      fashion: "zombie_winter_coat",
+      deli: "zombie_butcher",
       pharmacy: "pharmacy_clerk",
     };
     for (const shop of WALKABLE_SHOPS) {

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { getIrregularBloodSplatterTexture } from "./proceduralTextures";
 import { getWetBloodRoughnessMap, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { ensureUV2, getHazardChevronTexture, getCornerAOTexture, getPBRTextures, getWeatheredConcretePillarTexture, getUgParkingMarkingsTexture, getUgNotausgangSignTexture,
+import { ensureUV2, getHazardChevronTexture, getCornerAOTexture, getPBRTextures, getWeatheredConcretePillarTexture, getUgParkingMarkingsTexture, getUgFloorTextDecalTexture, getUgNotausgangSignTexture,
   getContactShadowTexture, getFlareFloorBounceTexture } from "./proceduralTextures";
 
 export const UG_FLOOR_Y = -5.5;
@@ -698,6 +698,61 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       parkInst.instanceMatrix.needsUpdate = true;
       ugGarageGroup.add(parkInst);
 
+      // Wave 32 (Nora Fix #4): Exact single world-space floor decals (ZERO 3x AUSFAHRT tiling!)
+      const makeSingleFloorDecal = (kind: "ausfahrt" | "lager", x: number, z: number, size: number, rotY: number, name: string) => {
+        const dGeo = ensureUV2(new THREE.PlaneGeometry(size, size));
+        dGeo.rotateX(-Math.PI / 2);
+        const dMat = new THREE.MeshStandardMaterial({
+          map: getUgFloorTextDecalTexture(kind),
+          roughness: 0.84,
+          metalness: 0.02,
+          transparent: true,
+          alphaTest: 0.04,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        });
+        const m = new THREE.Mesh(dGeo, dMat);
+        m.name = name;
+        m.position.set(x, UG_FLOOR_Y + 0.019, z);
+        m.rotation.y = rotY;
+        m.receiveShadow = true;
+        return m;
+      };
+      // 1x AUSFAHRT ↑ centered cleanly on the main driving lane (facing north toward shutter door!)
+      ugGarageGroup.add(makeSingleFloorDecal("ausfahrt", 2.2, 6.2, 4.4, 0, "wave32_ug_decal_ausfahrt_single"));
+      // 1x LAGER → right in front of the warehouse passage
+      ugGarageGroup.add(makeSingleFloorDecal("lager", -14.5, -6.0, 4.0, Math.PI, "wave32_ug_decal_lager_single"));
+
+      // Instanced concrete wheel-stops along UG parking bays (+1 DC)
+      const stopGeo = ensureUV2(new THREE.BoxGeometry(2.1, 0.16, 0.24));
+      const stopMat = new THREE.MeshStandardMaterial({
+        color: 0x7b8088,
+        roughness: 0.88,
+        metalness: 0.04,
+      });
+      const stopCoords: [number, number, number][] = [
+        [-7.2, -7.8, 0],
+        [-7.2, 7.8, 0],
+        [9.8, 7.8, 0],
+        [18.2, 14.5, Math.PI * 0.5],
+        [18.2, 19.5, Math.PI * 0.5],
+        [-14.2, 21.0, 0],
+      ];
+      const stopInst = new THREE.InstancedMesh(stopGeo, stopMat, stopCoords.length);
+      stopInst.name = "wave32_ug_wheel_stops";
+      stopInst.receiveShadow = true;
+      stopCoords.forEach(([sx, sz, srot], i) => {
+        dummy.position.set(sx, UG_FLOOR_Y + 0.08, sz);
+        dummy.rotation.set(0, srot, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        stopInst.setMatrixAt(i, dummy.matrix);
+      });
+      stopInst.instanceMatrix.needsUpdate = true;
+      ugGarageGroup.add(stopInst);
+
       // 2. Overhead Red Fire-Sprinkler Pipes (+1 DC) & Galvanized Cable Trays (+1 DC) cleanly beneath concrete ceiling beams!
       const firePipeMat = new THREE.MeshStandardMaterial({
         color: 0xa62020,
@@ -782,22 +837,22 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       const ugFlareGeo = new THREE.CylinderGeometry(0.035, 0.038, 0.36, 8);
       ugFlareGeo.rotateZ(Math.PI * 0.48);
       const ugFlareMat = new THREE.MeshStandardMaterial({
-        color: 0xffd6cc,
-        emissive: 0xff2618,
-        emissiveIntensity: 2.35,
-        roughness: 0.25,
-        metalness: 0.1,
+        color: 0x3a1210,
+        emissive: 0xd82414,
+        emissiveIntensity: 1.05,
+        roughness: 0.42,
+        metalness: 0.08,
       });
       const ugFlareInst = new THREE.InstancedMesh(ugFlareGeo, ugFlareMat, ugFlareCoords.length);
       ugFlareInst.name = "wave29_ug_emergency_flares";
 
-      const ugFlareBounceGeo = new THREE.PlaneGeometry(4.2, 4.2);
+      const ugFlareBounceGeo = new THREE.PlaneGeometry(2.4, 2.4);
       ugFlareBounceGeo.rotateX(-Math.PI / 2);
       const ugFlareBounceMat = new THREE.MeshBasicMaterial({
         map: getFlareFloorBounceTexture(),
-        color: 0xff3620,
+        color: 0xb81a10,
         transparent: true,
-        opacity: 0.74,
+        opacity: 0.28,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -1119,6 +1174,8 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       shutterGateGlb,
       simReadyUtilityCartGlb,
       simReadyWoodCrateGlb,
+      ugShutterDoorAaaGlb,
+      ugSafetyCabinetAaaGlb,
     ] = await Promise.all([
       loadGlb("/models/props/prop_ug_industrial_rack_pallet.glb"),
       loadGlb("/models/props/backhouse_swing_door_frame.glb"),
@@ -1138,11 +1195,13 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       loadGlb("/models/cc0/parking_winter_suv.glb"),
       loadGlb("/models/cc0/parking_streetlamp.glb"),
       loadGlb("/models/cc0/parking_dumpster.glb"),
-      loadGlb("/models/cc0/parking_shopping_cart.glb"),
+      loadGlb("/models/props/prop_shopping_cart_aaa.glb"),
       loadGlb("/models/props/prop_ug_concrete_pillar_b1.glb"),
       loadGlb("/models/props/prop_mall_shutter_gate_half.glb"),
       loadGlb("/models/props/simready_utility_cart.glb"),
       loadGlb("/models/props/simready_warehouse_crate_wood.glb"),
+      loadGlb("/models/props/prop_ug_shutter_door_aaa.glb"),
+      loadGlb("/models/props/prop_ug_safety_cabinet_aaa.glb"),
     ]);
 
     let loaded = 0;
@@ -1157,11 +1216,20 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     ].forEach(count);
 
     // 1. UG Garage parked vans, Wave-30 Lena AAA SUVs (prop_ug_suv_aaa.glb) & concrete barriers
+    const enableShadowOn = (tpl: THREE.Group | null) => {
+      if (!tpl) return;
+      tpl.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true; });
+    };
+    enableShadowOn(carGlb);
+    enableShadowOn(vanGlb);
     placeClone(vanGlb, ugGarageGroup, -16, UG_FLOOR_Y, 12, 0.15, 1.0);
     placeClone(vanGlb, ugGarageGroup, 20, UG_FLOOR_Y, -6, Math.PI - 0.1, 1.0);
     placeClone(carGlb, ugGarageGroup, -6.8, UG_FLOOR_Y, -5.2, 0.34, 1.0);
     placeClone(carGlb, ugGarageGroup, 18.2, UG_FLOOR_Y, 17.5, -Math.PI * 0.5, 1.0);
     placeClone(carGlb, ugGarageGroup, -14.2, UG_FLOOR_Y, 23.6, 1.42, 1.0);
+    // Wave 32 (Nora Fix #4): Mount Mila's verified AAA UG Shutter Door & Safety Cabinet flush against UG North Back Wall (z=-15.7)!
+    placeClone(ugShutterDoorAaaGlb, ugGarageGroup, 5.5, UG_FLOOR_Y, -15.48, 0, 1.0);
+    placeClone(ugSafetyCabinetAaaGlb, ugGarageGroup, 9.6, UG_FLOOR_Y, -15.52, 0, 1.0);
     // Wave 30: Grounded dark chassis ContactShadows under all parked UG Garage SUVs & vans (+1 DC InstancedMesh)
     {
       const vehShadowMat = new THREE.MeshBasicMaterial({
