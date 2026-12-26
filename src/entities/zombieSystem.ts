@@ -220,12 +220,17 @@ export class ZombieSystem {
     if (archetype === "zombie_vault_guard") return "zombie_vault_guard";
     if (archetype === "evo") return "evo_stalker";
     if (isBoss) return "boss";
+    if (archetype === "sector51_tech") return "zombie_hazmat_bio";
     if (
       archetype === "food_chef" ||
       archetype === "food_barista" ||
       archetype === "security_guard" ||
       archetype === "retail_clerk" ||
-      archetype === "santa_elf"
+      archetype === "santa_elf" ||
+      archetype === "techzone_clerk" ||
+      archetype === "pharmacy_clerk" ||
+      archetype === "hardware_clerk" ||
+      archetype === "crystal_jeweler"
     ) {
       return "staff";
     }

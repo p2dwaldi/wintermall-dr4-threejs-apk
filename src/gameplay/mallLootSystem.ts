@@ -121,6 +121,7 @@ export class MallLootSystem {
   private readonly _zero = new THREE.Matrix4().makeScale(0, 0, 0);
   private readonly _toTarget = new THREE.Vector3();
   private elapsed = 0;
+  private activeCrateGroup: "interior" | "exterior" | "ug" = "interior";
 
   constructor(scene: THREE.Scene) {
     this.group.name = "MallLootSystem";
@@ -405,7 +406,85 @@ export class MallLootSystem {
     }
   }
 
-  private syncCrateInstance(idx: number): void {
+  private crateMatchesArea(c: BreakableCrate): boolean {
+    if (this.activeCrateGroup === "ug") return c.pos.y < -2.0;
+    if (this.activeCrateGroup === "exterior") return c.zone === "parking_lot" || c.zone === "holiday_market";
+    return c.pos.y >= -2.0 && c.zone !== "parking_lot" && c.zone !== "holiday_market";
+  }
+
+  public setActiveArea(zone: ZoneId, floor: "UG" | "EG" | "OG1"): void {
+    const next: "interior" | "exterior" | "ug" =
+      floor === "UG" || zone.startsWith("ug_")
+        ? "ug"
+        : zone === "parking_lot" || zone === "holiday_market" || zone === "film_backlot" || zone === "biohazard_checkpoint" || zone === "doomsday_bunker" || zone === "radar_armored_convoy" || zone === "ferris_wheel_ruin"
+        ? "exterior"
+        : "interior";
+    if (next === this.activeCrateGroup) return;
+    this.activeCrateGroup = next;
+    this.rebuildCompactCrates();
+  }
+
+  public getBrokenCrateIds(): number[] {
+    const ids: number[] = [];
+    for (let i = 0; i < this.crates.length; i++) {
+      if (!this.crates[i].alive) ids.push(this.crates[i].id);
+    }
+    return ids;
+  }
+
+  public applyBrokenCrateState(brokenIds?: number[], ppDropsUsed?: number): void {
+    const brokenSet = new Set(Array.isArray(brokenIds) ? brokenIds : []);
+    this.crateRules.resetForRaid();
+    if (typeof ppDropsUsed === "number" && Number.isFinite(ppDropsUsed)) {
+      this.crateRules.ppDropsThisRaid = Math.max(0, Math.floor(ppDropsUsed));
+    }
+    for (let i = 0; i < this.crates.length; i++) {
+      const isBroken = brokenSet.has(this.crates[i].id);
+      this.crates[i].alive = !isBroken;
+      if (isBroken && i < this.crateRules.hp.length) this.crateRules.hp[i] = 0;
+    }
+    this.crateRules.brokenSinceReset = brokenSet.size;
+    this.rebuildCompactCrates();
+  }
+
+  private rebuildCompactCrates(): void {
+    let activeCount = 0;
+    for (let i = 0; i < this.crates.length; i++) {
+      const c = this.crates[i];
+      if (!c.alive || !this.crateMatchesArea(c)) continue;
+      this._quat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, c.rotY);
+      this._pos.set(c.pos.x, c.pos.y + 0.39, c.pos.z);
+      this._scale.set(1, 1, 1);
+      this._mat.compose(this._pos, this._quat, this._scale);
+      this.crateBodyInst.setMatrixAt(activeCount, this._mat);
+      this.crateRibbonInst.setMatrixAt(activeCount, this._mat);
+      if (this.crateGlbInsts.length > 0) {
+        this._pos.set(c.pos.x, c.pos.y, c.pos.z);
+        this._scale.set(1.05, 1.05, 1.05);
+        this._mat.compose(this._pos, this._quat, this._scale);
+        for (let p = 0; p < this.crateGlbInsts.length; p++) {
+          this._finalMat.multiplyMatrices(this._mat, this.crateGlbInsts[p].localMat);
+          this.crateGlbInsts[p].inst.setMatrixAt(activeCount, this._finalMat);
+        }
+      }
+      activeCount++;
+    }
+    this.crateBodyInst.count = activeCount;
+    this.crateRibbonInst.count = activeCount;
+    this.crateBodyInst.instanceMatrix.needsUpdate = true;
+    this.crateRibbonInst.instanceMatrix.needsUpdate = true;
+    for (let p = 0; p < this.crateGlbInsts.length; p++) {
+      this.crateGlbInsts[p].inst.count = activeCount;
+      this.crateGlbInsts[p].inst.visible = activeCount > 0;
+      this.crateGlbInsts[p].inst.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private syncCrateInstance(_idx: number): void {
+    this.rebuildCompactCrates();
+  }
+
+  private _unusedSyncCrateInstance(idx: number): void {
     const c = this.crates[idx];
     if (!c.alive) {
       this.crateBodyInst.setMatrixAt(idx, this._zero);

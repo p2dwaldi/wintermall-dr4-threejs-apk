@@ -150,6 +150,8 @@ function buildSaveData(slotType: "autosave" | "manual"): SaveSlotData {
     companionAna: anaCompanion.getSaveState(),
     finjaTruthSeeker: safehouse.finjaAltarDiscovered,
     weatherPreset: sceneTransitions.getWeatherPreset().id,
+    brokenCrateIds: lootSystem.getBrokenCrateIds(),
+    cratePpDropsUsed: lootSystem.crateRules.ppDropsThisRaid,
   };
 }
 
@@ -181,6 +183,7 @@ function applySaveData(data: SaveSlotData): void {
     const wp = sceneTransitions.setWeatherPreset(data.weatherPreset, true);
     cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
   }
+  lootSystem.applyBrokenCrateState(data.brokenCrateIds, data.cratePpDropsUsed);
 }
 
 
@@ -1265,6 +1268,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   // Wave 15B: Update Safehouse buffs & Luna SceneTransitions (Warm Shelter + 3 Weather/Time Presets + Atrium Skylight)
   safehouse.update(baseDt);
   const vfxZoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
+  lootSystem.setActiveArea(vfxZoneNow, world.getFloorAt(player.position.y));
   sceneTransitions.update(baseDt, elapsedSec, vfxZoneNow, scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
   audio.updateZoneAmbience(vfxZoneNow, baseDt);
   cinemaVfx.setZone(vfxZoneNow);
@@ -1464,6 +1468,7 @@ declare global {
       }>;
       setWeatherPreset: (id: WeatherTimePresetId) => WeatherTimePresetId;
       openFullMap: () => void;
+      testWave18Persistence: () => Promise<{ brokenBeforeSave: number[]; brokenAfterReload: number[]; cratePersisted: boolean; staffModelsOk: boolean; }>;
       setUiScale: (s: 100 | 125 | 150) => void;
       showTestPaTicker: (msg: string) => void;
       checkZeroTouchAndVibration: () => {
@@ -1478,7 +1483,7 @@ declare global {
 if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount, aOk] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady, anaCompanion.readyPromise]);
-    return hOk && zOk && aOk && wCount === 23 && pCount >= 32;
+    return hOk && zOk && aOk && wCount >= 25 && pCount >= 32;
   },
   getStats: () => {
     const info = renderer.info;
@@ -2466,6 +2471,31 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
     const wp = sceneTransitions.setWeatherPreset(id);
     cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
     return wp.id;
+  },
+  testWave18Persistence: async () => {
+    lootSystem.applyBrokenCrateState([], 0);
+    const c0 = lootSystem.crates[0];
+    lootSystem.applyMeleeHit(new THREE.Vector3(c0.pos.x, c0.pos.y, c0.pos.z + 0.9), new THREE.Vector3(0, 0, -1), 2.5, gore, true, 1.0, 0);
+    const brokenBeforeSave = lootSystem.getBrokenCrateIds();
+    const payload = buildSaveData("autosave");
+    await saveSystem.saveSlot(payload);
+    lootSystem.applyBrokenCrateState([], 0);
+    const loaded = await saveSystem.loadSlot(ui.playerId, "autosave");
+    if (loaded.ok && loaded.data) applySaveData(loaded.data);
+    const brokenAfterReload = lootSystem.getBrokenCrateIds();
+    lootSystem.applyBrokenCrateState([], 0);
+    const sampleArchs = ["techzone_clerk", "pharmacy_clerk", "hardware_clerk", "crystal_jeweler", "sector51_tech"] as const;
+    let staffModelsOk = true;
+    for (const arch of sampleArchs) {
+      const k = (zombies as unknown as { getTemplateKey: (a: string, b: boolean) => string }).getTemplateKey(arch, false);
+      if (k === "shopper") staffModelsOk = false;
+    }
+    return {
+      brokenBeforeSave,
+      brokenAfterReload,
+      cratePersisted: brokenBeforeSave.includes(0) && brokenAfterReload.includes(0),
+      staffModelsOk,
+    };
   },
   openFullMap: () => {
     ui.setMode("map");

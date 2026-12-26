@@ -626,7 +626,7 @@ def finalize_and_rig_character(parts, out_path, target_height, target_tris=7200,
             t = min(1.0, max(0.0, (z - (neck_z - 0.03)) / 0.06))
             w["Head"] = t
             w["Torso"] = 1.0 - t
-        elif z < hip_z + 0.04:
+        elif z < hip_z + 0.04 and abs(x) < sh_x + 0.06:
             torso_blend = min(1.0, max(0.0, (z - (hip_z - 0.07)) / 0.11))
             leg_share = 1.0 - torso_blend
             if abs(x) < 0.025 and z > hip_z - 0.06:

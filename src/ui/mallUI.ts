@@ -754,11 +754,6 @@ export class MallUI {
     if (input.menuDownPressed) { this.menuIndex = (this.menuIndex + 1) % len; this.lastOverlaySignature = ""; }
 
     if (this.mode === "start") {
-      if (input.gmTogglePressed && !this.isGMAuthorized()) {
-        this.setPlayerId(GM_AUTHORIZED_PLAYER);
-        this.showToast("GM-Profil freigeschaltet: sandro_walder · [LB+RB+LT+RT]", 2.8);
-        return true;
-      }
       if (input.menuConfirmPressed) {
         if (this.menuIndex === 0) this.cb.onStartNew();
         else if (this.menuIndex === 1) {
@@ -789,11 +784,6 @@ export class MallUI {
     }
 
     if (this.mode === "pause") {
-      if (input.gmTogglePressed && !this.isGMAuthorized()) {
-        this.setPlayerId(GM_AUTHORIZED_PLAYER);
-        this.showToast("GM-Profil freigeschaltet: sandro_walder · [LB+RB+LT+RT]", 2.8);
-        return true;
-      }
       if (input.menuBackPressed || input.pauseTogglePressed) {
         if (this.pauseTab !== "main" && input.menuBackPressed) {
           this.pauseTab = "main";
@@ -1385,6 +1375,11 @@ export class MallUI {
 
     ctx.fillStyle = "#0b0f1a";
     ctx.fillRect(0, 0, w, w);
+    if (!isFullMap) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, w * 0.47, 0, Math.PI * 2);
+      ctx.clip();
+    }
 
     const deferredLabels: { text: string; lx: number; ly: number; fg: string; ax?: number; ay?: number }[] = [];
     const drawMapLabel = (text: string, lx: number, ly: number, fg: string, ax?: number, ay?: number) => {

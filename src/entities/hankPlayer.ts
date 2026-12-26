@@ -244,7 +244,9 @@ export class HankPlayer {
           model.traverse((obj) => {
             if ((obj as THREE.Mesh).isMesh) {
               const mesh = obj as THREE.Mesh;
-              mesh.castShadow = true;
+              const mName = (Array.isArray(mesh.material) ? mesh.material[0]?.name : mesh.material?.name || mesh.name || "").toLowerCase();
+              const isMicroDetail = mName.includes("eye") || mName.includes("iris") || mName.includes("pupil") || mName.includes("lip") || mName.includes("brass") || mName.includes("buckle") || mName.includes("teeth") || mName.includes("sclera") || mName.includes("brow");
+              mesh.castShadow = !isMicroDetail;
               mesh.receiveShadow = true;
               ensureUV2(mesh.geometry);
               const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];

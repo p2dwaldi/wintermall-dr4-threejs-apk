@@ -184,6 +184,7 @@ export class DR4GoreSystem {
     });
     this.dropMesh = new THREE.InstancedMesh(dropGeo, dropMat, this.maxDrops);
     this.dropMesh.frustumCulled = false;
+    this.dropMesh.visible = false;
     scene.add(this.dropMesh);
 
     // 2. Restrained Crimson Mist
@@ -198,6 +199,7 @@ export class DR4GoreSystem {
     });
     this.mistMesh = new THREE.InstancedMesh(mistGeo, mistMat, this.maxMist);
     this.mistMesh.frustumCulled = false;
+    this.mistMesh.visible = false;
     scene.add(this.mistMesh);
 
     // 3. Wet Glossy Multi-Lobe Arterial Floor Blood Splatter Decals
@@ -219,6 +221,7 @@ export class DR4GoreSystem {
     this.decalMesh = new THREE.InstancedMesh(decalGeo, decalMat, this.maxDecals);
     this.decalMesh.frustumCulled = false;
     this.decalMesh.receiveShadow = true;
+    this.decalMesh.visible = false;
     scene.add(this.decalMesh);
 
     // 4. Bouncing Gibs
@@ -231,6 +234,7 @@ export class DR4GoreSystem {
     });
     this.gibMesh = new THREE.InstancedMesh(gibGeo, gibMat, this.maxGibs);
     this.gibMesh.frustumCulled = false;
+    this.gibMesh.visible = false;
     scene.add(this.gibMesh);
 
     // 5. Elemental Sparks (Fire/Ice/Electric/Explosive — triggers selective bloom!)
@@ -244,6 +248,7 @@ export class DR4GoreSystem {
     });
     this.sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, this.maxSparks);
     this.sparkMesh.frustumCulled = false;
+    this.sparkMesh.visible = false;
     scene.add(this.sparkMesh);
 
     for (let i = 0; i < this.maxDrops; i++) {
@@ -310,6 +315,7 @@ export class DR4GoreSystem {
       this.projMesh.setMatrixAt(i, this._zeroMat);
     }
     this.projMesh.instanceMatrix.needsUpdate = true;
+    this.projMesh.visible = false;
     scene.add(this.projMesh);
   }
 
@@ -472,6 +478,7 @@ export class DR4GoreSystem {
     this._mat.compose(this._pos, this._quat, this._scale);
     this.decalMesh.setMatrixAt(idx, this._mat);
     this.decalMesh.instanceMatrix.needsUpdate = true;
+    this.decalMesh.visible = true;
   }
 
   private cameraNearFade(px: number, py: number, pz: number, camPos: THREE.Vector3): number {
@@ -639,6 +646,14 @@ export class DR4GoreSystem {
     if (mistDirty) this.mistMesh.instanceMatrix.needsUpdate = true;
     if (gibsDirty) this.gibMesh.instanceMatrix.needsUpdate = true;
     if (sparksDirty) this.sparkMesh.instanceMatrix.needsUpdate = true;
+    let anyDrops = false; for (let i = 0; i < this.maxDrops; i++) { if (this.drops[i].active) { anyDrops = true; break; } }
+    let anyMist = false; for (let i = 0; i < this.maxMist; i++) { if (this.mists[i].active) { anyMist = true; break; } }
+    let anyGibs = false; for (let i = 0; i < this.maxGibs; i++) { if (this.gibs[i].active) { anyGibs = true; break; } }
+    let anySparks = false; for (let i = 0; i < this.maxSparks; i++) { if (this.sparks[i].active) { anySparks = true; break; } }
+    this.dropMesh.visible = anyDrops;
+    this.mistMesh.visible = anyMist;
+    this.gibMesh.visible = anyGibs;
+    this.sparkMesh.visible = anySparks;
 
     // Update Fire Wave
     if (this.fireWaveActive) {
@@ -712,5 +727,7 @@ export class DR4GoreSystem {
       this.projMesh.setMatrixAt(i, this._mat);
     }
     if (projsDirty) this.projMesh.instanceMatrix.needsUpdate = true;
+    let anyProjs = false; for (let i = 0; i < this.maxProjs; i++) { if (this.projs[i].active) { anyProjs = true; break; } }
+    this.projMesh.visible = anyProjs;
   }
 }

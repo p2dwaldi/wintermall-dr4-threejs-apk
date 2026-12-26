@@ -216,6 +216,24 @@ function buildOuterMallRing(parent: THREE.Group): THREE.Group {
   floorMesh.receiveShadow = true;
   ringGroup.add(floorMesh);
 
+  // Wave 18: 360deg Textured Winter Snowfield Ring (R = 24..170, 1 DC) covering every outer gap up to the Alpine Silhouette Ring
+  const snowFieldTex = getPBRTextures("snowyAsphalt", 32, 32);
+  const snowFieldMat = new THREE.MeshStandardMaterial({
+    map: snowFieldTex.map,
+    normalMap: snowFieldTex.normalMap,
+    roughnessMap: snowFieldTex.roughnessMap,
+    aoMap: snowFieldTex.aoMap,
+    color: 0x6f829a,
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const snowFieldGeo = ensureUV2(new THREE.RingGeometry(24.0, 170.0, 48, 1));
+  snowFieldGeo.rotateX(-Math.PI / 2);
+  const snowFieldMesh = new THREE.Mesh(snowFieldGeo, snowFieldMat);
+  snowFieldMesh.position.y = -0.14;
+  snowFieldMesh.receiveShadow = false;
+  parent.add(snowFieldMesh);
+
   const brassMat = new THREE.MeshStandardMaterial({ color: 0xc9a66b, metalness: 0.85, roughness: 0.34 });
   const trussGeo = ensureUV2(new THREE.TorusGeometry(48.0, 0.24, 6, 48));
   trussGeo.rotateX(Math.PI / 2);
@@ -1134,7 +1152,7 @@ function loadCC0Props(
       url: "./models/cc0/parking_traffic_cone.glb",
       placements: [
         // Framing Mall Parking Exit, Snowplow & Barricades
-        { target: parkingGroup, pos: [-19.5, 0, 54.5], ry: 0, scale: 1.2 },
+        { target: parkingGroup, pos: [-15.2, 0, 54.8], ry: 0, scale: 1.2 },
         { target: parkingGroup, pos: [-16.5, 0, 55.2], ry: 0.4, scale: 1.2 },
         { target: parkingGroup, pos: [-11.5, 0, 55.2], ry: -0.3, scale: 1.2 },
         { target: parkingGroup, pos: [-8.5, 0, 54.5], ry: 0.2, scale: 1.2 },
@@ -1243,7 +1261,6 @@ function loadCC0Props(
         { target: wingGroups.security_shelter, pos: [-19.2, 0, 20.5], ry: -Math.PI * 0.25, scale: 2.5 },
         { target: wingGroups.security_shelter, pos: [-20.8, 0, 19.0], ry: -Math.PI * 0.22, scale: 2.5 },
         // Parking Lot gates & snowplow perimeter (6)
-        { target: parkingGroup, pos: [-18.0, 0, 56.5], ry: 0.08, scale: 2.5 },
         { target: parkingGroup, pos: [-10.0, 0, 56.5], ry: -0.08, scale: 2.5 },
         { target: parkingGroup, pos: [-25.5, 0, 62.0], ry: 0.45, scale: 2.5 },
         { target: parkingGroup, pos: [-5.5, 0, 62.0], ry: -0.35, scale: 2.5 },
@@ -1427,7 +1444,24 @@ function loadCC0Props(
                   }
                 }
                 const inst = new THREE.InstancedMesh(pr.geo, useMat, list.length);
-                inst.castShadow = !(sp.url.includes("shop_shopping_basket") || sp.url.includes("mall_fire_extinguisher") || sp.url.includes("mall_gift_present") || sp.url.includes("atrium_lantern") || sp.url.includes("atrium_potted_plant") || sp.url.includes("mall_trashcan") || sp.url.includes("mall_bench") || sp.url.includes("mall_christmas_tree"));
+                inst.castShadow = !(
+                  sp.url.includes("shop_") ||
+                  sp.url.includes("arcade_machine") ||
+                  sp.url.includes("mall_vending_machine") ||
+                  sp.url.includes("storage_crate") ||
+                  sp.url.includes("foodcourt_") ||
+                  sp.url.includes("mall_barrier_sawhorse") ||
+                  sp.url.includes("parking_traffic_cone") ||
+                  sp.url.includes("prop_mall_info_kiosk") ||
+                  sp.url.includes("prop_holiday_vending_deluxe") ||
+                  sp.url.includes("mall_fire_extinguisher") ||
+                  sp.url.includes("mall_gift_present") ||
+                  sp.url.includes("atrium_lantern") ||
+                  sp.url.includes("atrium_potted_plant") ||
+                  sp.url.includes("mall_trashcan") ||
+                  sp.url.includes("mall_bench") ||
+                  sp.url.includes("mall_christmas_tree")
+                );
                 inst.receiveShadow = true;
                 for (let i = 0; i < list.length; i++) {
                   const pl = list[i];

@@ -379,6 +379,8 @@ export class CircularMallWorld {
     const wallSegments = 24;
     const segArc = (Math.PI * 2) / wallSegments;
     const colMatrices: THREE.Matrix4[] = [];
+    const shortWallMats: THREE.Matrix4[] = [];
+    const tallWallMats: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
 
     for (let i = 0; i < wallSegments; i++) {
@@ -397,16 +399,29 @@ export class CircularMallWorld {
       dummy.updateMatrix();
       colMatrices.push(dummy.matrix.clone());
 
-      // Upper fascia wall (always present above wings, full height between wings)
-      const wallH = nearWing ? 4.2 : 12.2;
+      // Upper fascia wall (M4: batched into 2 InstancedMeshes instead of 12 individual Meshes!)
       const wallY = nearWing ? 10.2 : 6.1;
-      const segW = 2 * ATRIUM_RADIUS * Math.sin(segArc * 0.5) + 0.3;
-      const wallGeo = ensureUV2(new THREE.BoxGeometry(segW, wallH, 0.9));
-      const wallMesh = new THREE.Mesh(wallGeo, plasterMat);
-      wallMesh.position.set(Math.cos(midAngle) * ATRIUM_RADIUS, wallY, Math.sin(midAngle) * ATRIUM_RADIUS);
-      wallMesh.rotation.y = -midAngle + Math.PI / 2;
-      wallMesh.receiveShadow = true;
-      this.group.add(wallMesh);
+      dummy.position.set(Math.cos(midAngle) * ATRIUM_RADIUS, wallY, Math.sin(midAngle) * ATRIUM_RADIUS);
+      dummy.rotation.set(0, -midAngle + Math.PI / 2, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      if (nearWing) shortWallMats.push(dummy.matrix.clone());
+      else tallWallMats.push(dummy.matrix.clone());
+    }
+    const wallSegW = 2 * ATRIUM_RADIUS * Math.sin(segArc * 0.5) + 0.3;
+    if (shortWallMats.length > 0) {
+      const shortInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(wallSegW, 4.2, 0.9)), plasterMat, shortWallMats.length);
+      shortWallMats.forEach((m, idx) => shortInst.setMatrixAt(idx, m));
+      shortInst.instanceMatrix.needsUpdate = true;
+      shortInst.receiveShadow = true;
+      this.group.add(shortInst);
+    }
+    if (tallWallMats.length > 0) {
+      const tallInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(wallSegW, 12.2, 0.9)), plasterMat, tallWallMats.length);
+      tallWallMats.forEach((m, idx) => tallInst.setMatrixAt(idx, m));
+      tallInst.instanceMatrix.needsUpdate = true;
+      tallInst.receiveShadow = true;
+      this.group.add(tallInst);
     }
 
     // Instanced rotunda pillars (1 DrawCall!)
@@ -1355,7 +1370,7 @@ export class CircularMallWorld {
 
     // C. Instanced Mall Benches (ring around Atrium + wings)
     const benchCoords: { x: number; z: number; rot: number }[] = [
-      { x: 9.2, z: 7.4, rot: -0.65 },
+      { x: 12.4, z: 8.6, rot: -0.65 },
       { x: -9.4, z: 7.2, rot: 0.65 },
       { x: 10.5, z: -6.8, rot: -2.4 },
       { x: -10.2, z: -7.1, rot: 2.4 },

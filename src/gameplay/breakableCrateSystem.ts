@@ -40,6 +40,7 @@ export class BreakableCrateSystem {
     this.mesh.name = "BreakableCrateSplinters";
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
+    this.mesh.visible = false;
     for (let i = 0; i < POOL; i++) this.mesh.setMatrixAt(i, this._zero);
     this.mesh.instanceMatrix.needsUpdate = true;
     scene.add(this.mesh);
@@ -51,6 +52,7 @@ export class BreakableCrateSystem {
 
   /** floorY = crate origin pos.y (EG 0, OG1 5.5, UG -5.5). Spawns 6-8 splinters per break. */
   public burst(origin: THREE.Vector3, floorY = origin.y): void {
+    this.mesh.visible = true;
     const count = 6 + ((Math.random() * 3) | 0);
     for (let n = 0; n < count; n++) {
       const i = this.cursor;
@@ -112,6 +114,7 @@ export class BreakableCrateSystem {
       this.mesh.setMatrixAt(i, this._m);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.activeCount === 0) this.mesh.visible = false;
   }
 }
 

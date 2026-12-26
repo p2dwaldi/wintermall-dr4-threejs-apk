@@ -173,6 +173,8 @@ export interface SaveSlotData {
   companionAna?: CompanionAnaSaveState;
   finjaTruthSeeker?: boolean;
   weatherPreset?: "winternacht" | "schneesturm" | "morgengrauen";
+  brokenCrateIds?: number[];
+  cratePpDropsUsed?: number;
 }
 
 export interface SignedSaveEnvelope {

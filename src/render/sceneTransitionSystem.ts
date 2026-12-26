@@ -293,6 +293,12 @@ void main() {
     col += vec3(0.75, 0.85, 1.0) * star * uStars * (0.65 + 0.35 * sin(uTime * 1.8 + rnd * 40.0));
   }
 
+  // Wave 18: Below-horizon lower hemisphere blends into cool shadowed winter snowfield (never flat peach-yellow!)
+  if (d.y < 0.0) {
+    vec3 snowGround = mix(vec3(0.14, 0.18, 0.25), vec3(0.28, 0.33, 0.42), clamp(uSunGlow, 0.0, 1.0));
+    col = mix(col, snowGround, smoothstep(0.0, -0.06, d.y));
+  }
+
   gl_FragColor = vec4(col, 1.0);
 }
 `;
