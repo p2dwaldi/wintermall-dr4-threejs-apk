@@ -1,0 +1,191 @@
+{
+  "wave": 21,
+  "timestamp": "2026-12-26T04:39:33.436Z",
+  "wave21Pass": true,
+  "modelsOk": true,
+  "prodQaHookProof": {
+    "hostname": "localhost",
+    "qaHookType": "undefined",
+    "hasSetPlayerId": false
+  },
+  "distHasLocalhostBypass": false,
+  "distHasQaHookAssign": false,
+  "distHasGmSelfElevate": false,
+  "dawnBanner": {
+    "title": "PARKPLATZ · MORGENGRAUEN",
+    "sub": "Klare Morgenluft über dem Parkplatz."
+  },
+  "ugWarehouseBanner": {
+    "title": "UG LAGERHALLE & HOCHREGALE",
+    "sub": "Paletten, Schwerlastregale & halb offene Rolltore."
+  },
+  "ugUtilityBanner": {
+    "title": "UG TECHNIK-KELLER",
+    "sub": "Wartungsgänge, Rohre & verborgene Nischen."
+  },
+  "bannerStackProof": {
+    "visibleTopCenterCount": 2,
+    "visibleIds": [
+      "#wm-boss-wrap",
+      "#wm-evt-wrap"
+    ],
+    "eventText": "EVENT [EG]: RIESENRAD-SIGNALFEUER: 30s HORDE!",
+    "eventRect": {
+      "left": 489,
+      "right": 791,
+      "width": 302
+    },
+    "eventNotClipped": true
+  },
+  "hudScale150Proof": {
+    "viewport": {
+      "width": 915,
+      "height": 412
+    },
+    "cssScale": 1.5,
+    "overlaps": 0,
+    "clips": 0,
+    "rects": [
+      {
+        "sel": ".wm-tl",
+        "left": 10,
+        "top": 6,
+        "right": 253,
+        "bottom": 92
+      },
+      {
+        "sel": ".wm-tc",
+        "left": 380,
+        "top": 6,
+        "right": 621,
+        "bottom": 65
+      },
+      {
+        "sel": ".wm-tr",
+        "left": 791,
+        "top": 6,
+        "right": 905,
+        "bottom": 120
+      },
+      {
+        "sel": ".wm-bl",
+        "left": 10,
+        "top": 322,
+        "right": 320,
+        "bottom": 406
+      }
+    ]
+  },
+  "sceneAudit": {
+    "transmissionCount": 0,
+    "weaponCount": 25,
+    "uniqueSpawnedArchetypes": 23,
+    "hasFlammenschwertFire": true,
+    "loadedHeroWeaponGLBs": 25
+  },
+  "zeroCheck": {
+    "touchElementsCount": 0,
+    "hasVibrationCalls": false,
+    "brandNamesInUI": []
+  },
+  "hasEszettInUI": false,
+  "wave18Persist": {
+    "brokenBeforeSave": [
+      0
+    ],
+    "brokenAfterReload": [
+      0
+    ],
+    "cratePersisted": true,
+    "staffModelsOk": true
+  },
+  "wave19Systems": {
+    "hasUgBlackout": true,
+    "hasFerrisFlare": true,
+    "fuseCount": 3,
+    "flareCount": 1,
+    "choirCount": 15,
+    "confettiVisible": true,
+    "gmAuthorizedDefault": false
+  },
+  "maxDC": 251,
+  "maxTris": 130623,
+  "budgetViolations": [],
+  "zoneBudgets": {
+    "atrium": {
+      "dc": 251,
+      "tris": 130623
+    },
+    "atrium_OG1": {
+      "dc": 169,
+      "tris": 89865
+    },
+    "santa_plaza": {
+      "dc": 143,
+      "tris": 61191
+    },
+    "food_court": {
+      "dc": 101,
+      "tris": 51745
+    },
+    "medieval_wing": {
+      "dc": 149,
+      "tris": 61219
+    },
+    "security_shelter": {
+      "dc": 205,
+      "tris": 85721
+    },
+    "shopping_gallery": {
+      "dc": 227,
+      "tris": 98115
+    },
+    "parking_lot": {
+      "dc": 155,
+      "tris": 81430
+    },
+    "biohazard_checkpoint": {
+      "dc": 165,
+      "tris": 82675
+    },
+    "doomsday_bunker": {
+      "dc": 146,
+      "tris": 78547
+    },
+    "radar_armored_convoy": {
+      "dc": 130,
+      "tris": 73029
+    },
+    "ferris_wheel_ruin": {
+      "dc": 130,
+      "tris": 73029
+    },
+    "backhouse_corridor": {
+      "dc": 122,
+      "tris": 51986
+    },
+    "loading_dock": {
+      "dc": 38,
+      "tris": 23502
+    },
+    "ug_garage": {
+      "dc": 75,
+      "tris": 24355
+    },
+    "ug_utility": {
+      "dc": 104,
+      "tris": 24043
+    },
+    "ug_warehouse": {
+      "dc": 89,
+      "tris": 20794
+    },
+    "ug_secret_stash": {
+      "dc": 89,
+      "tris": 20794
+    }
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "prodErrors": []
+}

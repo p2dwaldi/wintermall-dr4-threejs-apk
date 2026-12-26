@@ -827,7 +827,7 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
 
     // 3. UG Warehouse (Loaded High-Bay Racks, Pallets, Handtruck)
     placeClone(rackGlb, ugWarehouseGroup, -44, UG_FLOOR_Y, -34, 0, 1.0);
-    placeClone(rackGlb, ugWarehouseGroup, -32, UG_FLOOR_Y, -34, Math.PI, 1.0);
+    placeClone(rackGlb, ugWarehouseGroup, -25, UG_FLOOR_Y, -36, Math.PI, 1.0);
     placeClone(rackGlb, ugWarehouseGroup, -22, UG_FLOOR_Y, -26, Math.PI / 2, 1.0);
     placeClone(rackGlb, ugWarehouseGroup, -44, UG_FLOOR_Y, -22, 0, 1.0);
     placeClone(crateGlb, ugWarehouseGroup, -36, UG_FLOOR_Y, -22, 0.2, 1.0);

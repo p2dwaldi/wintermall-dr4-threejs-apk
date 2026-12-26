@@ -467,8 +467,8 @@ export class MallUI {
           <div class="wm-bar" style="height:4px;margin-top:3px;"><div id="wm-boss-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#b91c1c,#f59e0b);"></div></div>
         </div>
 
-        <div id="wm-evt-wrap" class="wm-card" style="display:none;align-self:center;border-color:#ffd27d;background:rgba(168,28,36,0.78);padding:3px 11px;">
-          <span id="wm-evt-txt" style="color:#fff4d4;font-weight:800;font-size:11px;"></span>
+        <div id="wm-evt-wrap" class="wm-card" style="display:none;align-self:center;margin:0 auto;max-width:min(420px,78vw);width:fit-content;text-align:center;box-sizing:border-box;border-color:#ffd27d;background:rgba(168,28,36,0.82);padding:3px 12px;">
+          <span id="wm-evt-txt" style="color:#fff4d4;font-weight:800;font-size:11px;white-space:normal;word-break:break-word;"></span>
         </div>
       </div>
 
@@ -608,7 +608,8 @@ export class MallUI {
     this.sceneBannerTitle.textContent = title;
     this.sceneBannerSub.textContent = subtitle;
     this.sceneBannerEl.style.borderLeftColor = accent;
-    this.sceneBannerEl.style.display = "block";
+    const bossAndEvt = this.hudBossWrap.style.display === "block" && this.hudEventWrap.style.display === "block";
+    this.sceneBannerEl.style.display = bossAndEvt ? "none" : "flex";
     this.sceneBannerTimer = 2.4;
   }
 
@@ -1058,12 +1059,19 @@ export class MallUI {
       }
 
       // Active Dynamic Mall Event banner
-      if (params.activeEvent && params.activeEvent.active) {
+      const bossVisible = Boolean(params.activeBoss && params.activeBoss.alive);
+      const eventVisible = Boolean(params.activeEvent && params.activeEvent.active);
+      if (eventVisible && params.activeEvent) {
         this.hudEventWrap.style.display = "block";
         const evStr = `EVENT [${params.activeEvent.floor}]: ${params.activeEvent.title}`;
         if (evStr !== this.prevEventStr) { this.hudEventText.textContent = evStr; this.prevEventStr = evStr; }
       } else {
         this.hudEventWrap.style.display = "none";
+      }
+      // Wave 21 (Nora Gate #2): Strictly max 2 top-center elements simultaneously (no 3-deep stack!)
+      if (bossVisible && eventVisible) {
+        this.sceneBannerEl.style.display = "none";
+        this.paTickerEl.style.display = "none";
       }
 
       // Combo-Streak Tier & Timer bar

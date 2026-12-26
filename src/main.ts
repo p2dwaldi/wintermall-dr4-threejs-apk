@@ -2178,13 +2178,16 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       cinemaVfx.setZone("parking_lot");
       showcaseCamLock = { pos: new THREE.Vector3(-2.5, 4.5, 56.5), look: new THREE.Vector3(-18.5, 2.2, 69.0) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
-    } else if (angle === "w19_simready_props" || angle === "w20_ug_arch_simready") {
-      // Wave 20 Panel 3: UG Warehouse with Mila B1 Concrete Pillars, Textured B1 Concrete Walls, Half-Shutter & Jana SimReady Pallet Jack, Steel Drums, Utility Cart & Wood Crates!
+    } else if (angle === "w19_simready_props" || angle === "w20_ug_arch_simready" || angle === "w21_ug_arch_simready") {
+      // Wave 21 Panel 3: UG Warehouse with Hank Weapon Grip, Mila B1 Concrete Pillars, Half-Closed Shutter Gate (north bay z=-47.4) & Jana SimReady Props!
       ui.setMode("playing");
-      player.teleport(new THREE.Vector3(-31.8, UG_FLOOR_Y, -22.5), Math.PI * 0.85);
+      ui.applyScale(100);
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(-33.1, UG_FLOOR_Y, -24.2), Math.PI * 0.72);
       world.update(elapsedSec, player.position);
       cinemaVfx.setZone("ug_warehouse");
-      showcaseCamLock = { pos: new THREE.Vector3(-30.5, UG_FLOOR_Y + 2.25, -21.8), look: new THREE.Vector3(-36.5, UG_FLOOR_Y + 1.15, -28.0) };
+      showcaseCamLock = { pos: new THREE.Vector3(-31.0, UG_FLOOR_Y + 2.05, -22.5), look: new THREE.Vector3(-35.0, UG_FLOOR_Y + 1.30, -39.5) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
     } else if (angle === "w19_obsidian_altar" || angle === "w20_ug_altar_cellar") {
       // Wave 20 Panel 4: UG TECHNIK-KELLER banner + Finja's Obsidian Mirror Altar in Gritty Textured Concrete Cellar (0 extra PointLights!)
@@ -2194,8 +2197,9 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       cinemaVfx.setZone("ug_utility");
       showcaseCamLock = { pos: new THREE.Vector3(-47.6, UG_FLOOR_Y + 1.85, 14.4), look: new THREE.Vector3(-50.8, UG_FLOOR_Y + 1.35, 11.2) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
-    } else if (angle === "w20_proof_hud") {
-      // Proof Panel 1: S23 Ultra 915x412 Live 150% HUD Gameplay in Atrium
+    } else if (angle === "w20_proof_hud" || angle === "w21_proof_hud") {
+      // Wave 21 Proof Panel 1: S23 Ultra 915x412 GENUINE 150% HUD Scale (cssScale === 1.5!)
+      ui.applyScale(150);
       ui.setMode("playing");
       weaponIndex = 0;
       player.equipWeapon(COMBO_WEAPONS[0]);
@@ -2204,31 +2208,55 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       cinemaVfx.setZone("atrium");
       showcaseCamLock = null;
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
-    } else if (angle === "w20_proof_diorama") {
-      // Proof Panel 2: S23 Ultra 915x412 Enlarged 2.5D Diorama Map (EG)
+    } else if (angle === "w20_proof_diorama" || angle === "w21_proof_diorama") {
+      // Wave 21 Proof Panel 2: S23 Ultra 915x412 Enlarged 2.5D Diorama Map (EG)
+      ui.applyScale(100);
       player.teleport(new THREE.Vector3(-4.0, 0, 10.0), 0);
       world.update(elapsedSec, player.position);
       ui.mapFloor = "EG";
       ui.setMode("map");
       showcaseCamLock = null;
       for (let i = 0; i < 4; i++) stepFrame(0.016, true);
-    } else if (angle === "w20_proof_staff") {
-      // Proof Panel 3: Shop-Matched Staff Showcase (Food Court Staff, Retail Clerk, Mall Security, Sector-51 Hazmat Tech)
+    } else if (angle === "w20_proof_staff" || angle === "w21_proof_staff") {
+      // Wave 21 Proof Panel 3: Dedicated Unobstructed 5 Shop-Staff Showcase in Shopping Gallery!
+      ui.applyScale(100);
       ui.setMode("playing");
-      player.teleport(new THREE.Vector3(31.5, 0, 3.2), Math.PI * 0.65);
+      player.teleport(new THREE.Vector3(29.8, 0, 4.6), Math.PI * 0.72);
       world.update(elapsedSec, player.position);
       cinemaVfx.setZone("shopping_gallery");
-      const s1 = zombies.spawnZombie("techzone_clerk", "shopping_gallery", new THREE.Vector3(34.8, 0, -0.5));
-      if (s1) { s1.yaw = -0.9; s1.mesh.position.copy(s1.position); s1.mesh.rotation.y = s1.yaw; }
-      const s2 = zombies.spawnZombie("pharmacy_clerk", "shopping_gallery", new THREE.Vector3(36.2, 0, 0.9));
-      if (s2) { s2.yaw = -1.2; s2.mesh.position.copy(s2.position); s2.mesh.rotation.y = s2.yaw; }
-      const s3 = zombies.spawnZombie("hardware_clerk", "shopping_gallery", new THREE.Vector3(37.6, 0, -0.2));
-      if (s3) { s3.yaw = -1.4; s3.mesh.position.copy(s3.position); s3.mesh.rotation.y = s3.yaw; }
-      const s4 = zombies.spawnZombie("sector51_tech", "shopping_gallery", new THREE.Vector3(36.4, 0, -2.0));
-      if (s4) { s4.yaw = -0.7; s4.mesh.position.copy(s4.position); s4.mesh.rotation.y = s4.yaw; }
-      const s5 = zombies.spawnZombie("crystal_jeweler", "shopping_gallery", new THREE.Vector3(34.8, 0, 1.4));
-      if (s5) { s5.yaw = -1.0; s5.mesh.position.copy(s5.position); s5.mesh.rotation.y = s5.yaw; }
-      showcaseCamLock = { pos: new THREE.Vector3(30.4, 2.4, 4.2), look: new THREE.Vector3(36.2, 1.1, -0.2) };
+      // Free up 5 slots from distant zones if maxEntities (64) is full, and clear Santa from gallery center
+      const allZ = zombies.entities;
+      for (const z of allZ) {
+        if (z.zone === "shopping_gallery" && z.archetype === "zombie_santa_mall") {
+          z.position.set(24.0, 0, -14.0);
+          z.mesh.position.copy(z.position);
+        }
+      }
+      let freed = allZ.filter((z) => !z.alive).length;
+      for (const z of allZ) {
+        if (freed >= 5) break;
+        if (z.alive && z.zone !== "shopping_gallery" && !z.isBoss) {
+          z.alive = false;
+          z.mesh.visible = false;
+          freed++;
+        }
+      }
+      const staffLineup: Array<{ arch: "techzone_clerk" | "pharmacy_clerk" | "hardware_clerk" | "crystal_jeweler" | "sector51_tech"; x: number; z: number; yaw: number }> = [
+        { arch: "techzone_clerk", x: 32.4, z: 1.2, yaw: -0.45 },
+        { arch: "pharmacy_clerk", x: 33.5, z: 0.4, yaw: -0.55 },
+        { arch: "hardware_clerk", x: 34.6, z: 1.7, yaw: -0.75 },
+        { arch: "crystal_jeweler", x: 33.4, z: 2.2, yaw: -0.65 },
+        { arch: "sector51_tech", x: 33.7, z: -0.9, yaw: -0.50 },
+      ];
+      for (const st of staffLineup) {
+        const ent = zombies.spawnZombie(st.arch, "shopping_gallery", new THREE.Vector3(st.x, 0, st.z));
+        if (ent) {
+          ent.yaw = st.yaw;
+          ent.mesh.position.copy(ent.position);
+          ent.mesh.rotation.y = ent.yaw;
+        }
+      }
+      showcaseCamLock = { pos: new THREE.Vector3(31.2, 2.15, 4.35), look: new THREE.Vector3(34.8, 1.15, 0.35) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
     } else if (angle === "w20_proof_event_ana") {
       // Proof Panel 4: Yara's Wave-19 Event (evt_ferris_flare) + Ana Companion in Action!

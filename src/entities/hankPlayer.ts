@@ -270,9 +270,9 @@ export class HankPlayer {
           // Reparent weaponSocket to sculpted right hand WeaponMount!
           const mount = this.glbNodes.WeaponMount || this.glbNodes.ArmR;
           if (mount) {
-            // Wave 20 Fix: Seat leather grip inside Hank's closed right fist (eliminates floating pommel gap!)
-            this.weaponSocket.position.set(0.032, -0.055, 0.055);
-            this.weaponSocket.rotation.set(-Math.PI * 0.44, 0, 0);
+            // Wave 21 Fix (Nora Gate #1): Seat weapon leather grip dead-center inside Hank's right hand palm (0 visible gap!)
+            this.weaponSocket.position.set(0.018, -0.004, 0.038);
+            this.weaponSocket.rotation.set(-Math.PI * 0.46, 0, 0.04);
             mount.add(this.weaponSocket);
           }
           resolve(true);

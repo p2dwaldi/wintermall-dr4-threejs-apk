@@ -274,21 +274,21 @@ function buildElenaVignettes(
 
   // --- V1 (Atrium): Wave 20 Clean Terrazzo Marble (removed pale-blue untextured snow dome) + Subtle Glass Shards & Tipped "WET FLOOR" Sign ---
 
-  const shardGeo = ensureUV2(new THREE.ConeGeometry(0.18, 0.04, 3));
+  const shardGeo = ensureUV2(new THREE.ConeGeometry(0.11, 0.025, 3));
   const shardMat = new THREE.MeshStandardMaterial({
-    color: 0x8ac4f2,
+    color: 0xb8d4e8,
     transparent: true,
-    opacity: 0.62,
-    roughness: 0.12,
-    metalness: 0.28,
+    opacity: 0.36,
+    roughness: 0.14,
+    metalness: 0.22,
   });
-  const shardInst = new THREE.InstancedMesh(shardGeo, shardMat, 28);
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2 + (i % 3) * 0.4;
-    const rr = 1.6 + ((i * 37) % 28) * 0.12;
-    dummy.position.set(-8.6 + Math.cos(a) * rr, 0.03, 6.4 + Math.sin(a) * rr);
-    dummy.rotation.set(0.1, a * 1.7, 0.05);
-    dummy.scale.set(0.8 + (i % 4) * 0.45, 1, 0.8 + ((i + 1) % 3) * 0.5);
+  const shardInst = new THREE.InstancedMesh(shardGeo, shardMat, 10);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + (i % 3) * 0.35;
+    const rr = 0.55 + (i % 4) * 0.28;
+    dummy.position.set(-6.4 + Math.cos(a) * rr, 0.022, 8.0 + Math.sin(a) * rr);
+    dummy.rotation.set(0.06, a * 1.9, 0.04);
+    dummy.scale.set(0.5 + (i % 3) * 0.18, 1, 0.5 + ((i + 1) % 3) * 0.18);
     dummy.updateMatrix();
     shardInst.setMatrixAt(i, dummy.matrix);
   }

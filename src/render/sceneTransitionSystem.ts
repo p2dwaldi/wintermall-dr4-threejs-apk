@@ -251,6 +251,18 @@ const PRESETS: Record<string, SceneLookdevPreset> = {
     hemiIntensity: 0.72,
     bannerAccent: "#D4A024",
   },
+  basement_warehouse: {
+    id: "basement_warehouse",
+    title: "UG LAGERHALLE & HOCHREGALE",
+    subtitle: "Paletten, Schwerlastregale & halb offene Rolltore.",
+    fogHex: 0x1c171b,
+    fogDensity: 0.0114,
+    exposure: 0.96,
+    hemiSkyHex: 0x94706a,
+    hemiGroundHex: 0x2e2b32,
+    hemiIntensity: 0.72,
+    bannerAccent: "#D47A24",
+  },
 };
 
 const SKY_VERTEX_SHADER = `
@@ -366,7 +378,8 @@ function zoneToPresetKey(zone: ZoneId): string {
   if (zone === "backhouse_corridor") return "staff_corridor";
   if (zone === "loading_dock") return "loading_bay";
   if (zone === "ug_utility") return "basement_utility";
-  if (zone === "ug_garage" || zone === "ug_warehouse" || zone === "ug_secret_stash") return "basement_garage";
+  if (zone === "ug_warehouse" || zone === "ug_secret_stash") return "basement_warehouse";
+  if (zone === "ug_garage") return "basement_garage";
   if (zone === "food_court") return "food_court";
   if (zone === "parking_lot" || zone === "holiday_market" || zone === "film_backlot") return "snow_parking";
   if (
@@ -496,11 +509,15 @@ export class SceneTransitionSystem {
             ? "Eisige Winternacht auf dem verschneiten Parkplatz."
             : "Zugeschneite Ausfahrt, Sirenen im Schneesturm."
         : target.subtitle;
+    const dynamicTitle =
+      key === "snow_parking" && weather.id === "morgengrauen"
+        ? "PARKPLATZ · MORGENGRAUEN"
+        : target.title;
     const bannerKey = key === "snow_parking" ? `${key}:${weather.id}` : key;
     if (bannerKey !== this.currentPresetKey) {
       this.currentPresetKey = bannerKey;
       if (onBanner) {
-        onBanner(target.title, dynamicSubtitle, target.bannerAccent);
+        onBanner(dynamicTitle, dynamicSubtitle, target.bannerAccent);
       }
     }
 
@@ -537,7 +554,7 @@ export class SceneTransitionSystem {
       if (camera) {
         this.skyDome.position.copy(camera.position);
       }
-      this.skyDome.visible = key !== "basement_garage" && key !== "basement_utility";
+      this.skyDome.visible = key !== "basement_garage" && key !== "basement_utility" && key !== "basement_warehouse";
       this.skyUniforms.uTime.value = elapsedSec;
       this.tmpZenith.setHex(weather.skyZenith);
       this.tmpMid.setHex(weather.skyMid);
