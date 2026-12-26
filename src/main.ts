@@ -598,7 +598,7 @@ const ui = new MallUI(uiRoot, {
   onSaveManual: async () => {
     const res = await saveSystem.saveSlot(buildSaveData("manual"));
     if (res.ok) {
-      ui.showToast("Manueller Spielstand signiert & gespeichert (HMAC-SHA-256)", 2.5);
+      ui.showToast("Manuell gespeichert! (HMAC-SHA-256)", 2.6);
     } else {
       ui.showToast("Speichern fehlgeschlagen (Speicher voll/gesperrt)!", 3.0);
     }
@@ -1150,6 +1150,11 @@ function processCombatResults(
 }
 
 const _fwd = new THREE.Vector3();
+const _aimCamFwd = new THREE.Vector3();
+const _aimProj = new THREE.Vector3();
+let aimLockToggle = false;
+let isAimingActive = false;
+let lockedTargetRef: ReturnType<typeof zombies.entities.find> | null = null;
 
 function stepFrame(dtRaw: number, skipInput = false): void {
   if (contextLost) return;
@@ -1397,6 +1402,55 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       }
       actionBlurBoost = pRes.actionBlurBoost;
       const zoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
+
+      // Wave 37: Aiming (LT hold or R3 toggle) + Auto Target Lock-On within 22m in front of camera
+      if (!vehicles.activeVehicle && state.lockOnTogglePressed) {
+        aimLockToggle = !aimLockToggle;
+      }
+      isAimingActive = !vehicles.activeVehicle && (Boolean(state.aim) || aimLockToggle);
+      if (isAimingActive) {
+        camera.getWorldDirection(_aimCamFwd);
+        let bestZ: typeof lockedTargetRef = null;
+        let bestScore = Infinity;
+        for (let zi = 0; zi < zombies.entities.length; zi++) {
+          const z = zombies.entities[zi];
+          if (!z.alive) continue;
+          const dx = z.position.x - player.position.x;
+          const dy = z.position.y - player.position.y;
+          const dz = z.position.z - player.position.z;
+          const dist = Math.hypot(dx, dz);
+          const maxDist = lockedTargetRef && z.id === lockedTargetRef.id ? 24.0 : 22.0;
+          if (dist < 0.6 || dist > maxDist || Math.abs(dy) > 4.5) continue;
+          const invD = 1 / dist;
+          const dot = (dx * _aimCamFwd.x + dz * _aimCamFwd.z) * invD;
+          if (dot < 0.32) continue;
+          const keepBias = lockedTargetRef && z.id === lockedTargetRef.id ? 0.72 : 1.0;
+          const score = dist * (1.35 - dot) * keepBias;
+          if (score < bestScore) {
+            bestScore = score;
+            bestZ = z;
+          }
+        }
+        lockedTargetRef = bestZ;
+        if (lockedTargetRef) {
+          const targetYaw = Math.atan2(
+            lockedTargetRef.position.x - player.position.x,
+            lockedTargetRef.position.z - player.position.z
+          );
+          let dYaw = targetYaw - player.yaw;
+          while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+          while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+          player.yaw += dYaw * (1 - Math.exp(-18 * baseDt));
+          if (Math.abs(state.lookX) < 0.35) {
+            let dCamYaw = targetYaw - player.cameraYaw;
+            while (dCamYaw > Math.PI) dCamYaw -= Math.PI * 2;
+            while (dCamYaw < -Math.PI) dCamYaw += Math.PI * 2;
+            player.cameraYaw += dCamYaw * (1 - Math.exp(-9 * baseDt));
+          }
+        }
+      } else {
+        lockedTargetRef = null;
+      }
       _fwd.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
       const isHankMoving = Math.abs(state.moveX) > 0.1 || Math.abs(state.moveY) > 0.1;
       updateTacticalFlashlight(elapsedSec, player.position.x, player.position.y, player.position.z, player.yaw, isHankMoving);
@@ -1593,7 +1647,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       cameraPitch: player.cameraPitch,
       speedNorm: player.speedNorm,
       isSprinting: player.isSprinting,
-      isAiming: Boolean(state?.aim),
+      isAiming: isAimingActive,
       inVehicle: Boolean(vehicles.activeVehicle),
       vehicleSpeedKmh: activeVehicleSpeedKmh,
       vehicleYaw: vehicles.activeVehicle?.yaw,
@@ -1643,6 +1697,21 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     camera.lookAt(0, 3.6 + Math.sin(a * 0.85) * 0.45, 0);
   }
 
+  if (ui.mode === "playing" && isAimingActive) {
+    if (lockedTargetRef && lockedTargetRef.alive) {
+      _aimProj.set(lockedTargetRef.position.x, lockedTargetRef.position.y + 1.25, lockedTargetRef.position.z);
+      _aimProj.project(camera);
+      const inFront = _aimProj.z >= -1 && _aimProj.z <= 1;
+      const sx = (_aimProj.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-_aimProj.y * 0.5 + 0.5) * window.innerHeight;
+      ui.updateAimOverlay(true, lockedTargetRef, sx, sy, inFront);
+    } else {
+      ui.updateAimOverlay(true, null, 0, 0, false);
+    }
+  } else {
+    if (ui.mode !== "playing") { isAimingActive = false; lockedTargetRef = null; aimLockToggle = false; }
+    ui.updateAimOverlay(false, null, 0, 0, false);
+  }
   const activeWeapon = COMBO_WEAPONS[weaponIndex];
   ui.render({
     dt: baseDt,
@@ -1856,7 +1925,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
     let maxFov = 0;
 
     const blankInput = {
-      moveX: 0, moveY: 0, lookX: 0, lookY: 0, sprint: false, aim: false,
+      moveX: 0, moveY: 0, lookX: 0, lookY: 0, sprint: false, aim: false, lockOnTogglePressed: false,
       lightAttackPressed: false, heavyAttackPressed: false, chargedHeavyReleased: false, heavyHoldRatio: 0,
       dodgePressed: false, jumpPressed: false, weaponWheelHeld: false, nextWeaponPressed: false,
       quickThrowPressed: false, specialPressed: false, pausePressed: false, mapTogglePressed: false,
@@ -2031,6 +2100,12 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
         Number(player.position.y.toFixed(2)),
         Number(player.position.z.toFixed(2)),
       ],
+      aiming: isAimingActive,
+      lockedTargetId: lockedTargetRef ? String(lockedTargetRef.id) : null,
+      aimReticleVisible: ui.isAimReticleVisible(),
+      uiMode: ui.mode,
+      menuIndex: ui.getMenuIndex(),
+      toastText: ui.getToastText(),
     };
   },
   testAnaQuestAndToggle: async () => {

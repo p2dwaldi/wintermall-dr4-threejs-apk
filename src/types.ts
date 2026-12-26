@@ -162,6 +162,12 @@ export interface SaveSlotData {
   zone: ZoneId;
   floor: FloorId;
   playerPos: [number, number, number];
+  aiming?: boolean;
+  lockedTargetId?: string | null;
+  aimReticleVisible?: boolean;
+  uiMode?: string;
+  menuIndex?: number;
+  toastText?: string;
   hp: number;
   maxHp: number;
   weaponIndex: number;
@@ -191,6 +197,7 @@ export interface InputState {
   lookY: number;
   sprint: boolean;
   aim: boolean;
+  lockOnTogglePressed: boolean;
   lightAttackPressed: boolean;
   heavyAttackPressed: boolean;
   chargedHeavyReleased: boolean;

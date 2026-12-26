@@ -86,8 +86,13 @@ export class MallUI {
 
   public mode: UIMode = "start";
   public uiScale: 100 | 125 | 150 = 100;
-  // STRICT GM-LOCK: default player is NOT sandro_walder (must be explicitly authenticated/selected)
-  public playerId = "guest_player";
+  // STRICT GM-LOCK: sandro_walder is authorized owner profile; any other playerId (e.g. guest_player) is strictly locked out
+  public playerId = "sandro_walder";
+  private gmReturnMode: "start" | "playing" | "pause" = "playing";
+  private aimReticleEl!: HTMLElement;
+  private lockMarkerEl!: HTMLElement;
+  private lockLabelEl!: HTMLElement;
+  private aimReticleVisible = false;
   public mapFloor: FloorId = "EG";
   public lightingLabel = "Midnight Horror";
 
@@ -389,9 +394,58 @@ export class MallUI {
         background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08);
         color: #e8eef9; font-weight: 600; font-size: 12.5px;
       }
+      .wm-item { cursor: pointer; pointer-events: auto; width: 100%; text-align: left; font-family: inherit; transition: border-color 0.1s ease, background 0.1s ease, box-shadow 0.1s ease; }
       .wm-item.active {
-        background: linear-gradient(90deg, rgba(168, 28, 36, 0.60), rgba(255, 210, 125, 0.24));
-        border-color: #ffd27d; color: #fff8e8;
+        background: linear-gradient(90deg, rgba(196, 36, 46, 0.78), rgba(255, 210, 125, 0.34));
+        border-color: #ffd27d; color: #fffdf5;
+        box-shadow: 0 0 0 2px rgba(255, 210, 125, 0.85), 0 0 14px rgba(255, 210, 125, 0.42);
+      }
+      .wm-item-grid2 {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 7px;
+      }
+      .wm-item-grid2 .wm-item { padding: 5px 8px; font-size: 11px; }
+      .wm-pill {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px;
+        font-size: 10px; font-weight: 900; line-height: 1; margin-right: 4px;
+        vertical-align: middle;
+      }
+      .wm-pill-a { background: #2ecc71; color: #07190e; }
+      .wm-pill-b { background: #e74c3c; color: #ffffff; }
+      .wm-pill-x { background: #3498db; color: #ffffff; }
+      .wm-pill-y { background: #f1c40f; color: #141925; }
+      .wm-pill-g { background: rgba(255,210,125,0.22); border: 1px solid #ffd27d; color: #ffd27d; }
+      .wm-aim-reticle {
+        position: fixed; left: 50%; top: 50%; width: 34px; height: 34px;
+        transform: translate(-50%, -50%); pointer-events: none; z-index: 28; display: none;
+      }
+      .wm-aim-reticle::before, .wm-aim-reticle::after {
+        content: ""; position: absolute; background: rgba(255, 232, 160, 0.92);
+        box-shadow: 0 0 6px rgba(0, 0, 0, 0.85);
+      }
+      .wm-aim-reticle::before { left: 50%; top: 2px; width: 2px; height: 30px; transform: translateX(-50%); }
+      .wm-aim-reticle::after { top: 50%; left: 2px; height: 2px; width: 30px; transform: translateY(-50%); }
+      .wm-aim-reticle .wm-aim-ring {
+        position: absolute; inset: 5px; border-radius: 50%;
+        border: 2px solid #ffd27d; box-shadow: 0 0 10px rgba(255, 210, 125, 0.7);
+      }
+      .wm-aim-reticle.locked .wm-aim-ring {
+        border-color: #ff4d4d; box-shadow: 0 0 14px rgba(255, 77, 77, 0.95);
+      }
+      .wm-lock-marker {
+        position: fixed; left: 0; top: 0; width: 34px; height: 34px;
+        transform: translate(-50%, -50%); pointer-events: none; z-index: 29; display: none;
+      }
+      .wm-lock-diamond {
+        width: 24px; height: 24px; margin: 5px auto 0;
+        border: 2.5px solid #ff4d4d; transform: rotate(45deg);
+        box-shadow: 0 0 12px rgba(255, 77, 77, 0.95), inset 0 0 8px rgba(255, 210, 125, 0.55);
+      }
+      .wm-lock-label {
+        position: absolute; left: 50%; top: -16px; transform: translateX(-50%);
+        white-space: nowrap; font-size: 9.5px; font-weight: 900; color: #fff2cc;
+        background: rgba(140, 16, 24, 0.88); border: 1px solid #ffd27d;
+        border-radius: 4px; padding: 1px 5px; letter-spacing: 0.04em;
       }
       .wm-pause-split {
         display: grid; grid-template-columns: 1.08fr 1fr; gap: 0.65em; align-items: start;
@@ -427,7 +481,15 @@ export class MallUI {
         margin-top: 8px; font-size: 11px; color: #b7c2d6;
         display: flex; flex-wrap: wrap; gap: 6px 12px;
       }
-      .wm-toast, .wm-medal, .wm-gp-badge, .wm-wb-prompt, .wm-pa-ticker { display: none !important; }
+      .wm-medal, .wm-gp-badge, .wm-wb-prompt, .wm-pa-ticker { display: none !important; }
+      .wm-toast {
+        position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+        z-index: 75; display: none; pointer-events: none;
+        padding: 6px 14px; border-radius: 999px;
+        background: rgba(12, 16, 28, 0.94); border: 1.5px solid #ffd27d;
+        color: #fff8e8; font-size: 12px; font-weight: 800; letter-spacing: 0.02em;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.72); white-space: nowrap;
+      }
       .wm-wheel {
         position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
         width: 260px; height: 260px; border-radius: 50%;
@@ -487,7 +549,20 @@ export class MallUI {
 
     this.mountHudOnce();
 
+    this.aimReticleEl = document.createElement("div");
+    this.aimReticleEl.id = "wm-aim-reticle";
+    this.aimReticleEl.className = "wm-aim-reticle";
+    this.aimReticleEl.innerHTML = '<div class="wm-aim-ring"></div>';
+
+    this.lockMarkerEl = document.createElement("div");
+    this.lockMarkerEl.id = "wm-lock-marker";
+    this.lockMarkerEl.className = "wm-lock-marker";
+    this.lockMarkerEl.innerHTML = '<div class="wm-lock-label">LOCK</div><div class="wm-lock-diamond"></div>';
+    this.lockLabelEl = this.lockMarkerEl.querySelector(".wm-lock-label") as HTMLElement;
+
     this.root.appendChild(this.hudEl);
+    this.root.appendChild(this.aimReticleEl);
+    this.root.appendChild(this.lockMarkerEl);
     this.root.appendChild(this.popupLayer);
     this.root.appendChild(this.gamepadBadgeEl);
     this.root.appendChild(this.wheelEl);
@@ -675,12 +750,52 @@ export class MallUI {
     this.paTickerTimer = Math.min(duration, 4.8);
   }
 
-  public showToast(text: string, duration = 2.0): void {
+  public showToast(text: string, duration = 2.4): void {
     this.toastText = text;
     this.toastTimer = duration;
-    this.toastBorder = "#ffd27d";
-    this.toastColor = "#fff5d6";
-    this.toastBg = "rgba(12, 16, 28, 0.88)";
+    const isSaveOk = /gespeichert/i.test(text);
+    this.toastBorder = isSaveOk ? "#2ecc71" : "#ffd27d";
+    this.toastColor = isSaveOk ? "#eafff2" : "#fff5d6";
+    this.toastBg = isSaveOk ? "rgba(12, 42, 24, 0.95)" : "rgba(12, 16, 28, 0.94)";
+    this.toastEl.textContent = text;
+    this.toastEl.style.borderColor = this.toastBorder;
+    this.toastEl.style.color = this.toastColor;
+    this.toastEl.style.background = this.toastBg;
+    this.toastEl.style.display = "block";
+  }
+
+  public getMenuIndex(): number {
+    return this.menuIndex;
+  }
+
+  public getToastText(): string {
+    return this.toastTimer > 0 ? this.toastText : "";
+  }
+
+  public isAimReticleVisible(): boolean {
+    return this.aimReticleVisible;
+  }
+
+  public updateAimOverlay(
+    aiming: boolean,
+    lockedTarget: { name?: string; archetype?: string; hp: number; maxHp: number } | null,
+    screenX: number,
+    screenY: number,
+    inFront: boolean
+  ): void {
+    const show = aiming && this.mode === "playing";
+    this.aimReticleVisible = show;
+    this.aimReticleEl.style.display = show ? "block" : "none";
+    this.aimReticleEl.classList.toggle("locked", Boolean(show && lockedTarget && inFront));
+    if (show && lockedTarget && inFront) {
+      this.lockMarkerEl.style.display = "block";
+      this.lockMarkerEl.style.left = Math.round(screenX) + "px";
+      this.lockMarkerEl.style.top = Math.round(screenY) + "px";
+      const pct = Math.max(0, Math.min(100, Math.round((lockedTarget.hp / Math.max(1, lockedTarget.maxHp)) * 100)));
+      this.lockLabelEl.textContent = "LOCK · " + pct + "% HP";
+    } else {
+      this.lockMarkerEl.style.display = "none";
+    }
   }
 
   public showSceneBanner(title: string, subtitle: string, accent: string): void {
@@ -703,6 +818,9 @@ export class MallUI {
     if (!this.isGMAuthorized()) {
       this.showToast("GM-Menü gesperrt (nur sandro_walder)", 2.2);
       return false;
+    }
+    if (this.mode === "start" || this.mode === "pause" || this.mode === "playing") {
+      this.gmReturnMode = this.mode;
     }
     this.setMode("gm");
     return true;
@@ -776,8 +894,24 @@ export class MallUI {
     return null;
   }
 
+  private executeStartAction(idx: number, hasSave: boolean): void {
+    const hasGm = this.isGMAuthorized();
+    if (idx === 0) this.cb.onStartNew();
+    else if (idx === 1) {
+      if (hasSave) this.cb.onContinue();
+      else this.showToast("Noch kein Spielstand vorhanden", 2.0);
+    } else if (hasGm && idx === 2) {
+      this.tryOpenGM();
+    } else if ((hasGm && idx === 3) || (!hasGm && idx === 2)) {
+      const next = this.uiScale === 100 ? 125 : this.uiScale === 125 ? 150 : 100;
+      this.cb.onScaleChange(next);
+    } else {
+      this.cb.onToggleAudio();
+    }
+  }
+
   private getMenuLength(): number {
-    if (this.mode === "start") return 4;
+    if (this.mode === "start") return this.isGMAuthorized() ? 5 : 4;
     if (this.mode === "pause") {
       if (this.pauseTab === "armor") return ARMOR_SETS.length;
       if (this.pauseTab === "items") return CONSUMABLE_ITEMS.length;
@@ -828,21 +962,34 @@ export class MallUI {
     }
 
     const len = this.getMenuLength();
-    if (input.menuUpPressed) { this.menuIndex = (this.menuIndex - 1 + len) % len; this.lastOverlaySignature = ""; }
-    if (input.menuDownPressed) { this.menuIndex = (this.menuIndex + 1) % len; this.lastOverlaySignature = ""; }
+    const isTwoCol = (this.mode === "pause" && this.pauseTab === "main") || this.mode === "gm";
+    if (isTwoCol) {
+      if (input.menuLeftPressed) { this.menuIndex = (this.menuIndex - 1 + len) % len; this.lastOverlaySignature = ""; }
+      if (input.menuRightPressed) { this.menuIndex = (this.menuIndex + 1) % len; this.lastOverlaySignature = ""; }
+      if (input.menuUpPressed) {
+        this.menuIndex = this.menuIndex - 2 >= 0 ? this.menuIndex - 2 : len - 1;
+        this.lastOverlaySignature = "";
+      }
+      if (input.menuDownPressed) {
+        this.menuIndex = this.menuIndex + 2 < len ? this.menuIndex + 2 : 0;
+        this.lastOverlaySignature = "";
+      }
+    } else {
+      if (input.menuUpPressed || input.menuLeftPressed) { this.menuIndex = (this.menuIndex - 1 + len) % len; this.lastOverlaySignature = ""; }
+      if (input.menuDownPressed || input.menuRightPressed) { this.menuIndex = (this.menuIndex + 1) % len; this.lastOverlaySignature = ""; }
+    }
 
     if (this.mode === "start") {
+      if (input.pauseTogglePressed) {
+        this.cb.onStartNew();
+        return true;
+      }
+      if (input.gmTogglePressed) {
+        this.tryOpenGM();
+        return true;
+      }
       if (input.menuConfirmPressed) {
-        if (this.menuIndex === 0) this.cb.onStartNew();
-        else if (this.menuIndex === 1) {
-          if (hasSave) this.cb.onContinue();
-          else this.showToast("Noch kein Spielstand vorhanden", 2.0);
-        } else if (this.menuIndex === 2) {
-          const next = this.uiScale === 100 ? 125 : this.uiScale === 125 ? 150 : 100;
-          this.cb.onScaleChange(next);
-        } else if (this.menuIndex === 3) {
-          this.cb.onToggleAudio();
-        }
+        this.executeStartAction(this.menuIndex, hasSave);
       }
       return true;
     }
@@ -873,14 +1020,14 @@ export class MallUI {
         this.setMode("playing");
         return true;
       }
-      if (input.menuLeftPressed || input.prevWeaponPressed) {
+      if (input.prevWeaponPressed) {
         const order: ("main" | "armor" | "items" | "tracker")[] = ["main", "armor", "items", "tracker"];
         this.pauseTab = order[(order.indexOf(this.pauseTab) + 3) % 4];
         this.menuIndex = 0;
         this.lastOverlaySignature = "";
         return true;
       }
-      if (input.menuRightPressed || input.nextWeaponPressed) {
+      if (input.nextWeaponPressed) {
         const order: ("main" | "armor" | "items" | "tracker")[] = ["main", "armor", "items", "tracker"];
         this.pauseTab = order[(order.indexOf(this.pauseTab) + 1) % 4];
         this.menuIndex = 0;
@@ -926,21 +1073,21 @@ export class MallUI {
           this.lastOverlaySignature = "";
           return true;
         }
-        this.setMode("playing");
+        this.setMode(this.gmReturnMode);
         return true;
       }
       if (input.pauseTogglePressed || input.gmTogglePressed) {
         this.gmTab = "cheats";
-        this.setMode("playing");
+        this.setMode(this.gmReturnMode);
         return true;
       }
-      if (input.menuLeftPressed || input.prevWeaponPressed) {
+      if (input.prevWeaponPressed) {
         this.gmTab = this.gmTab === "cheats" ? "teleport" : this.gmTab === "teleport" ? "spawns" : "cheats";
         this.menuIndex = 0;
         this.lastOverlaySignature = "";
         return true;
       }
-      if (input.menuRightPressed || input.nextWeaponPressed) {
+      if (input.nextWeaponPressed) {
         this.gmTab = this.gmTab === "cheats" ? "spawns" : this.gmTab === "spawns" ? "teleport" : "cheats";
         this.menuIndex = 0;
         this.lastOverlaySignature = "";
@@ -1259,117 +1406,92 @@ export class MallUI {
       const items = [
         "Neues Spiel starten (Wintermall)",
         params.hasSave ? "Spielstand fortsetzen (Signiert)" : "Fortsetzen (kein Spielstand)",
-        `UI-Skalierung: ${this.uiScale}%`,
-        `Audio: ${params.muted ? "Stumm" : "Aktiv (Mall-PA & Foley)"}`,
       ];
-      const controllerSchemaSvg = `
-        <svg id="wm-controller-schema" class="wm-pad-svg" viewBox="-36 0 492 228" role="img" aria-label="Controller-Schema">
-          <defs>
-            <linearGradient id="wmPadBody" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#2a3245"/>
-              <stop offset="100%" stop-color="#141925"/>
-            </linearGradient>
-          </defs>
-          <!-- Triggers & Bumpers -->
-          <rect x="116" y="34" width="44" height="12" rx="5" fill="#1e2636" stroke="#ffd27d" stroke-width="1.3"/>
-          <text x="138" y="43" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="800">LB / LT</text>
-          <rect x="260" y="34" width="44" height="12" rx="5" fill="#1e2636" stroke="#ffd27d" stroke-width="1.3"/>
-          <text x="282" y="43" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="800">RB / RT</text>
-
-          <!-- Brand-free Gamepad Silhouette -->
-          <path d="M118 52 C142 46, 278 46, 302 52 C328 58, 344 86, 348 124 C351 154, 338 178, 318 178 C302 178, 290 156, 274 146 L146 146 C130 156, 118 178, 102 178 C82 178, 69 154, 72 124 C76 86, 92 58, 118 52 Z"
-                fill="url(#wmPadBody)" stroke="#ffd27d" stroke-opacity="0.62" stroke-width="1.6"/>
-
-          <!-- Left Analog Stick -->
-          <circle cx="136" cy="94" r="15" fill="#0d111a" stroke="#ffd27d" stroke-width="1.5"/>
-          <circle cx="136" cy="94" r="8" fill="#232c40"/>
-          <text x="136" y="97" text-anchor="middle" fill="#ffe29a" font-size="7.5" font-weight="900">L</text>
-
-          <!-- D-Pad -->
-          <path d="M161 116 h10 v10 h10 v10 h-10 v10 h-10 v-10 h-10 v-10 h10 z" fill="#101522" stroke="#8ac4f2" stroke-width="1.1"/>
-
-          <!-- Center Menu Button -->
-          <rect x="200" y="84" width="20" height="10" rx="4" fill="#101522" stroke="#ffd27d" stroke-width="1.2"/>
-          <line x1="205" y1="87" x2="215" y2="87" stroke="#ffd27d" stroke-width="1.1"/>
-          <line x1="205" y1="91" x2="215" y2="91" stroke="#ffd27d" stroke-width="1.1"/>
-
-          <!-- Right Analog Stick -->
-          <circle cx="250" cy="126" r="14" fill="#0d111a" stroke="#ffd27d" stroke-width="1.5"/>
-          <circle cx="250" cy="126" r="7.5" fill="#232c40"/>
-          <text x="250" y="129" text-anchor="middle" fill="#ffe29a" font-size="7.5" font-weight="900">R</text>
-
-          <!-- 4 Brand-Free Vibrant Color Action Buttons (A=#2ecc71, B=#e74c3c, X=#3498db, Y=#f1c40f) -->
-          <circle cx="288" cy="76" r="9.2" fill="#f1c40f" stroke="#fff7cc" stroke-width="1.4"/>
-          <text x="288" y="79.5" text-anchor="middle" fill="#141925" font-size="9" font-weight="900">Y</text>
-          <circle cx="270" cy="93" r="9.2" fill="#3498db" stroke="#d6eeff" stroke-width="1.4"/>
-          <text x="270" y="96.5" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="900">X</text>
-          <circle cx="306" cy="93" r="9.2" fill="#e74c3c" stroke="#ffd9d6" stroke-width="1.4"/>
-          <text x="306" y="96.5" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="900">B</text>
-          <circle cx="288" cy="110" r="9.2" fill="#2ecc71" stroke="#d5fae4" stroke-width="1.4"/>
-          <text x="288" y="113.5" text-anchor="middle" fill="#0d1a12" font-size="9" font-weight="900">A</text>
-
-          <!-- Clean Callout Lines & Labels (Left Side) -->
-          <line x1="116" y1="40" x2="88" y2="20" stroke="#ffd27d" stroke-opacity="0.7" stroke-width="1"/>
-          <text x="84" y="17" text-anchor="end" fill="#ffd27d" font-size="8.5" font-weight="800">LB Waffenrad</text>
-          <text x="84" y="27" text-anchor="end" fill="#cfd6e4" font-size="8">LT Zielen</text>
-
-          <line x1="121" y1="94" x2="54" y2="94" stroke="#ffd27d" stroke-opacity="0.7" stroke-width="1"/>
-          <text x="50" y="92" text-anchor="end" fill="#ffd27d" font-size="8.5" font-weight="800">L-Stick</text>
-          <text x="50" y="102" text-anchor="end" fill="#cfd6e4" font-size="8">Bewegen / L3 Sprint</text>
-
-          <line x1="156" y1="138" x2="96" y2="204" stroke="#8ac4f2" stroke-opacity="0.7" stroke-width="1"/>
-          <text x="92" y="203" text-anchor="end" fill="#8ac4f2" font-size="8.5" font-weight="800">Steuerkreuz</text>
-          <text x="92" y="213" text-anchor="end" fill="#cfd6e4" font-size="8">Karte / Quickslot</text>
-
-          <!-- Center Top Callout -->
-          <line x1="210" y1="84" x2="210" y2="22" stroke="#ffd27d" stroke-opacity="0.65" stroke-width="1"/>
-          <text x="210" y="17" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="800">Menü: Pause &amp; Optionen</text>
-
-          <!-- Clean Callout Lines & Labels (Right Side) -->
-          <line x1="304" y1="40" x2="332" y2="20" stroke="#ffd27d" stroke-opacity="0.7" stroke-width="1"/>
-          <text x="336" y="17" text-anchor="start" fill="#ffd27d" font-size="8.5" font-weight="800">RB Nächste Waffe</text>
-          <text x="336" y="27" text-anchor="start" fill="#cfd6e4" font-size="8">RT Schnellwurf</text>
-
-          <line x1="297" y1="76" x2="352" y2="66" stroke="#f1c40f" stroke-opacity="0.88" stroke-width="1.2"/>
-          <circle cx="359" cy="65.5" r="5.5" fill="#f1c40f"/><text x="359" y="68.5" text-anchor="middle" fill="#141925" font-size="7" font-weight="900">Y</text>
-          <text x="368" y="68.5" text-anchor="start" fill="#f1c40f" font-size="8.2" font-weight="800">Schwer / Aktion</text>
-
-          <line x1="316" y1="93" x2="352" y2="93" stroke="#e74c3c" stroke-opacity="0.88" stroke-width="1.2"/>
-          <circle cx="359" cy="92.5" r="5.5" fill="#e74c3c"/><text x="359" y="95.5" text-anchor="middle" fill="#ffffff" font-size="7" font-weight="900">B</text>
-          <text x="368" y="95.5" text-anchor="start" fill="#ff7b6b" font-size="8.2" font-weight="800">Ausweichen</text>
-
-          <line x1="297" y1="110" x2="352" y2="119" stroke="#2ecc71" stroke-opacity="0.88" stroke-width="1.2"/>
-          <circle cx="359" cy="118.5" r="5.5" fill="#2ecc71"/><text x="359" y="121.5" text-anchor="middle" fill="#0d1a12" font-size="7" font-weight="900">A</text>
-          <text x="368" y="121.5" text-anchor="start" fill="#2ecc71" font-size="8.2" font-weight="800">Sprung / Nutzen</text>
-
-          <line x1="270" y1="102" x2="334" y2="150" stroke="#3498db" stroke-opacity="0.88" stroke-width="1.2"/>
-          <circle cx="341" cy="150.5" r="5.5" fill="#3498db"/><text x="341" y="153.5" text-anchor="middle" fill="#ffffff" font-size="7" font-weight="900">X</text>
-          <text x="350" y="153.5" text-anchor="start" fill="#5dade2" font-size="8.2" font-weight="800">Kombo-Angriff</text>
-
-          <line x1="250" y1="140" x2="250" y2="202" stroke="#ffd27d" stroke-opacity="0.7" stroke-width="1"/>
-          <text x="250" y="213" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="800">R-Stick: Kamera</text>
-        </svg>
-      `;
-      this.overlayEl.innerHTML = `
-        <div class="wm-panel">
-          <div class="wm-start-grid">
-            <div>
-              <div class="wm-title">Wintermall: Blackest Friday</div>
-              <div class="wm-subtitle">3-Ebenen-Megaplex · UG + EG + OG1 · 23 Kombiwaffen · 100% Controller-Only</div>
-              <div class="wm-menu-list">
-                ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "[Bestätigen]" : ""}</span></div>`).join("")}
-              </div>
-            </div>
-            <div class="wm-pad-box">
-              <div class="wm-pad-title">
-                <span>Controller-Schema</span>
-                <span style="color:#9ad4ff;font-size:9px;">LB+RB: 360°-Finisher</span>
-              </div>
-              ${controllerSchemaSvg}
-            </div>
-          </div>
-        </div>
-      `;
+      if (this.isGMAuthorized()) {
+        items.push("GM-Menü öffnen (sandro_walder)");
+      }
+      items.push(
+        "UI-Skalierung: " + this.uiScale + "%",
+        "Audio: " + (params.muted ? "Stumm" : "Aktiv (Mall-PA & Foley)")
+      );
+      const controllerSchemaSvg = [
+        '<svg id="wm-controller-schema" class="wm-pad-svg" viewBox="-72 0 564 236" role="img" aria-label="Controller-Schema">',
+        '  <defs><linearGradient id="wmPadBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2a3245"/><stop offset="100%" stop-color="#141925"/></linearGradient></defs>',
+        '  <rect x="114" y="36" width="46" height="13" rx="5" fill="#1e2636" stroke="#ffd27d" stroke-width="1.3"/>',
+        '  <text x="137" y="45.5" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="900">LB / LT</text>',
+        '  <rect x="260" y="36" width="46" height="13" rx="5" fill="#1e2636" stroke="#ffd27d" stroke-width="1.3"/>',
+        '  <text x="283" y="45.5" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="900">RB / RT</text>',
+        '  <path d="M118 54 C142 48, 278 48, 302 54 C328 60, 344 88, 348 126 C351 156, 338 180, 318 180 C302 180, 290 158, 274 148 L146 148 C130 158, 118 180, 102 180 C82 180, 69 156, 72 126 C76 88, 92 60, 118 54 Z" fill="url(#wmPadBody)" stroke="#ffd27d" stroke-opacity="0.68" stroke-width="1.6"/>',
+        '  <circle cx="136" cy="96" r="15" fill="#0d111a" stroke="#ffd27d" stroke-width="1.5"/>',
+        '  <circle cx="136" cy="96" r="8" fill="#232c40"/>',
+        '  <text x="136" y="99" text-anchor="middle" fill="#ffe29a" font-size="7.5" font-weight="900">L</text>',
+        '  <path d="M161 118 h10 v10 h10 v10 h-10 v10 h-10 v-10 h-10 v-10 h10 z" fill="#101522" stroke="#8ac4f2" stroke-width="1.2"/>',
+        '  <rect x="199" y="86" width="22" height="11" rx="4" fill="#101522" stroke="#ffd27d" stroke-width="1.2"/>',
+        '  <line x1="205" y1="89.5" x2="215" y2="89.5" stroke="#ffd27d" stroke-width="1.2"/>',
+        '  <line x1="205" y1="93.5" x2="215" y2="93.5" stroke="#ffd27d" stroke-width="1.2"/>',
+        '  <circle cx="250" cy="128" r="14" fill="#0d111a" stroke="#ffd27d" stroke-width="1.5"/>',
+        '  <circle cx="250" cy="128" r="7.5" fill="#232c40"/>',
+        '  <text x="250" y="131" text-anchor="middle" fill="#ffe29a" font-size="7.5" font-weight="900">R</text>',
+        '  <circle cx="288" cy="78" r="9.5" fill="#f1c40f" stroke="#fff7cc" stroke-width="1.4"/><text x="288" y="81.5" text-anchor="middle" fill="#141925" font-size="9.5" font-weight="900">Y</text>',
+        '  <circle cx="270" cy="95" r="9.5" fill="#3498db" stroke="#d6eeff" stroke-width="1.4"/><text x="270" y="98.5" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="900">X</text>',
+        '  <circle cx="306" cy="95" r="9.5" fill="#e74c3c" stroke="#ffd9d6" stroke-width="1.4"/><text x="306" y="98.5" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="900">B</text>',
+        '  <circle cx="288" cy="112" r="9.5" fill="#2ecc71" stroke="#d5fae4" stroke-width="1.4"/><text x="288" y="115.5" text-anchor="middle" fill="#0d1a12" font-size="9.5" font-weight="900">A</text>',
+        '  <line x1="114" y1="42" x2="72" y2="20" stroke="#ffd27d" stroke-opacity="0.8" stroke-width="1.1"/>',
+        '  <text x="68" y="16" text-anchor="end" fill="#ffd27d" font-size="8.6" font-weight="900">LT Zielen / Anvisieren</text>',
+        '  <text x="68" y="27" text-anchor="end" fill="#cfd6e4" font-size="8.2">LB Waffenrad / Tabs</text>',
+        '  <line x1="121" y1="96" x2="54" y2="96" stroke="#ffd27d" stroke-opacity="0.8" stroke-width="1.1"/>',
+        '  <text x="50" y="93" text-anchor="end" fill="#ffd27d" font-size="8.6" font-weight="900">L-Stick</text>',
+        '  <text x="50" y="104" text-anchor="end" fill="#cfd6e4" font-size="8.2">Bewegen / L3 Sprint</text>',
+        '  <line x1="156" y1="140" x2="88" y2="204" stroke="#8ac4f2" stroke-opacity="0.8" stroke-width="1.1"/>',
+        '  <text x="84" y="203" text-anchor="end" fill="#8ac4f2" font-size="8.6" font-weight="900">Steuerkreuz</text>',
+        '  <text x="84" y="214" text-anchor="end" fill="#cfd6e4" font-size="8.2">Menü / Karte / Slot</text>',
+        '  <line x1="210" y1="86" x2="210" y2="22" stroke="#ffd27d" stroke-opacity="0.7" stroke-width="1.1"/>',
+        '  <text x="210" y="16" text-anchor="middle" fill="#ffd27d" font-size="8.6" font-weight="900">Start: Pause &amp; Speichern</text>',
+        '  <line x1="306" y1="42" x2="346" y2="20" stroke="#ffd27d" stroke-opacity="0.8" stroke-width="1.1"/>',
+        '  <text x="350" y="16" text-anchor="start" fill="#ffd27d" font-size="8.6" font-weight="900">RT Angriff / Wurf</text>',
+        '  <text x="350" y="27" text-anchor="start" fill="#cfd6e4" font-size="8.2">RB Nächste Waffe</text>',
+        '  <line x1="297" y1="78" x2="352" y2="66" stroke="#f1c40f" stroke-opacity="0.9" stroke-width="1.2"/>',
+        '  <circle cx="360" cy="65.5" r="5.5" fill="#f1c40f"/><text x="360" y="68.5" text-anchor="middle" fill="#141925" font-size="7" font-weight="900">Y</text>',
+        '  <text x="369" y="68.5" text-anchor="start" fill="#f1c40f" font-size="8.4" font-weight="800">Schwer / Waffe</text>',
+        '  <line x1="316" y1="95" x2="352" y2="95" stroke="#e74c3c" stroke-opacity="0.9" stroke-width="1.2"/>',
+        '  <circle cx="360" cy="94.5" r="5.5" fill="#e74c3c"/><text x="360" y="97.5" text-anchor="middle" fill="#ffffff" font-size="7" font-weight="900">B</text>',
+        '  <text x="369" y="97.5" text-anchor="start" fill="#ff8a80" font-size="8.4" font-weight="800">Ausweichen / Zurück</text>',
+        '  <line x1="297" y1="112" x2="352" y2="124" stroke="#2ecc71" stroke-opacity="0.9" stroke-width="1.2"/>',
+        '  <circle cx="360" cy="123.5" r="5.5" fill="#2ecc71"/><text x="360" y="126.5" text-anchor="middle" fill="#0d1a12" font-size="7" font-weight="900">A</text>',
+        '  <text x="369" y="126.5" text-anchor="start" fill="#58f09c" font-size="8.4" font-weight="800">Bestätigen / Springen</text>',
+        '  <line x1="270" y1="104" x2="340" y2="152" stroke="#3498db" stroke-opacity="0.9" stroke-width="1.2"/>',
+        '  <circle cx="348" cy="152.5" r="5.5" fill="#3498db"/><text x="348" y="155.5" text-anchor="middle" fill="#ffffff" font-size="7" font-weight="900">X</text>',
+        '  <text x="357" y="155.5" text-anchor="start" fill="#5dade2" font-size="8.4" font-weight="800">Kombo / Nachladen</text>',
+        '  <line x1="250" y1="142" x2="250" y2="202" stroke="#ffd27d" stroke-opacity="0.8" stroke-width="1.1"/>',
+        '  <text x="250" y="213" text-anchor="middle" fill="#ffd27d" font-size="8.6" font-weight="900">R-Stick: Kamera / R3: Lock-On</text>',
+        '</svg>',
+      ].join("\n");
+      const startBtnsHtml = items.map((lbl, i) =>
+        '<button type="button" class="wm-item ' + (i === this.menuIndex ? "active" : "") + '" data-menu-idx="' + i + '" data-menu-kind="start"><span>' + lbl + '</span><span>' + (i === this.menuIndex ? '<span class="wm-pill wm-pill-a">A</span>' : "") + '</span></button>'
+      ).join("");
+      this.overlayEl.innerHTML = [
+        '<div class="wm-panel"><div class="wm-start-grid"><div>',
+        '  <div class="wm-title">Wintermall: Blackest Friday</div>',
+        '  <div class="wm-subtitle">3-Ebenen-Megaplex · UG + EG + OG1 · 100% Controller-Only</div>',
+        '  <div class="wm-menu-list" id="wm-start-menu-list">' + startBtnsHtml + '</div>',
+        '  <div class="wm-hint" style="margin-top:6px;">',
+        '    <span><span class="wm-pill wm-pill-g">D-Pad/Stick</span> Wählen</span>',
+        '    <span><span class="wm-pill wm-pill-a">A</span> Bestätigen</span>',
+        '    <span><span class="wm-pill wm-pill-b">B</span> Zurück</span>',
+        '    <span><span class="wm-pill wm-pill-g">Start</span> Los</span>',
+        '  </div>',
+        '</div><div class="wm-pad-box">',
+        '  <div class="wm-pad-title"><span>Controller-Schema</span><span style="color:#9ad4ff;font-size:9px;">LT Zielen · LB+RB Finisher</span></div>',
+        controllerSchemaSvg,
+        '</div></div></div>',
+      ].join("");
+      this.overlayEl.querySelectorAll<HTMLButtonElement>("button[data-menu-kind='start']").forEach((btnEl) => {
+        btnEl.onclick = () => {
+          const idx = Number(btnEl.dataset.menuIdx ?? 0);
+          this.menuIndex = idx;
+          this.executeStartAction(idx, params.hasSave);
+        };
+      });
     } else if (this.mode === "defeated") {
       this.overlayEl.innerHTML = `
         <div class="wm-panel" style="border-color:rgba(217,38,56,0.75);max-width:460px;">
@@ -1407,7 +1529,7 @@ export class MallUI {
           "Zurück zum Startmenü",
         ];
         if (this.isGMAuthorized()) items.push("GM-Menü öffnen (Autorisiert)");
-        listHtml = items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "▶" : ""}</span></div>`).join("");
+        listHtml = items.map((lbl, i) => '<button type="button" class="wm-item ' + (i === this.menuIndex ? "active" : "") + '" data-menu-idx="' + i + '" data-pause-main="1"' + (i === 2 ? ' data-action="save-manual"' : "") + '><span>' + lbl + '</span><span>' + (i === this.menuIndex ? '<span class="wm-pill wm-pill-a">A</span>' : "") + '</span></button>').join("");
       } else if (this.pauseTab === "armor") {
         listHtml = ARMOR_SETS.map((a, i) => {
           const owned = params.gear.ownedArmorSets.has(a.id);
@@ -1451,7 +1573,7 @@ export class MallUI {
           <div class="wm-subtitle">Spieler-ID: ${this.playerId} · [Bumper L/R] Tabs wechseln · 0 Touch · 0 Vibration</div>
           ${tabBar}
           <div class="${this.pauseTab === "main" ? "wm-pause-split" : ""}">
-            <div class="wm-menu-list">${listHtml}</div>
+            <div class="${this.pauseTab === "main" ? "wm-item-grid2" : "wm-menu-list"}">${listHtml}</div>
             ${this.pauseTab === "main" ? "<div class=\"wm-legend-grid\" aria-label=\"Steuerungslegende\"><div class=\"wm-legend-hdr\">Controller-Steuerung</div>" + PAUSE_CONTROL_LEGEND.map((item) => "<div class=\"wm-legend-row\"><span class=\"wm-legend-key\">" + item.key + "</span><span class=\"wm-legend-act\">" + item.action + "</span></div>").join("") + "</div>" : ""}
           </div>
           <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bumper L/R] Tab</span><span>[Bestätigen]</span><span>[Zurück]</span></div>
@@ -1588,14 +1710,35 @@ export class MallUI {
           <div class="wm-title">GM-Kontrollmenü & Fun-Toys</div>
           <div class="wm-subtitle"><span class="wm-badge" style="background:rgba(168,28,36,0.45);border-color:#ff6b6b;">GM AUTORISIERT · ${this.playerId}</span> · [Bumper L/R] Tabs · [Zurück] Zurück/Schliessen</div>
           ${tabBar}
-          <div class="wm-menu-list">
-            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "▶" : ""}</span></div>`).join("")}
+          <div class="wm-item-grid2" id="wm-gm-menu-list">
+            ${items.map((lbl, i) => '<button type="button" class="wm-item ' + (i === this.menuIndex ? "active" : "") + '" data-menu-idx="' + i + '" data-gm-item="1"><span>' + lbl + '</span><span>' + (i === this.menuIndex ? '<span class="wm-pill wm-pill-a">A</span>' : "") + '</span></button>').join("")}
           </div>
           <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bumper L/R] Tab</span><span>[Bestätigen]</span><span>[Zurück]</span></div>
         </div>
       `;
     }
 
+    if (this.mode === "pause" && this.pauseTab === "main") {
+      this.overlayEl.querySelectorAll<HTMLButtonElement>("button[data-pause-main='1']").forEach((btnEl) => {
+        btnEl.onclick = () => {
+          const idx = Number(btnEl.dataset.menuIdx ?? 0);
+          this.menuIndex = idx;
+          if (idx === 0) this.setMode("playing");
+          else if (idx === 1) { this.cb.onToggleCompanionAna(); this.lastOverlaySignature = ""; }
+          else if (idx === 2) this.cb.onSaveManual();
+          else if (idx === 3) this.cb.onLoadManual();
+          else if (idx === 4) this.cb.onExportSlot("autosave");
+          else if (idx === 5) this.cb.onExportSlot("manual");
+          else if (idx === 6) this.cb.onImportSlot("manual");
+          else if (idx === 7) {
+            const next = this.uiScale === 100 ? 125 : this.uiScale === 125 ? 150 : 100;
+            this.cb.onScaleChange(next);
+          } else if (idx === 8) this.cb.onToggleAudio();
+          else if (idx === 9) this.setMode("start");
+          else if (idx === 10 && this.isGMAuthorized()) this.cb.onOpenGM();
+        };
+      });
+    }
     const activeEl = this.overlayEl.querySelector(".wm-item.active") as HTMLElement | null;
     if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
   }

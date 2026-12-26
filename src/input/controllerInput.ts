@@ -7,12 +7,15 @@ export const BRAND_FREE_CONTROLS = [
   { key: "[Rolle]/[Bestätigen]", action: "Ausweichen / Sprung" },
   { key: "[Bumper L/R]", action: "Waffenrad (Zeitlupe) / Nächste" },
   { key: "[Bumper L+R]", action: "360°-Kombo-Finisher (ab 10×)" },
-  { key: "[Trigger L/R]", action: "Zielen / Schnellwurf" },
-  { key: "[Steuerkreuz]", action: "2F-Karte / Raids" },
-  { key: "[Menü]", action: "Pause & Optionen" },
+  { key: "[Trigger L/R]", action: "Zielen & Lock-On / Schnellwurf" },
+  { key: "[Steuerkreuz]", action: "Menü-Navigation / 2F-Karte" },
+  { key: "[Menü]", action: "Pause & Speichern" },
 ] as const;
 
 const DEADZONE = 0.18;
+const MENU_STICK_DEADZONE = 0.45;
+const MENU_REPEAT_INITIAL_SEC = 0.28;
+const MENU_REPEAT_INTERVAL_SEC = 0.18;
 const GM_HOLD_SEC = 0.6;
 const CHARGE_HOLD_SEC = 0.45;
 
@@ -30,15 +33,21 @@ function applyCameraCurve(v: number): number {
   return Math.sign(v) * Math.pow(mag, 1.6);
 }
 
+type NavDir = "up" | "down" | "left" | "right";
+
 /**
  * 100% Zero-Touch, 100% Zero-Vibration, Brand-Free Controller + Desktop QA Keyboard Input.
- * Never calls vibrationActuator or registers touch listeners.
+ * Wave 37: Full Android WebView / Razer Kishi V2 / Xbox Gamepad support:
+ *  - D-Pad buttons 12..15 + Android POV hat axes (axes[6]/axes[7] or axes[9]) + Left Stick (0.45 dz)
+ *  - Crisp 180ms menu repeat throttling + rising-edge A/B/Start triggers
+ *  - Resting-bias-safe LT/L2 aiming (buttons[6] >= 0.25 OR non-standard analog axis) + R3 Lock-On toggle
  */
 export class ControllerInput {
   private keysDown = new Set<string>();
   private prevKeys = new Set<string>();
   private prevButtons: boolean[] = [];
-  private prevStickDir = { up: false, down: false, left: false, right: false };
+  private navHeld: Record<NavDir, boolean> = { up: false, down: false, left: false, right: false };
+  private navRepeatTimer: Record<NavDir, number> = { up: 0, down: 0, left: 0, right: 0 };
   private gmHoldTimer = 0;
   private gmTriggeredDuringHold = false;
   private heavyHoldTimer = 0;
@@ -46,6 +55,9 @@ export class ControllerInput {
   private gamepadConnected = false;
   // Wave 36: Android Chrome Gamepad API guard — ignore uncalibrated right-stick axes stuck near ±1.0 until centered once
   private rightAxisArmed = new Map<number, boolean>();
+  // Wave 37: Track resting values for Android hat axes & non-standard trigger axes to avoid false triggers
+  private hatAxesArmed = new Map<number, boolean>();
+  private ltAxisBaseline = new Map<number, number>();
   private lastPollMs = performance.now();
 
   private readonly onKeyDown = (e: KeyboardEvent) => {
@@ -64,6 +76,8 @@ export class ControllerInput {
     this.gmHoldTimer = 0;
     this.heavyHoldTimer = 0;
     this.heavyWasDown = false;
+    this.navHeld = { up: false, down: false, left: false, right: false };
+    this.navRepeatTimer = { up: 0, down: 0, left: 0, right: 0 };
   };
 
   private readonly onGamepadConnected = () => {
@@ -86,6 +100,25 @@ export class ControllerInput {
     return this.gamepadConnected;
   }
 
+  private stepNavDir(dir: NavDir, isDown: boolean, dt: number): boolean {
+    if (!isDown) {
+      this.navHeld[dir] = false;
+      this.navRepeatTimer[dir] = 0;
+      return false;
+    }
+    if (!this.navHeld[dir]) {
+      this.navHeld[dir] = true;
+      this.navRepeatTimer[dir] = MENU_REPEAT_INITIAL_SEC;
+      return true;
+    }
+    this.navRepeatTimer[dir] -= dt;
+    if (this.navRepeatTimer[dir] <= 0) {
+      this.navRepeatTimer[dir] = MENU_REPEAT_INTERVAL_SEC;
+      return true;
+    }
+    return false;
+  }
+
   public poll(): InputState {
     const nowMs = performance.now();
     const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastPollMs) / 1000));
@@ -93,7 +126,6 @@ export class ControllerInput {
 
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     let gp: Gamepad | null = null;
-    // Prefer standard-mapped gamepad first (Razer Kishi V2 / modern controllers)
     for (const p of pads) {
       if (p && p.connected && p.mapping === "standard") {
         gp = p;
@@ -110,17 +142,18 @@ export class ControllerInput {
     }
     this.gamepadConnected = gp !== null;
 
-    const btn = (i: number): boolean => (gp && gp.buttons[i] ? gp.buttons[i].pressed || gp.buttons[i].value > 0.5 : false);
+    const btn = (i: number): boolean => (gp && gp.buttons[i] ? gp.buttons[i].pressed || gp.buttons[i].value > 0.45 : false);
     const btnPressed = (i: number): boolean => btn(i) && !this.prevButtons[i];
     const key = (code: string): boolean => this.keysDown.has(code);
     const keyPressed = (code: string): boolean => this.keysDown.has(code) && !this.prevKeys.has(code);
 
     // Wave 36: Radial analog deadzone (0.18) + Android Chrome non-standard/stuck-axis spin guard
-    let [moveX, moveY] = gp ? applyRadialDeadzone(gp.axes[0] ?? 0, gp.axes[1] ?? 0, DEADZONE) : [0, 0];
+    const rawStickX = gp ? (gp.axes[0] ?? 0) : 0;
+    const rawStickY = gp ? (gp.axes[1] ?? 0) : 0;
+    let [moveX, moveY] = gp ? applyRadialDeadzone(rawStickX, rawStickY, DEADZONE) : [0, 0];
     let rawAxis2 = 0;
     let rawAxis3 = 0;
     if (gp && gp.axes.length >= 4) {
-      // On non-standard Android mappings, axes[2] is frequently a resting LT trigger (-1.0) which caused nonstop camera spin!
       const isStandard = gp.mapping === "standard";
       const ax2 = gp.axes[2] ?? 0;
       const ax3 = gp.axes[3] ?? 0;
@@ -135,7 +168,6 @@ export class ControllerInput {
           rawAxis3 = ax3;
         }
       } else {
-        // Non-standard fallback: only accept right-stick if axes[2]/axes[3] are NOT resting at ±1.0 trigger rail
         const armed = this.rightAxisArmed.get(gp.index) ?? false;
         if (armed && Math.abs(ax2) < 0.995) {
           rawAxis2 = ax2;
@@ -164,19 +196,69 @@ export class ControllerInput {
       moveY /= moveLen;
     }
 
-    const stickUp = moveY < -0.55;
-    const stickDown = moveY > 0.55;
-    const stickLeft = moveX < -0.55;
-    const stickRight = moveX > 0.55;
+    // Wave 37: Android D-Pad POV hat axes support (axes[6]/axes[7] or axes[9]) alongside standard buttons[12..15]
+    let hatUp = false;
+    let hatDown = false;
+    let hatLeft = false;
+    let hatRight = false;
+    if (gp) {
+      if (gp.axes.length >= 8) {
+        const hx = gp.axes[6] ?? 0;
+        const hy = gp.axes[7] ?? 0;
+        const armed = this.hatAxesArmed.get(gp.index) ?? false;
+        if (armed) {
+          if (hx < -0.5) hatLeft = true;
+          if (hx > 0.5) hatRight = true;
+          if (hy < -0.5) hatUp = true;
+          if (hy > 0.5) hatDown = true;
+        } else if (Math.abs(hx) < 0.25 && Math.abs(hy) < 0.25) {
+          this.hatAxesArmed.set(gp.index, true);
+        }
+      }
+      if (!hatUp && !hatDown && !hatLeft && !hatRight && gp.axes.length >= 10) {
+        const pov = gp.axes[9] ?? 0;
+        // Standard Android Chrome POV hat encoding (resting is > 1.2 or 3.2857; active is -1..+1)
+        if (pov >= -1.05 && pov <= 1.05 && Math.abs(pov) > 0.01) {
+          if (pov <= -0.85 || pov >= 0.85) hatUp = true;
+          else if (pov >= -0.55 && pov <= -0.3) hatRight = true;
+          else if (pov >= 0.0 && pov <= 0.28) hatDown = true;
+          else if (pov >= 0.58 && pov <= 0.82) hatLeft = true;
+        }
+      }
+    }
+
+    const navUpDown = btn(12) || hatUp || rawStickY < -MENU_STICK_DEADZONE || key("ArrowUp") || key("KeyW");
+    const navDownDown = btn(13) || hatDown || rawStickY > MENU_STICK_DEADZONE || key("ArrowDown") || key("KeyS");
+    const navLeftDown = btn(14) || hatLeft || rawStickX < -MENU_STICK_DEADZONE || key("ArrowLeft") || key("KeyA");
+    const navRightDown = btn(15) || hatRight || rawStickX > MENU_STICK_DEADZONE || key("ArrowRight") || key("KeyD");
+
+    const menuUpPressed = this.stepNavDir("up", navUpDown, dt);
+    const menuDownPressed = this.stepNavDir("down", navDownDown, dt);
+    const menuLeftPressed = this.stepNavDir("left", navLeftDown, dt);
+    const menuRightPressed = this.stepNavDir("right", navRightDown, dt);
 
     // Shoulder buttons: LB(4), RB(5), LT(6), RT(7)
+    // Wave 37: Resting-bias-safe LT/L2 aiming detection for Android controllers (buttons[6] >= 0.25 OR non-standard axis)
     const lb = btn(4);
     const rb = btn(5);
-    const lt = btn(6);
-    const rt = btn(7);
+    let lt = Boolean(gp && gp.buttons[6] && (gp.buttons[6].pressed || gp.buttons[6].value > 0.25));
+    if (!lt && gp && gp.mapping !== "standard" && gp.axes.length >= 5) {
+      // Some non-standard Android mappings expose LT on axes[4] resting at -1.0 -> +1.0 when pressed
+      const ax4 = gp.axes[4] ?? -1;
+      if (!this.ltAxisBaseline.has(gp.index)) {
+        this.ltAxisBaseline.set(gp.index, ax4);
+      }
+      const base = this.ltAxisBaseline.get(gp.index) ?? -1;
+      if (base < -0.75 && ax4 > -0.35) {
+        lt = true;
+      } else if (Math.abs(base) < 0.2 && ax4 > 0.35) {
+        lt = true;
+      }
+    }
+    const rt = Boolean(gp && gp.buttons[7] && (gp.buttons[7].pressed || gp.buttons[7].value > 0.25));
     const shoulderCount = (lb ? 1 : 0) + (rb ? 1 : 0) + (lt ? 1 : 0) + (rt ? 1 : 0);
 
-    // STRICT GM-Lock trigger: ONLY 0.6s continuous hold of LB+RB+LT+RT (NO Select/Button 8, NO F9!)
+    // STRICT GM-Lock trigger: ONLY 0.6s continuous hold of LB+RB+LT+RT
     let gmTogglePressed = false;
     if (lb && rb && lt && rt) {
       this.gmHoldTimer += dt;
@@ -209,6 +291,7 @@ export class ControllerInput {
 
     // Suppress weaponWheel / aim / quickThrow while >= 2 shoulder buttons are held (so GM hold & LB+RB stay clean)
     const suppressSingleShoulder = shoulderCount >= 2;
+    const rtPressed = rt && !this.prevButtons[7];
 
     const state: InputState = {
       moveX,
@@ -217,6 +300,7 @@ export class ControllerInput {
       lookY,
       sprint: btn(10) || key("ShiftLeft") || key("ShiftRight"),
       aim: (!suppressSingleShoulder && lt) || key("KeyC"),
+      lockOnTogglePressed: btnPressed(11) || keyPressed("KeyT"),
       lightAttackPressed: btnPressed(2) || keyPressed("KeyJ"),
       heavyAttackPressed,
       chargedHeavyReleased,
@@ -224,32 +308,32 @@ export class ControllerInput {
       dodgePressed: btnPressed(1) || keyPressed("KeyL"),
       jumpPressed: btnPressed(0) || keyPressed("Space"),
       weaponWheelHeld: (!suppressSingleShoulder && lb) || key("Tab"),
-      quickThrowPressed: (!suppressSingleShoulder && btnPressed(7)) || keyPressed("KeyF"),
+      quickThrowPressed: (!suppressSingleShoulder && rtPressed) || keyPressed("KeyF"),
       specialPressed: (lb && btnPressed(5) && !lt && !rt) || keyPressed("KeyR"),
       mapTogglePressed: btnPressed(12) || keyPressed("KeyM"),
       raidTogglePressed: btnPressed(13) || keyPressed("KeyQ"),
       pauseTogglePressed: btnPressed(9) || keyPressed("Escape"),
       gmTogglePressed,
-      menuUpPressed: btnPressed(12) || (stickUp && !this.prevStickDir.up) || keyPressed("ArrowUp") || keyPressed("KeyW"),
-      menuDownPressed: btnPressed(13) || (stickDown && !this.prevStickDir.down) || keyPressed("ArrowDown") || keyPressed("KeyS"),
-      menuLeftPressed: btnPressed(14) || (stickLeft && !this.prevStickDir.left) || keyPressed("ArrowLeft") || keyPressed("KeyA"),
-      menuRightPressed: btnPressed(15) || (stickRight && !this.prevStickDir.right) || keyPressed("ArrowRight") || keyPressed("KeyD"),
+      menuUpPressed,
+      menuDownPressed,
+      menuLeftPressed,
+      menuRightPressed,
       menuConfirmPressed: btnPressed(0) || keyPressed("Enter") || keyPressed("Space"),
       menuBackPressed: btnPressed(1) || keyPressed("Backspace") || keyPressed("Escape"),
       floorTogglePressed: btnPressed(3) || keyPressed("KeyG"),
-      // Block RB weapon switch while LB is held!
       nextWeaponPressed: (!lb && btnPressed(5)) || keyPressed("BracketRight") || keyPressed("KeyE"),
-      prevWeaponPressed: keyPressed("BracketLeft"),
+      prevWeaponPressed: (!rb && btnPressed(4)) || keyPressed("BracketLeft"),
       dpadLeftPressed: btnPressed(14) || keyPressed("Digit1"),
       dpadRightPressed: btnPressed(15) || keyPressed("Digit2"),
-      useQuickItemPressed: btnPressed(11) || keyPressed("KeyH"),
+      useQuickItemPressed: keyPressed("KeyH"),
       gamepadConnected: this.gamepadConnected,
       shoulderCount,
     };
 
     this.prevKeys = new Set(this.keysDown);
-    this.prevButtons = gp ? gp.buttons.map(b => b.pressed || b.value > 0.5) : [];
-    this.prevStickDir = { up: stickUp, down: stickDown, left: stickLeft, right: stickRight };
+    this.prevButtons = gp
+      ? gp.buttons.map((b, idx) => (idx === 6 || idx === 7 ? b.pressed || b.value > 0.25 : b.pressed || b.value > 0.45))
+      : [];
 
     return state;
   }
