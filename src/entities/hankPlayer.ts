@@ -251,7 +251,8 @@ export class HankPlayer {
               for (const m of mats) {
                 const sm = m as THREE.MeshStandardMaterial;
                 if (sm && sm.isMeshStandardMaterial) {
-                  sm.envMapIntensity = 1.45;
+                  sm.envMapIntensity = 1.15;
+                  applyFresnelRim(sm, 0xffd1a3, 0.34, 2.5);
                   sm.needsUpdate = true;
                 }
               }

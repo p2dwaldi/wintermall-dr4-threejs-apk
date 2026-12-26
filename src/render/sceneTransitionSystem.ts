@@ -20,6 +20,14 @@ export interface WeatherTimePreset {
   snowAtriumCount: number;
   windVx: number;
   windVy: number;
+  skyZenith: number;
+  skyMid: number;
+  skyHorizon: number;
+  skySunRim: number;
+  skySunDir: [number, number, number];
+  skySunGlow: number;
+  skyStars: number;
+  skyCloudBand: number;
 }
 
 export const WEATHER_TIME_ORDER: readonly WeatherTimePresetId[] = [
@@ -46,6 +54,14 @@ export const WEATHER_TIME_PRESETS: Record<WeatherTimePresetId, WeatherTimePreset
     snowAtriumCount: 35,
     windVx: -2.0,
     windVy: -3.0,
+    skyZenith: 0x091124,
+    skyMid: 0x101e38,
+    skyHorizon: 0x1c2d4a,
+    skySunRim: 0x3a5b82,
+    skySunDir: [-0.35, 0.42, -0.84],
+    skySunGlow: 0.34,
+    skyStars: 0.55,
+    skyCloudBand: 0.10,
   },
   schneesturm: {
     id: "schneesturm",
@@ -64,12 +80,20 @@ export const WEATHER_TIME_PRESETS: Record<WeatherTimePresetId, WeatherTimePreset
     snowAtriumCount: 65,
     windVx: -5.2,
     windVy: -4.0,
+    skyZenith: 0x1e2736,
+    skyMid: 0x2b3748,
+    skyHorizon: 0x3a4759,
+    skySunRim: 0x4e5e73,
+    skySunDir: [0.10, 0.55, -0.83],
+    skySunGlow: 0.08,
+    skyStars: 0.0,
+    skyCloudBand: 0.42,
   },
   morgengrauen: {
     id: "morgengrauen",
     label: "Morgengrauen",
-    fogHex: 0x2b2732,
-    fogDensity: 0.0105,
+    fogHex: 0x3e3545,
+    fogDensity: 0.0095,
     exposure: 1.02,
     hemiSkyHex: 0xf0b98d,
     hemiGroundHex: 0x3a4b63,
@@ -82,6 +106,14 @@ export const WEATHER_TIME_PRESETS: Record<WeatherTimePresetId, WeatherTimePreset
     snowAtriumCount: 15,
     windVx: -0.9,
     windVy: -1.8,
+    skyZenith: 0x182342,
+    skyMid: 0x4e3d5c,
+    skyHorizon: 0xd98a54,
+    skySunRim: 0xf2ba7e,
+    skySunDir: [0.48, 0.14, 0.86],
+    skySunGlow: 0.42,
+    skyStars: 0.0, // Strict: ZERO stars at dawn!
+    skyCloudBand: 0.18,
   },
 };
 
@@ -200,14 +232,116 @@ const PRESETS: Record<string, SceneLookdevPreset> = {
     title: "TIEFGARAGE B1 & LAGER",
     subtitle: "Rotes Notlicht flackert, Motoren und Schatten.",
     fogHex: 0x1a1216,
-    fogDensity: 0.0135,
-    exposure: 0.88,
-    hemiSkyHex: 0x8c444c,
-    hemiGroundHex: 0x16181e,
-    hemiIntensity: 0.62,
+    fogDensity: 0.0130,
+    exposure: 0.90,
+    hemiSkyHex: 0x7d4a4e,
+    hemiGroundHex: 0x242126,
+    hemiIntensity: 0.58,
     bannerAccent: "#C82630",
   },
 };
+
+const SKY_VERTEX_SHADER = `
+varying vec3 vDir;
+void main() {
+  vDir = normalize(position);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const SKY_FRAGMENT_SHADER = `
+uniform vec3 uZenith;
+uniform vec3 uMid;
+uniform vec3 uHorizon;
+uniform vec3 uSunRim;
+uniform vec3 uSunDir;
+uniform float uSunGlow;
+uniform float uStars;
+uniform float uCloudBand;
+uniform float uTime;
+varying vec3 vDir;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+void main() {
+  vec3 d = normalize(vDir);
+  float h = clamp(d.y, 0.0, 1.0);
+
+  // 3-Stop Vertical Gradient: Horizon -> Mid -> Zenith (never pitch black!)
+  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.24, h));
+  col = mix(col, uZenith, smoothstep(0.20, 0.78, h));
+
+  // Warm Horizon Band / Sunrise or Moon Halo
+  float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+  float rimBand = pow(1.0 - h, 5.0) * (0.45 + 0.55 * pow(sunDot, 2.0));
+  col = mix(col, uSunRim, clamp(rimBand * 0.75, 0.0, 0.75));
+  col += uSunRim * (pow(sunDot, 28.0) * 0.55 + pow(sunDot, 5.0) * 0.22) * uSunGlow;
+
+  // Subtle Storm/Cloud Band (100% procedural, 0 Loops)
+  float band = sin(d.x * 5.0 + uTime * 0.04) * cos(d.z * 4.2 - uTime * 0.03);
+  col += (uHorizon - uZenith) * band * 0.08 * uCloudBand * smoothstep(0.02, 0.55, h);
+
+  // Subtle Stars only in Winternacht (uStars == 0.0 at dawn!)
+  if (uStars > 0.01 && h > 0.18) {
+    vec2 cell = floor((d.xz / (h + 0.35)) * 95.0);
+    float rnd = hash21(cell);
+    float star = step(0.992, rnd) * smoothstep(0.18, 0.55, h);
+    col += vec3(0.75, 0.85, 1.0) * star * uStars * (0.65 + 0.35 * sin(uTime * 1.8 + rnd * 40.0));
+  }
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+/**
+ * Luna Wave-16: 360° Winter Alpine Ridge & Pine Tree Silhouette Ring (1 Draw Call, 288 Tris, fog: true).
+ */
+export function buildAlpineSilhouetteRing(): THREE.Mesh {
+  const bands = [
+    { r: 158, segs: 48, minH: 18, maxH: 46, baseCol: new THREE.Color(0x141d2e), tipCol: new THREE.Color(0x6e88a8), pine: false },
+    { r: 122, segs: 96, minH: 7, maxH: 17, baseCol: new THREE.Color(0x0e191e), tipCol: new THREE.Color(0x2b434a), pine: true },
+  ];
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  let vOff = 0;
+
+  for (const b of bands) {
+    for (let i = 0; i <= b.segs; i++) {
+      const a = (i / b.segs) * Math.PI * 2;
+      const x = Math.cos(a) * b.r;
+      const z = Math.sin(a) * b.r;
+      const n = b.pine
+        ? (i % 2 === 0 ? 0.25 : 0.72 + 0.28 * Math.abs(Math.sin(a * 13.0)))
+        : 0.45 + 0.30 * Math.sin(a * 3.0) + 0.18 * Math.cos(a * 7.0 + 1.1) + 0.12 * Math.sin(a * 13.0);
+      const h = b.minH + (b.maxH - b.minH) * Math.max(0, Math.min(1, n));
+      pos.push(x, -2.0, z, x, h, z);
+      col.push(b.baseCol.r, b.baseCol.g, b.baseCol.b, b.tipCol.r, b.tipCol.g, b.tipCol.b);
+      if (i < b.segs) {
+        const k = vOff + i * 2;
+        idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+      }
+    }
+    vOff += (b.segs + 1) * 2;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshLambertMaterial({ vertexColors: true, fog: true, side: THREE.DoubleSide })
+  );
+  mesh.name = "wave16_alpine_silhouette_ring";
+  mesh.position.set(-14, 0, 32);
+  mesh.frustumCulled = false;
+  return mesh;
+}
 
 function zoneToPresetKey(zone: ZoneId): string {
   if (zone === "security_shelter") return "security_shelter";
@@ -233,25 +367,89 @@ function zoneToPresetKey(zone: ZoneId): string {
 export class SceneTransitionSystem {
   private currentPresetKey = "atrium";
   private weatherId: WeatherTimePresetId = "winternacht";
-  private lastBannerTime = -10;
   private readonly tmpFog = new THREE.Color();
   private readonly tmpSky = new THREE.Color();
   private readonly tmpGnd = new THREE.Color();
   private readonly tmpDir = new THREE.Color();
+  private readonly tmpZenith = new THREE.Color();
+  private readonly tmpMid = new THREE.Color();
+  private readonly tmpHorizon = new THREE.Color();
+  private readonly tmpSunRim = new THREE.Color();
+  private readonly tmpSunDir = new THREE.Vector3();
+
+  public skyDome: THREE.Mesh | null = null;
+  public alpineRing: THREE.Mesh | null = null;
+  private skyUniforms: {
+    uZenith: { value: THREE.Color };
+    uMid: { value: THREE.Color };
+    uHorizon: { value: THREE.Color };
+    uSunRim: { value: THREE.Color };
+    uSunDir: { value: THREE.Vector3 };
+    uSunGlow: { value: number };
+    uStars: { value: number };
+    uCloudBand: { value: number };
+    uTime: { value: number };
+  } | null = null;
+
+  public attachAtmosphere(scene: THREE.Scene): void {
+    if (this.skyDome) return;
+    const p = WEATHER_TIME_PRESETS[this.weatherId];
+    this.skyUniforms = {
+      uZenith: { value: new THREE.Color(p.skyZenith) },
+      uMid: { value: new THREE.Color(p.skyMid) },
+      uHorizon: { value: new THREE.Color(p.skyHorizon) },
+      uSunRim: { value: new THREE.Color(p.skySunRim) },
+      uSunDir: { value: new THREE.Vector3(...p.skySunDir).normalize() },
+      uSunGlow: { value: p.skySunGlow },
+      uStars: { value: p.skyStars },
+      uCloudBand: { value: p.skyCloudBand },
+      uTime: { value: 0 },
+    };
+    const skyGeo = new THREE.SphereGeometry(180, 16, 10);
+    const skyMat = new THREE.ShaderMaterial({
+      vertexShader: SKY_VERTEX_SHADER,
+      fragmentShader: SKY_FRAGMENT_SHADER,
+      uniforms: this.skyUniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    });
+    this.skyDome = new THREE.Mesh(skyGeo, skyMat);
+    this.skyDome.name = "wave16_procedural_sky_dome";
+    this.skyDome.frustumCulled = false;
+    this.skyDome.renderOrder = -10;
+    scene.add(this.skyDome);
+
+    this.alpineRing = buildAlpineSilhouetteRing();
+    scene.add(this.alpineRing);
+
+    // Let procedural sky dome render behind everything instead of flat dark background!
+    scene.background = null;
+  }
 
   public getWeatherPreset(): WeatherTimePreset {
     return WEATHER_TIME_PRESETS[this.weatherId];
   }
 
-  public setWeatherPreset(id: WeatherTimePresetId): WeatherTimePreset {
+  public setWeatherPreset(id: WeatherTimePresetId, snapSky = true): WeatherTimePreset {
     this.weatherId = id;
-    return WEATHER_TIME_PRESETS[this.weatherId];
+    const p = WEATHER_TIME_PRESETS[this.weatherId];
+    if (snapSky && this.skyUniforms) {
+      this.skyUniforms.uZenith.value.setHex(p.skyZenith);
+      this.skyUniforms.uMid.value.setHex(p.skyMid);
+      this.skyUniforms.uHorizon.value.setHex(p.skyHorizon);
+      this.skyUniforms.uSunRim.value.setHex(p.skySunRim);
+      this.skyUniforms.uSunDir.value.set(p.skySunDir[0], p.skySunDir[1], p.skySunDir[2]).normalize();
+      this.skyUniforms.uSunGlow.value = p.skySunGlow;
+      this.skyUniforms.uStars.value = p.skyStars;
+      this.skyUniforms.uCloudBand.value = p.skyCloudBand;
+    }
+    return p;
   }
 
   public cycleWeatherPreset(): WeatherTimePreset {
     const idx = WEATHER_TIME_ORDER.indexOf(this.weatherId);
-    this.weatherId = WEATHER_TIME_ORDER[(idx + 1) % WEATHER_TIME_ORDER.length];
-    return WEATHER_TIME_PRESETS[this.weatherId];
+    return this.setWeatherPreset(WEATHER_TIME_ORDER[(idx + 1) % WEATHER_TIME_ORDER.length], false);
   }
 
   public update(
@@ -262,17 +460,18 @@ export class SceneTransitionSystem {
     renderer: THREE.WebGLRenderer,
     hemiLight: THREE.HemisphereLight | null,
     onBanner?: (title: string, subtitle: string, accent: string) => void,
-    dirLight?: THREE.DirectionalLight | null
+    dirLight?: THREE.DirectionalLight | null,
+    camera?: THREE.Camera | null
   ): void {
     const key = zoneToPresetKey(zone);
     const target = PRESETS[key] ?? PRESETS.atrium;
     const weather = WEATHER_TIME_PRESETS[this.weatherId];
     const isExteriorPreset = key === "snow_parking" || key === "biohazard_bunker" || key === "loading_bay";
 
+    // Wave 16 Fix (Nora Veto #6): Instant zone banner reset on ANY zone change — old zone name NEVER lingers!
     if (key !== this.currentPresetKey) {
       this.currentPresetKey = key;
-      if (onBanner && elapsedSec - this.lastBannerTime >= 4.0) {
-        this.lastBannerTime = elapsedSec;
+      if (onBanner) {
         onBanner(target.title, target.subtitle, target.bannerAccent);
       }
     }
@@ -303,6 +502,32 @@ export class SceneTransitionSystem {
       dirLight.color.lerp(this.tmpDir, alpha);
       const targetInt = isExteriorPreset ? weather.skylightIntensity : weather.skylightIntensity * 0.92;
       dirLight.intensity += (targetInt - dirLight.intensity) * alpha;
+    }
+
+    // Wave 16: Zero-GC Sky Dome & Alpine Ring update
+    if (this.skyDome && this.skyUniforms) {
+      if (camera) {
+        this.skyDome.position.copy(camera.position);
+      }
+      this.skyDome.visible = key !== "basement_garage";
+      this.skyUniforms.uTime.value = elapsedSec;
+      this.tmpZenith.setHex(weather.skyZenith);
+      this.tmpMid.setHex(weather.skyMid);
+      this.tmpHorizon.setHex(weather.skyHorizon);
+      this.tmpSunRim.setHex(weather.skySunRim);
+      this.tmpSunDir.set(weather.skySunDir[0], weather.skySunDir[1], weather.skySunDir[2]).normalize();
+
+      this.skyUniforms.uZenith.value.lerp(this.tmpZenith, alpha);
+      this.skyUniforms.uMid.value.lerp(this.tmpMid, alpha);
+      this.skyUniforms.uHorizon.value.lerp(this.tmpHorizon, alpha);
+      this.skyUniforms.uSunRim.value.lerp(this.tmpSunRim, alpha);
+      this.skyUniforms.uSunDir.value.lerp(this.tmpSunDir, alpha).normalize();
+      this.skyUniforms.uSunGlow.value += (weather.skySunGlow - this.skyUniforms.uSunGlow.value) * alpha;
+      this.skyUniforms.uStars.value += (weather.skyStars - this.skyUniforms.uStars.value) * alpha;
+      this.skyUniforms.uCloudBand.value += (weather.skyCloudBand - this.skyUniforms.uCloudBand.value) * alpha;
+    }
+    if (this.alpineRing) {
+      this.alpineRing.visible = isExteriorPreset || key === "atrium";
     }
   }
 }

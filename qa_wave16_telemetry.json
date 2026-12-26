@@ -1,0 +1,153 @@
+{
+  "wave": "16",
+  "timestamp": "2026-12-26T01:59:29.630Z",
+  "modelsOk": false,
+  "bannerTitle": "",
+  "productionSecurityProof": {
+    "hostname": "localhost",
+    "qaHookType": "undefined",
+    "hasSetPlayerId": false,
+    "distHasLocalhostBypass": false,
+    "distHasQaHookAssign": false,
+    "prodErrors": [],
+    "pass": true
+  },
+  "sceneAudit": {
+    "transmissionCount": 0,
+    "weaponCount": 25,
+    "uniqueSpawnedArchetypes": 23,
+    "hasFlammenschwertFire": true,
+    "loadedHeroWeaponGLBs": 25
+  },
+  "zeroCheck": {
+    "touchElementsCount": 0,
+    "hasVibrationCalls": false,
+    "brandNamesInUI": []
+  },
+  "saveAudit": {
+    "autosaveOk": true,
+    "manualOk": true,
+    "tamperRejected": true,
+    "tamperError": "TAMPERED_OR_INVALID_SIGNATURE",
+    "versionRejected": true,
+    "nanRejected": true
+  },
+  "wave15bAudit": {
+    "loadedProps": 5,
+    "restBedOk": true,
+    "weatherAfterRest": "schneesturm",
+    "gearLockerTabOk": true,
+    "radioPingOk": true,
+    "coffeeBuffOk": true,
+    "finjaAltarOk": true,
+    "finjaMedalUnlocked": true,
+    "shadowSightActive": true,
+    "nonWorkbenchPromptClean": true
+  },
+  "maxDC": 255,
+  "maxTris": 144292,
+  "budgetViolations": [],
+  "zoneBudgets": {
+    "atrium": {
+      "dc": 216,
+      "tris": 144292
+    },
+    "atrium_OG1": {
+      "dc": 202,
+      "tris": 116141
+    },
+    "santa_plaza": {
+      "dc": 182,
+      "tris": 95121
+    },
+    "food_court": {
+      "dc": 125,
+      "tris": 87081
+    },
+    "medieval_wing": {
+      "dc": 121,
+      "tris": 79528
+    },
+    "security_shelter": {
+      "dc": 203,
+      "tris": 95714
+    },
+    "shopping_gallery": {
+      "dc": 255,
+      "tris": 134159
+    },
+    "parking_lot": {
+      "dc": 165,
+      "tris": 122739
+    },
+    "biohazard_checkpoint": {
+      "dc": 178,
+      "tris": 122720
+    },
+    "doomsday_bunker": {
+      "dc": 153,
+      "tris": 120609
+    },
+    "radar_armored_convoy": {
+      "dc": 189,
+      "tris": 132211
+    },
+    "ferris_wheel_ruin": {
+      "dc": 184,
+      "tris": 126326
+    },
+    "backhouse_corridor": {
+      "dc": 150,
+      "tris": 88822
+    },
+    "loading_dock": {
+      "dc": 51,
+      "tris": 48648
+    },
+    "ug_garage": {
+      "dc": 34,
+      "tris": 41178
+    },
+    "ug_utility": {
+      "dc": 114,
+      "tris": 59545
+    },
+    "ug_warehouse": {
+      "dc": 91,
+      "tris": 54128
+    },
+    "ug_secret_stash": {
+      "dc": 91,
+      "tris": 54128
+    }
+  },
+  "hudScaleMetrics": {
+    "100": {
+      "cssScale": 1,
+      "tlWidth": 162,
+      "overlaps": 0,
+      "clips": 0,
+      "gpRibbonVisible": false,
+      "freeViewportPct": 91.42
+    },
+    "125": {
+      "cssScale": 1.25,
+      "tlWidth": 202.5,
+      "overlaps": 0,
+      "clips": 0,
+      "gpRibbonVisible": false,
+      "freeViewportPct": 87.45
+    },
+    "150": {
+      "cssScale": 1.5,
+      "tlWidth": 243,
+      "overlaps": 0,
+      "clips": 0,
+      "gpRibbonVisible": false,
+      "freeViewportPct": 82.6
+    }
+  },
+  "genuineScalingOk": true,
+  "consoleErrors": [],
+  "pageErrors": []
+}

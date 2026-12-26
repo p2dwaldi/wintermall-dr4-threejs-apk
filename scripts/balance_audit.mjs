@@ -170,34 +170,38 @@ const shopStaffViolations = [];
 const STRICT_WING_STAFF_RULES = {
   santa_plaza: {
     required: ["santa_elf", "boss_santa"],
-    allowed: ["santa_elf", "zombie_santa_mall", "boss_santa"],
+    allowed: ["santa_elf", "zombie_santa_mall", "boss_santa", "crystal_jeweler"],
   },
   food_court: {
     required: ["food_chef", "food_barista"],
-    allowed: ["food_chef", "food_barista"],
+    allowed: ["food_chef", "food_barista", "zombie_vault_guard"],
   },
   medieval_wing: {
-    required: ["medieval_reenactor", "retail_clerk", "boss_black_knight"],
-    allowed: ["medieval_reenactor", "retail_clerk", "boss_black_knight"],
+    required: ["medieval_reenactor", "hardware_clerk", "boss_black_knight"],
+    allowed: ["medieval_reenactor", "hardware_clerk", "boss_black_knight"],
   },
   security_shelter: {
-    required: ["security_guard", "retail_clerk"],
-    allowed: ["security_guard", "retail_clerk"],
+    required: ["security_guard", "techzone_clerk", "pharmacy_clerk"],
+    allowed: ["security_guard", "techzone_clerk", "pharmacy_clerk", "zombie_hazmat_bio"],
   },
   shopping_gallery: {
     required: ["retail_clerk"],
-    allowed: ["retail_clerk", "zombie_santa_mall"],
+    allowed: ["retail_clerk", "zombie_santa_mall", "sector51_tech"],
   },
 };
 
+const spawnFnMatch = zSrc.match(/private\s+spawnInitialMallPopulation\(\)[\s\S]*?\n  \}/);
+const spawnBody = spawnFnMatch ? spawnFnMatch[0] : zSrc;
+
+// 1) Inspect ALL spawnInWing("zone", [...]) calls
 for (const [zone, rule] of Object.entries(STRICT_WING_STAFF_RULES)) {
-  const rx = new RegExp('spawnInWing\\("' + zone + '",\\s*\\[([^\\]]+)\\]');
-  const m = zSrc.match(rx);
-  if (!m) {
+  const rx = new RegExp('spawnInWing\\("' + zone + '",\\s*\\[([^\\]]+)\\]', "g");
+  const matches = [...spawnBody.matchAll(rx)];
+  if (matches.length === 0) {
     shopStaffViolations.push({ zone, error: "spawnInWing not found" });
     continue;
   }
-  const spawned = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  const spawned = matches.flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]));
   for (const req of rule.required) {
     if (!spawned.includes(req)) {
       shopStaffViolations.push({ zone, error: "missing required staff: " + req });
@@ -205,13 +209,52 @@ for (const [zone, rule] of Object.entries(STRICT_WING_STAFF_RULES)) {
   }
   for (const s of spawned) {
     if (!rule.allowed.includes(s)) {
-      shopStaffViolations.push({ zone, error: "foreign/mismatched staff: " + s });
+      shopStaffViolations.push({ zone, error: "foreign/mismatched wing staff: " + s });
     }
   }
 }
-if (!zSrc.includes("forbiddenStaffMap") || !zSrc.includes("emp_area51") || !zSrc.includes("emp_prepper")) {
-  shopStaffViolations.push({ zone: "forbidden_shops", error: "missing 1:1 forbiddenStaffMap in zombieSystem.ts" });
+
+// 2) Inspect ALL direct this.spawnZombie("arch", "zone", ...) calls in themed interior wings!
+for (const m of spawnBody.matchAll(/this\.spawnZombie\(\s*"([^"]+)"\s*,\s*"([^"]+)"/g)) {
+  const [, arch, zone] = m;
+  const rule = STRICT_WING_STAFF_RULES[zone];
+  if (rule && !rule.allowed.includes(arch)) {
+    shopStaffViolations.push({ zone, error: "foreign/mismatched direct spawnZombie: " + arch });
+  }
 }
+
+// 3) Inspect forbiddenStaffMap SEMANTICALLY (each of the 5 shops has its exact dedicated archetype!)
+const fmapMatch = zSrc.match(/const\s+forbiddenStaffMap[\s\S]*?=\s*\{([\s\S]*?)\};/);
+if (!fmapMatch) {
+  shopStaffViolations.push({ zone: "forbidden_shops", error: "missing forbiddenStaffMap" });
+} else {
+  const fmap = {};
+  for (const m of fmapMatch[1].matchAll(/(emp_[a-z0-9_]+)\s*:\s*"([^"]+)"/g)) {
+    fmap[m[1]] = m[2];
+  }
+  const expectedForbidden = {
+    emp_area51: "sector51_tech",
+    emp_crystal_cave: "crystal_jeweler",
+    emp_bank_vault: "zombie_vault_guard",
+    emp_terracotta: "medieval_reenactor",
+    emp_prepper: "zombie_hazmat_bio",
+  };
+  for (const [empId, expectedArch] of Object.entries(expectedForbidden)) {
+    if (fmap[empId] !== expectedArch) {
+      shopStaffViolations.push({ zone: "forbidden_shops", error: `${empId} mapped to ${fmap[empId] ?? "none"}, expected ${expectedArch}` });
+    }
+  }
+  const fgSrc = fs.readFileSync(path.join(ROOT, "src/gameplay/forbiddenGearSystem.ts"), "utf8");
+  for (const m of fgSrc.matchAll(/zone:\s*"([^"]+)"[\s\S]*?employeeId:\s*"(emp_[^"]+)"/g)) {
+    const [, zone, empId] = m;
+    const rule = STRICT_WING_STAFF_RULES[zone];
+    const arch = fmap[empId];
+    if (rule && (!arch || !rule.allowed.includes(arch))) {
+      shopStaffViolations.push({ zone, error: `forbidden shop staff ${empId} (${arch}) not allowed in ${zone}` });
+    }
+  }
+}
+
 if (shopStaffViolations.length > 0) {
   console.error("STRICT 1:1 SHOP-STAFF VIOLATIONS:", shopStaffViolations);
   process.exit(1);

@@ -376,6 +376,38 @@ export const COMBO_WEAPONS: WeaponDef[] = [
     length: 1.44,
     description: "Massiver Tresor-Hammer aus gestapelten Goldbarren — brachialer Wucht-Schlag ohne Gnade."
   },
+  {
+    id: "emperor_blade",
+    name: "Kaiser-Schwert",
+    category: "bladed",
+    damage: 54,
+    heavyDamage: 102,
+    range: 3.15,
+    arcDeg: 138,
+    cooldown: 0.36,
+    maxDurability: 150,
+    element: "fire",
+    color: 0xb88934,
+    accentColor: 0xc82828,
+    length: 1.30,
+    description: "Verziertes Schwert aus der Chinesischen Kaiser-Rüstkammer — scharfe Bronze-Stahl-Klinge mit roter Quaste."
+  },
+  {
+    id: "emergency_pickaxe",
+    name: "Notfall-Spitzhacke",
+    category: "heavy",
+    damage: 58,
+    heavyDamage: 112,
+    range: 2.95,
+    arcDeg: 130,
+    cooldown: 0.40,
+    maxDurability: 155,
+    element: "none",
+    color: 0xc85524,
+    accentColor: 0x3b4450,
+    length: 1.10,
+    description: "Robuste Prepper-Notfall-Spitzhacke aus dem Doomsday Outdoor-Shop — bricht Eis, Türen und Schädel."
+  },
 ];
 
 /**
@@ -406,6 +438,8 @@ const HERO_WEAPON_URLS: Record<string, string> = {
   grav_baton_area51: "./models/weapons/grav_baton_area51.glb",
   quartz_saber: "./models/weapons/quartz_saber.glb",
   goldbar_hammer: "./models/weapons/goldbar_hammer.glb",
+  emperor_blade: "./models/weapons/emperor_blade.glb",
+  emergency_pickaxe: "./models/weapons/emergency_pickaxe.glb",
 };
 
 const heroWeaponTemplates = new Map<string, THREE.Group>();

@@ -199,7 +199,8 @@ export class AnaCompanionSystem {
           const mats = Array.isArray(m.material) ? m.material : [m.material];
           for (const mat of mats) {
             if (mat && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-              applyFresnelRim(mat as THREE.MeshStandardMaterial, 0xffb36b, 0.24, 3.0);
+              (mat as THREE.MeshStandardMaterial).envMapIntensity = 1.20;
+              applyFresnelRim(mat as THREE.MeshStandardMaterial, 0xffb36b, 0.36, 2.6);
             }
           }
         }
@@ -412,8 +413,8 @@ export class AnaCompanionSystem {
     if (this.unlocked && !this.active) {
       if (Math.abs(playerPos.y - this.position.y) < 1.8 && playerPos.distanceTo(this.position) <= 2.5) {
         return this.safehousePerkClaimed
-          ? "Ana im Quartier · Wieder mitnehmen ([Bestätigen])"
-          : "Mit Ana plaudern · Quartier-Bonus ([Bestätigen])";
+          ? "[Bestätigen] Ana im Quartier · Wieder mitnehmen"
+          : "[Bestätigen] Mit Ana plaudern · Quartier-Bonus";
       }
     }
     return null;

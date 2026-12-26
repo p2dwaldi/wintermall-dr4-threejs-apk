@@ -1,6 +1,6 @@
 import type { SaveSlotData, SignedSaveEnvelope } from "../types";
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 const HMAC_SECRET = "WM-DR4-v2.0::CircularMall::KeyedSHA256::SandroWalder-Portable-2File-Integrity";
 
 function canonicalStringify(value: unknown): string {
@@ -29,7 +29,7 @@ export function validateSavePayload(d: unknown): { ok: true; data: SaveSlotData 
     return { ok: false, error: "INVALID_PAYLOAD" };
   }
   const s = d as Partial<SaveSlotData>;
-  if (s.version !== SAVE_VERSION) {
+  if (s.version !== 1 && s.version !== 2 && s.version !== SAVE_VERSION) {
     return { ok: false, error: "UNSUPPORTED_SAVE_VERSION" };
   }
   if (typeof s.playerId !== "string" || s.playerId.length < 1) {
@@ -66,6 +66,23 @@ export function validateSavePayload(d: unknown): { ok: true; data: SaveSlotData 
       return { ok: false, error: "INVALID_COMPANION_ANA" };
     }
     if (!c.unlocked) c.active = false;
+  }
+  if (s.finjaTruthSeeker !== undefined && typeof s.finjaTruthSeeker !== "boolean") {
+    return { ok: false, error: "INVALID_FINJA_FLAG" };
+  }
+  if (
+    s.weatherPreset !== undefined &&
+    s.weatherPreset !== "winternacht" &&
+    s.weatherPreset !== "schneesturm" &&
+    s.weatherPreset !== "morgengrauen"
+  ) {
+    return { ok: false, error: "INVALID_WEATHER_PRESET" };
+  }
+  if (s.ownedArmorSets !== undefined && !Array.isArray(s.ownedArmorSets)) {
+    return { ok: false, error: "INVALID_ARMOR_SETS" };
+  }
+  if (s.consumableCounts !== undefined && (typeof s.consumableCounts !== "object" || Array.isArray(s.consumableCounts))) {
+    return { ok: false, error: "INVALID_CONSUMABLES" };
   }
   return { ok: true, data: s as SaveSlotData };
 }

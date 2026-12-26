@@ -64,6 +64,11 @@ export type ZombieArchetype =
   | "holiday_shopper"
   | "medieval_reenactor"
   | "retail_clerk"
+  | "techzone_clerk"
+  | "pharmacy_clerk"
+  | "hardware_clerk"
+  | "sector51_tech"
+  | "crystal_jeweler"
   | "zombie_santa_mall"
   | "zombie_hazmat_bio"
   | "zombie_warehouse_boss"
@@ -166,6 +171,8 @@ export interface SaveSlotData {
   ownedArmorSets?: ArmorSetId[];
   consumableCounts?: Record<string, number>;
   companionAna?: CompanionAnaSaveState;
+  finjaTruthSeeker?: boolean;
+  weatherPreset?: "winternacht" | "schneesturm" | "morgengrauen";
 }
 
 export interface SignedSaveEnvelope {

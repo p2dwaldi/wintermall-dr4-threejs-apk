@@ -586,9 +586,9 @@ function makeSoftSnowdriftTexture(): THREE.CanvasTexture {
   ];
   for (const [cx, cy, r] of lobes) {
     const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
-    g.addColorStop(0.0, "rgba(232, 242, 255, 0.92)");
-    g.addColorStop(0.55, "rgba(212, 228, 248, 0.62)");
-    g.addColorStop(0.82, "rgba(180, 206, 236, 0.22)");
+    g.addColorStop(0.0, "rgba(220, 234, 248, 0.52)");
+    g.addColorStop(0.55, "rgba(196, 214, 236, 0.30)");
+    g.addColorStop(0.82, "rgba(168, 192, 220, 0.10)");
     g.addColorStop(1.0, "rgba(160, 192, 228, 0.0)");
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -699,7 +699,7 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0xffe4a8,
     transparent: true,
-    opacity: 0.14,
+    opacity: 0.065,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
@@ -723,7 +723,7 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   // Sculpted Winter Snowplow Utility Truck (public/models/props/prop_snowplow_truck.glb) is mounted asynchronously via loadMilaProps()
 
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x252c38, metalness: 0.78, roughness: 0.4 });
-  const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xffd27d, emissive: 0xffb347, emissiveIntensity: 2.2, roughness: 0.2 });
+  const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xffd27d, emissive: 0xffb347, emissiveIntensity: 0.44, roughness: 0.28 });
   flickerMats.push(lampHeadMat);
   const poleInst = new THREE.InstancedMesh(ensureUV2(new THREE.CylinderGeometry(0.12, 0.16, 7.8, 6)), poleMat, 6);
   const headInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(0.95, 0.22, 0.45)), lampHeadMat, 6);
@@ -967,8 +967,8 @@ function loadCC0Props(
   ];
   // Emissive Headlights & Crimson Taillights on all 10 sedans (2 DrawCalls total!)
   {
-    const hlMat = new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xffe4a0, emissiveIntensity: 3.0, roughness: 0.15 });
-    const tlMat = new THREE.MeshStandardMaterial({ color: 0xff3030, emissive: 0xff1e24, emissiveIntensity: 2.8, roughness: 0.2 });
+    const hlMat = new THREE.MeshStandardMaterial({ color: 0xeae0c8, emissive: 0xffe4a0, emissiveIntensity: 0.42, roughness: 0.25 });
+    const tlMat = new THREE.MeshStandardMaterial({ color: 0xc82828, emissive: 0xff1e24, emissiveIntensity: 0.40, roughness: 0.28 });
     const lightGeo = ensureUV2(new THREE.BoxGeometry(0.42, 0.20, 0.14));
     const hlInst = new THREE.InstancedMesh(lightGeo, hlMat, sedanLayout.length * 2);
     const tlInst = new THREE.InstancedMesh(lightGeo, tlMat, sedanLayout.length * 2);

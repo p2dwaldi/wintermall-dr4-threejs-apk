@@ -66,7 +66,7 @@ renderer.domElement.addEventListener("webglcontextrestored", () => {
 const scene = new THREE.Scene();
 scene.environment = createMallProceduralHDRI(renderer).envMap;
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 115);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 260);
 
 const postPipeline = new AAAPostPipeline(
   renderer,
@@ -87,6 +87,7 @@ const comboJuice = new ComboJuiceSystem();
 const lootSystem = new MallLootSystem(scene);
 const gear = new ForbiddenGearManager();
 const sceneTransitions = new SceneTransitionSystem();
+sceneTransitions.attachAtmosphere(scene);
 const vehicles = new VehicleSystem(scene);
 const anaCompanion = new AnaCompanionSystem(scene);
 const safehouse = new SafehouseSystem();
@@ -128,7 +129,7 @@ let lightingIdx = 0;
 
 function buildSaveData(slotType: "autosave" | "manual"): SaveSlotData {
   return {
-    version: 2,
+    version: 3,
     playerId: ui.playerId,
     slotType,
     slotIndex: slotType === "autosave" ? 0 : 1,
@@ -143,7 +144,12 @@ function buildSaveData(slotType: "autosave" | "manual"): SaveSlotData {
     progress: { ...progress, medals: [...progress.medals] },
     raidProgress: quests.exportProgress(),
     uiScale: ui.uiScale,
+    equippedArmorSet: gear.equippedArmorSet,
+    ownedArmorSets: [...gear.ownedArmorSets],
+    consumableCounts: { ...gear.consumableCounts },
     companionAna: anaCompanion.getSaveState(),
+    finjaTruthSeeker: safehouse.finjaAltarDiscovered,
+    weatherPreset: sceneTransitions.getWeatherPreset().id,
   };
 }
 
@@ -159,7 +165,22 @@ function applySaveData(data: SaveSlotData): void {
   comboJuice.syncFromProgress(progress);
   quests.importProgress(data.raidProgress);
   ui.applyScale(data.uiScale);
+  if (Array.isArray(data.ownedArmorSets)) {
+    gear.ownedArmorSets.clear();
+    for (const id of data.ownedArmorSets) gear.ownedArmorSets.add(id);
+  }
+  if (data.equippedArmorSet !== undefined) {
+    gear.equippedArmorSet = data.equippedArmorSet;
+  }
+  if (data.consumableCounts && typeof data.consumableCounts === "object") {
+    Object.assign(gear.consumableCounts, data.consumableCounts);
+  }
   anaCompanion.applySaveState(data.companionAna);
+  safehouse.finjaAltarDiscovered = Boolean(data.finjaTruthSeeker);
+  if (data.weatherPreset) {
+    const wp = sceneTransitions.setWeatherPreset(data.weatherPreset, true);
+    cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
+  }
 }
 
 
@@ -1178,7 +1199,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   // Wave 15B: Update Safehouse buffs & Luna SceneTransitions (Warm Shelter + 3 Weather/Time Presets + Atrium Skylight)
   safehouse.update(baseDt);
   const vfxZoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
-  sceneTransitions.update(baseDt, elapsedSec, vfxZoneNow, scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight);
+  sceneTransitions.update(baseDt, elapsedSec, vfxZoneNow, scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
   cinemaVfx.setZone(vfxZoneNow);
   const wForVfx = COMBO_WEAPONS[weaponIndex];
   const segOk = player.isSwinging() && player.getWeaponWorldSegment(_vfxBase, _vfxTip, wForVfx.length);
@@ -2048,6 +2069,49 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       ui.pauseTab = "main";
       showcaseCamLock = null;
       for (let i = 0; i < 4; i++) stepFrame(0.016, true);
+    } else if (angle === "safehouse_w16") {
+      ui.setMode("playing");
+      zombies.clearZone("security_shelter");
+      anaCompanion.applySaveState({ unlocked: true, active: false, questStage: 3 });
+      // Trigger UG banner first, then immediately switch to security_shelter to prove instant banner reset!
+      sceneTransitions.update(0.1, elapsedSec, "ug_utility", scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+      player.teleport(new THREE.Vector3(-27.8, 0, 27.6), -Math.PI * 0.35);
+      anaCompanion.yaw = 1.45;
+      anaCompanion.root.position.copy(anaCompanion.position);
+      sceneTransitions.update(5.0, elapsedSec + 0.2, "security_shelter", scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = {
+        pos: new THREE.Vector3(-21.2, 2.45, 20.6),
+        look: new THREE.Vector3(-28.4, 1.65, 28.6),
+      };
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
+    } else if (angle === "finja_altar_w16") {
+      ui.setMode("playing");
+      const pickIdx = COMBO_WEAPONS.findIndex((w) => w.id === "emergency_pickaxe");
+      if (pickIdx >= 0) { weaponIndex = pickIdx; player.equipWeapon(COMBO_WEAPONS[weaponIndex]); }
+      player.teleport(new THREE.Vector3(-48.7, UG_FLOOR_Y, 9.9), -Math.PI * 0.35);
+      sceneTransitions.update(5.0, elapsedSec, "ug_utility", scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+      world.update(elapsedSec, player.position);
+      world.dirLight.castShadow = false;
+      showcaseCamLock = {
+        pos: new THREE.Vector3(-49.05, UG_FLOOR_Y + 1.18, 12.65),
+        look: new THREE.Vector3(-50.5, UG_FLOOR_Y + 0.88, 11.2),
+      };
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
+    } else if (angle === "morgengrauen_w16") {
+      ui.setMode("playing");
+      const empIdx = COMBO_WEAPONS.findIndex((w) => w.id === "emperor_blade");
+      if (empIdx >= 0) { weaponIndex = empIdx; player.equipWeapon(COMBO_WEAPONS[weaponIndex]); }
+      const wp = sceneTransitions.setWeatherPreset("morgengrauen", true);
+      cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
+      player.teleport(new THREE.Vector3(-15.2, 0, 65.5), 0.35);
+      sceneTransitions.update(5.0, elapsedSec, "parking_lot", scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight, camera);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = {
+        pos: new THREE.Vector3(-17.8, 2.25, 61.8),
+        look: new THREE.Vector3(-11.5, 4.4, 96.0),
+      };
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
     } else if (angle === "safehouse_w15b") {
       ui.setMode("playing");
       zombies.clearZone("security_shelter");

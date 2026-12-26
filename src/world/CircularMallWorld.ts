@@ -1036,15 +1036,44 @@ export class CircularMallWorld {
         wg.add(desk);
         toWorld(0, 0.55, 8.5, 0, 2.4, 1, 1.2);
 
-        // Glowing CCTV screens
+        // Structured 4-Feed CCTV Surveillance Wall (PBR bezel + crisp monitor grid, em <= 0.42)
+        const cctvCanvas = document.createElement("canvas");
+        cctvCanvas.width = 512;
+        cctvCanvas.height = 128;
+        const cctx = cctvCanvas.getContext("2d")!;
+        cctx.fillStyle = "#0b1117";
+        cctx.fillRect(0, 0, 512, 128);
+        const cams = ["CAM-01 ATRIUM", "CAM-02 PARKPLATZ", "CAM-03 UG-KELLER", "CAM-04 SCHUTZRAUM"];
+        for (let ci = 0; ci < 4; ci++) {
+          const rx = 8 + ci * 126;
+          cctx.fillStyle = "#102126";
+          cctx.fillRect(rx, 10, 118, 108);
+          cctx.strokeStyle = "#3b8ea5";
+          cctx.lineWidth = 2;
+          cctx.strokeRect(rx, 10, 118, 108);
+          cctx.fillStyle = "rgba(88,196,170,0.16)";
+          for (let sy = 16; sy < 114; sy += 6) cctx.fillRect(rx + 2, sy, 114, 1);
+          cctx.fillStyle = "#7be3c8";
+          cctx.font = "bold 10px monospace";
+          cctx.fillText(cams[ci], rx + 6, 26);
+          cctx.fillStyle = ci === 3 ? "#4be89a" : "#f59e0b";
+          cctx.beginPath();
+          cctx.arc(rx + 106, 22, 3.5, 0, Math.PI * 2);
+          cctx.fill();
+        }
+        const cctvTex = new THREE.CanvasTexture(cctvCanvas);
+        cctvTex.colorSpace = THREE.SRGBColorSpace;
         const screenMat = new THREE.MeshStandardMaterial({
-          color: 0x35ff96,
-          emissive: 0x1fd675,
-          emissiveIntensity: 1.8
+          map: cctvTex,
+          emissiveMap: cctvTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.42,
+          roughness: 0.28,
+          metalness: 0.22,
         });
-        const screenGeo = new THREE.BoxGeometry(3.6, 0.75, 0.12);
+        const screenGeo = ensureUV2(new THREE.BoxGeometry(3.6, 0.82, 0.14));
         const screen = new THREE.Mesh(screenGeo, screenMat);
-        screen.position.set(0, 1.6, 9.1);
+        screen.position.set(0, 1.62, 9.1);
         wg.add(screen);
 
         // Steel barricades & supply crates
@@ -1096,8 +1125,8 @@ export class CircularMallWorld {
             map: pTex,
             emissiveMap: pTex,
             emissive: 0xffffff,
-            emissiveIntensity: 0.62,
-            roughness: 0.4,
+            emissiveIntensity: 0.42,
+            roughness: 0.42,
             metalness: 0.12,
           });
           const backPoster = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(7.6, 2.5, 0.14)), pMat);
@@ -1117,8 +1146,44 @@ export class CircularMallWorld {
       this.group.add(tInst);
     }
     if (crateMatrices.length > 0) {
+      // Textured PBR Tactical/Wooden Supply Crates (no flat untextured orange/black boxes!)
+      const crateCanvas = document.createElement("canvas");
+      crateCanvas.width = 256;
+      crateCanvas.height = 256;
+      const crCtx = crateCanvas.getContext("2d")!;
+      crCtx.fillStyle = "#5c4a38";
+      crCtx.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 32) {
+        crCtx.fillStyle = (y / 32) % 2 === 0 ? "#65513d" : "#544332";
+        crCtx.fillRect(0, y, 256, 30);
+        crCtx.fillStyle = "#2e241b";
+        crCtx.fillRect(0, y + 30, 256, 2);
+      }
+      crCtx.strokeStyle = "#323842";
+      crCtx.lineWidth = 18;
+      crCtx.strokeRect(9, 9, 238, 238);
+      crCtx.strokeStyle = "#48505c";
+      crCtx.lineWidth = 6;
+      crCtx.beginPath();
+      crCtx.moveTo(22, 22);
+      crCtx.lineTo(234, 234);
+      crCtx.stroke();
+      crCtx.fillStyle = "#d9c8a9";
+      crCtx.font = "bold 20px monospace";
+      crCtx.fillText("SUPPLY · SEC-04", 36, 134);
+      const crateTex = new THREE.CanvasTexture(crateCanvas);
+      crateTex.colorSpace = THREE.SRGBColorSpace;
+      const woodPbr = getPBRTextures("darkWood");
+      const cratePbrMat = new THREE.MeshStandardMaterial({
+        map: crateTex,
+        normalMap: woodPbr.normalMap,
+        roughnessMap: woodPbr.roughnessMap,
+        aoMap: woodPbr.aoMap,
+        roughness: 0.78,
+        metalness: 0.14,
+      });
       const cGeo = ensureUV2(new THREE.BoxGeometry(1.0, 1.0, 1.0));
-      const cInst = new THREE.InstancedMesh(cGeo, metalMat, crateMatrices.length);
+      const cInst = new THREE.InstancedMesh(cGeo, cratePbrMat, crateMatrices.length);
       crateMatrices.forEach((m, i) => cInst.setMatrixAt(i, m));
       cInst.receiveShadow = true;
       this.group.add(cInst);

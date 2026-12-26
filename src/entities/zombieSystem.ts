@@ -74,6 +74,11 @@ const ARCHETYPE_SPECS: Record<ZombieArchetype, ArchetypeSpec> = {
   holiday_shopper: { name: "Black Friday Shopper", hp: 85, speed: 2.5, damage: 10, scale: 1.0, shirtColor: 0xb03a48, pantsColor: 0x323b4a, skinColor: 0x81917c },
   medieval_reenactor: { name: "Mittelalter-Wache", hp: 150, speed: 2.25, damage: 15, scale: 1.08, shirtColor: 0x4c525e, pantsColor: 0x2a2726, skinColor: 0x778774, hatColor: 0x616978 },
   retail_clerk: { name: "Boutique Clerk", hp: 82, speed: 2.6, damage: 9, scale: 0.98, shirtColor: 0x7a2b4a, pantsColor: 0x222228, skinColor: 0x85947e },
+  techzone_clerk: { name: "TechZone-Berater", hp: 86, speed: 2.65, damage: 10, scale: 0.99, shirtColor: 0x1b4f72, pantsColor: 0x1c2129, skinColor: 0x83917d, hatColor: 0x2e86c1 },
+  pharmacy_clerk: { name: "Apotheken-Mitarbeiter", hp: 84, speed: 2.55, damage: 9, scale: 0.98, shirtColor: 0xdbe8e2, pantsColor: 0x23332d, skinColor: 0x879580, hatColor: 0x2e8b6a },
+  hardware_clerk: { name: "Baumarkt-Fachkraft", hp: 104, speed: 2.45, damage: 12, scale: 1.04, shirtColor: 0xc2591a, pantsColor: 0x2a2e36, skinColor: 0x7e8e79, hatColor: 0xd9a12b },
+  sector51_tech: { name: "Sektor-51-Techniker", hp: 112, speed: 2.7, damage: 13, scale: 1.02, shirtColor: 0x2c4b6e, pantsColor: 0x1b2330, skinColor: 0x7c907d, hatColor: 0x56b4e9 },
+  crystal_jeweler: { name: "Kristall-Juwelier", hp: 96, speed: 2.6, damage: 11, scale: 1.0, shirtColor: 0x243b5e, pantsColor: 0x181c26, skinColor: 0x859482, hatColor: 0x8ac4f2 },
   zombie_santa_mall: { name: "Mall-Santa", hp: 115, speed: 2.45, damage: 13, scale: 1.06, shirtColor: 0xa81c24, pantsColor: 0x222228, skinColor: 0x82917b, hatColor: 0xa81c24 },
   zombie_hazmat_bio: { name: "Hazmat Bio-Zombie", hp: 135, speed: 2.65, damage: 14, scale: 1.04, shirtColor: 0xc9a66b, pantsColor: 0x2b3038, skinColor: 0x6f8470, hatColor: 0xd9a520 },
   zombie_warehouse_boss: { name: "Lager-Vorarbeiter", hp: 240, speed: 2.35, damage: 17, scale: 1.16, shirtColor: 0xd4a024, pantsColor: 0x242830, skinColor: 0x778675, hatColor: 0xe6b800 },
@@ -255,8 +260,8 @@ export class ZombieSystem {
             const cm = m.clone();
             const sm = cm as THREE.MeshStandardMaterial;
             if (sm.isMeshStandardMaterial) {
-              sm.envMapIntensity = 1.4;
-              applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.68 : 0.44, 2.4);
+              sm.envMapIntensity = 1.0;
+              applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.42 : 0.30, 2.4);
               z.hitMaterials.push(sm);
             }
             if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
@@ -268,8 +273,8 @@ export class ZombieSystem {
           const cm = mesh.material.clone();
           const sm = cm as THREE.MeshStandardMaterial;
           if (sm.isMeshStandardMaterial) {
-            sm.envMapIntensity = 1.4;
-            applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.68 : 0.44, 2.4);
+            sm.envMapIntensity = 1.0;
+            applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.42 : 0.30, 2.4);
             z.hitMaterials.push(sm);
           }
           if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
@@ -511,8 +516,8 @@ export class ZombieSystem {
     this.spawnZombie("boss_goldzahn_grigor", "radar_armored_convoy", new THREE.Vector3(22.0, 0, 86.0));
     // 0. Wave 12/15B: 5 Forbidden-Places Strict 1:1 Named Shop Staff + Mall-Santa & Hazmat Bio-Zombies!
     const forbiddenStaffMap: Record<string, ZombieArchetype> = {
-      emp_area51: "retail_clerk",
-      emp_crystal_cave: "retail_clerk",
+      emp_area51: "sector51_tech",
+      emp_crystal_cave: "crystal_jeweler",
       emp_bank_vault: "zombie_vault_guard",
       emp_terracotta: "medieval_reenactor",
       emp_prepper: "zombie_hazmat_bio",
@@ -569,10 +574,10 @@ export class ZombieSystem {
     this.spawnZombie("food_chef", "food_court", new THREE.Vector3(-37.5, 0, 0.2), "Chefkoch «Flammen-Gino»");
 
     // 4. North-East: Medieval Christmas Wing + WINTER HARDWARE (STRICTLY 1:1 Medieval Reenactors, Hardware Clerk + BLACK KNIGHT BOSS)
-    spawnInWing("medieval_wing", ["medieval_reenactor", "medieval_reenactor", "medieval_reenactor", "retail_clerk", "boss_black_knight"]);
+    spawnInWing("medieval_wing", ["medieval_reenactor", "medieval_reenactor", "medieval_reenactor", "hardware_clerk", "boss_black_knight"]);
 
     // 5. South-West: Security & Shelter Hub + TECHZONE + HOLIDAY PHARMACY (STRICTLY 1:1 Security Guards & Tech/Pharmacy Clerks)
-    spawnInWing("security_shelter", ["security_guard", "security_guard", "retail_clerk", "retail_clerk"]);
+    spawnInWing("security_shelter", ["security_guard", "security_guard", "techzone_clerk", "pharmacy_clerk"]);
 
     // 6. East: Shopping & Arcade Gallery (STRICTLY 1:1 Retail Clerks & Boutique Mall-Santa)
     spawnInWing("shopping_gallery", ["retail_clerk", "retail_clerk", "retail_clerk", "zombie_santa_mall"]);

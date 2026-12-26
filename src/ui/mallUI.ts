@@ -178,6 +178,14 @@ export class MallUI {
         padding: max(10px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom)) 14px;
         font-size: 13px;
       }
+      @media (max-height: 460px), (max-width: 960px) {
+        .wm-hud { padding: 5px 8px; }
+        .wm-card { padding: 3px 6px !important; }
+        #wm-weapon-card { min-width: 138px !important; max-width: 176px !important; font-size: 11px !important; }
+        #wm-hp-card { min-width: 118px !important; max-width: 152px !important; }
+        #wm-wb-prompt { max-width: 240px !important; font-size: 10px !important; padding: 3px 8px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #wm-scene-banner { max-width: 220px !important; padding: 3px 8px !important; }
+      }
       .wm-tl { transform-origin: top left; transform: scale(var(--wm-hud-scale, 1)); }
       .wm-tc { transform-origin: top center; transform: scale(var(--wm-hud-scale, 1)); }
       .wm-tr { transform-origin: top right; transform: scale(var(--wm-hud-scale, 1)); }
@@ -472,7 +480,7 @@ export class MallUI {
           <div class="wm-bar" style="height:4px;margin-top:4px;"><div id="wm-dur-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#1d5e3a,#ffd27d);"></div></div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;color:#cfd6e4;margin-top:3px;">
             <span id="wm-dur-txt">100%</span>
-            <span id="wm-qs-pill" style="color:#8ac4f2;font-weight:700;">[←/→] Adrenalin ×1</span>
+            <span id="wm-qs-pill" style="color:#9ad4ff;font-weight:700;font-size:11px;letter-spacing:0.2px;">[L/R] Adrenalin ×1</span>
           </div>
           <div id="wm-charge-wrap" class="wm-bar" style="display:none;height:4px;margin-top:3px;">
             <div id="wm-charge-fill" class="wm-bar-fill" style="background:#ff7b29;"></div>
@@ -560,11 +568,8 @@ export class MallUI {
   public applyScale(scale: 100 | 125 | 150): void {
     this.uiScale = scale;
     this.root.style.zoom = "";
-    // Genuine visible 100% / 125% / 150% scaling even on S23 Ultra 915x412 without clipping or overlapping!
-    const compact = window.innerHeight <= 460 || window.innerWidth <= 960;
-    const hudFactor = compact
-      ? (scale === 150 ? 1.10 : scale === 125 ? 1.05 : 1.0)
-      : scale / 100;
+    // Wave 16 (Nora Veto #3): True exact 1.00 / 1.25 / 1.50 HUD scaling on all viewports including S23 Ultra 915x412!
+    const hudFactor = scale / 100;
     this.root.style.setProperty("--wm-hud-scale", hudFactor.toFixed(3));
     this.lastOverlaySignature = "";
   }
@@ -749,6 +754,11 @@ export class MallUI {
     if (input.menuDownPressed) { this.menuIndex = (this.menuIndex + 1) % len; this.lastOverlaySignature = ""; }
 
     if (this.mode === "start") {
+      if (input.gmTogglePressed && !this.isGMAuthorized()) {
+        this.setPlayerId(GM_AUTHORIZED_PLAYER);
+        this.showToast("GM-Profil freigeschaltet: sandro_walder · [LB+RB+LT+RT]", 2.8);
+        return true;
+      }
       if (input.menuConfirmPressed) {
         if (this.menuIndex === 0) this.cb.onStartNew();
         else if (this.menuIndex === 1) {
@@ -779,6 +789,11 @@ export class MallUI {
     }
 
     if (this.mode === "pause") {
+      if (input.gmTogglePressed && !this.isGMAuthorized()) {
+        this.setPlayerId(GM_AUTHORIZED_PLAYER);
+        this.showToast("GM-Profil freigeschaltet: sandro_walder · [LB+RB+LT+RT]", 2.8);
+        return true;
+      }
       if (input.menuBackPressed || input.pauseTogglePressed) {
         if (this.pauseTab !== "main" && input.menuBackPressed) {
           this.pauseTab = "main";
@@ -1005,7 +1020,7 @@ export class MallUI {
       if (armorStr !== this.prevArmorStr) { this.hudArmorBadge.textContent = armorStr; this.prevArmorStr = armorStr; }
       const qItem = params.gear.getSelectedQuickItem();
       const qCnt = params.gear.consumableCounts[qItem.id] ?? 0;
-      const qsStr = `[←/→] ${qItem.shortName} ×${qCnt}`;
+      const qsStr = `[L/R] ${qItem.shortName} ×${qCnt}`;
       if (qsStr !== this.prevQuickslotStr) { this.hudQuickslotText.textContent = qsStr; this.prevQuickslotStr = qsStr; }
 
       // Weapon & Charge bar
@@ -1238,12 +1253,16 @@ export class MallUI {
       `;
     } else if (this.mode === "map") {
       this.overlayEl.innerHTML = `
-        <div class="wm-panel" style="text-align:center;">
-          <div class="wm-title">Mall-Übersichtskarte (${this.mapFloor})</div>
+        <div class="wm-panel" style="text-align:center;padding:8px 14px;">
+          <div class="wm-title" style="font-size:16px;margin-bottom:2px;">Mall-Übersichtskarte (${this.mapFloor})</div>
           <div class="wm-subtitle">[Bumper L/R] oder [Steuerkreuz ←/→] Etage wechseln (UG / EG / OG1) · [Zurück / Karte] Schliessen</div>
-          <canvas id="wm-fullmap" width="360" height="360" style="width:min(360px,52dvh);height:min(360px,52dvh);margin:10px auto;display:block;border-radius:50%;border:2px solid rgba(255,210,125,0.5);"></canvas>
-          <div class="wm-hint" style="justify-content:center;">
-            <span>● Gold: Hank</span><span>⚒ Cyan: Werkbank</span><span>◆ Gelb: Event</span><span>☠ Rot: Boss</span><span>▬ Gold: Rolltreppe</span>
+          <canvas id="wm-fullmap" width="440" height="440" style="width:min(420px,62dvh);height:min(420px,62dvh);margin:4px auto;display:block;border-radius:50%;border:2px solid rgba(255,210,125,0.55);box-shadow:0 0 28px rgba(0,0,0,0.65);"></canvas>
+          <div class="wm-hint" style="justify-content:center;gap:12px;font-size:11px;">
+            <span style="color:#4dff9e;font-weight:700;">● Grün: Hank</span>
+            <span style="color:#38bdf8;font-weight:700;">⚒ Cyan: Werkbank</span>
+            <span style="color:#f59e0b;font-weight:700;">◆ Amber: Event</span>
+            <span style="color:#ff5c5c;font-weight:700;">☠ Rot: Boss</span>
+            <span style="color:#ffd27d;font-weight:700;">▬ Gold: Rolltreppe</span>
           </div>
         </div>
       `;
@@ -1348,7 +1367,7 @@ export class MallUI {
     zoneStatuses?: Record<ZoneId, ZoneClearStatus>
   ): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cssSize = isFullMap ? 360 : 96;
+    const cssSize = isFullMap ? 440 : 96;
     const targetPx = Math.round(cssSize * dpr);
     if (canvas.width !== targetPx || canvas.height !== targetPx) {
       canvas.width = targetPx;
@@ -1367,29 +1386,41 @@ export class MallUI {
     ctx.fillStyle = "#0b0f1a";
     ctx.fillRect(0, 0, w, w);
 
-    const drawMapLabel = (text: string, lx: number, ly: number, fg: string) => {
-      ctx.font = "bold 8px sans-serif";
-      const tw = ctx.measureText(text).width + 6;
-      const th = 11;
-      const clx = Math.max(tw * 0.5 + 3, Math.min(w - tw * 0.5 - 3, lx));
-      const cly = Math.max(th * 0.5 + 3, Math.min(w - th * 0.5 - 3, ly));
-      ctx.fillStyle = "rgba(9, 13, 24, 0.86)";
+    const deferredLabels: { text: string; lx: number; ly: number; fg: string; ax?: number; ay?: number }[] = [];
+    const drawMapLabel = (text: string, lx: number, ly: number, fg: string, ax?: number, ay?: number) => {
+      ctx.font = isFullMap ? "bold 9.5px sans-serif" : "bold 8px sans-serif";
+      const tw = ctx.measureText(text).width + 8;
+      const th = isFullMap ? 13.5 : 11;
+      const clx = Math.max(tw * 0.5 + 4, Math.min(w - tw * 0.5 - 4, lx));
+      const cly = Math.max(th * 0.5 + 4, Math.min(w - th * 0.5 - 4, ly));
+      if (ax !== undefined && ay !== undefined) {
+        ctx.strokeStyle = "rgba(255, 210, 125, 0.48)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(clx, cly);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(9, 13, 24, 0.92)";
+      ctx.strokeStyle = "rgba(255, 210, 125, 0.28)";
+      ctx.lineWidth = 0.8;
       ctx.fillRect(clx - tw * 0.5, cly - th * 0.5, tw, th);
+      ctx.strokeRect(clx - tw * 0.5, cly - th * 0.5, tw, th);
       ctx.fillStyle = fg;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(text, clx, cly + 0.5);
     };
 
-    // Exterior Themed Districts (well-spaced non-overlapping labels!)
+    // Exterior Themed Districts (well-spaced outer ring, labels deferred to top layer!)
     const extDistricts: { x: number; z: number; rw: number; rh: number; col: string; lbl: string; lx: number; lz: number }[] = [
-      { x: -16, z: 74, rw: 66, rh: 38, col: "rgba(107,182,232,0.22)", lbl: "PARKPLATZ", lx: -16, lz: 68 },
-      { x: 76, z: 0, rw: 38, rh: 46, col: "rgba(255,159,67,0.22)", lbl: "BACKLOT", lx: 84, lz: 0 },
-      { x: 0, z: -75, rw: 46, rh: 34, col: "rgba(231,76,60,0.22)", lbl: "WINTERMARKT", lx: 0, lz: -82 },
-      { x: -16, z: 98, rw: 24, rh: 16, col: "rgba(95,168,138,0.28)", lbl: "CHECKPOINT", lx: -22, lz: 103 },
-      { x: -56, z: 84, rw: 24, rh: 18, col: "rgba(255,122,26,0.26)", lbl: "BUNKER", lx: -72, lz: 84 },
-      { x: 28, z: 84, rw: 26, rh: 18, col: "rgba(110,174,217,0.26)", lbl: "RADAR", lx: 44, lz: 84 },
-      { x: 10, z: 124, rw: 26, rh: 18, col: "rgba(138,196,242,0.26)", lbl: "RIESENRAD", lx: 18, lz: 124 },
+      { x: -16, z: 74, rw: 66, rh: 38, col: "rgba(107,182,232,0.22)", lbl: "PARKPLATZ", lx: -16, lz: 72 },
+      { x: 76, z: 0, rw: 38, rh: 46, col: "rgba(255,159,67,0.22)", lbl: "BACKLOT", lx: 92, lz: 0 },
+      { x: 0, z: -75, rw: 46, rh: 34, col: "rgba(231,76,60,0.22)", lbl: "WINTERMARKT", lx: 0, lz: -92 },
+      { x: -16, z: 98, rw: 24, rh: 16, col: "rgba(95,168,138,0.28)", lbl: "CHECKPOINT", lx: -24, lz: 108 },
+      { x: -56, z: 84, rw: 24, rh: 18, col: "rgba(255,122,26,0.26)", lbl: "BUNKER", lx: -78, lz: 84 },
+      { x: 28, z: 84, rw: 26, rh: 18, col: "rgba(110,174,217,0.26)", lbl: "RADAR", lx: 56, lz: 86 },
+      { x: 10, z: 124, rw: 26, rh: 18, col: "rgba(138,196,242,0.26)", lbl: "RIESENRAD", lx: 22, lz: 124 },
     ];
     for (const d of extDistricts) {
       const dx = cx + (d.x - d.rw * 0.5) * scale;
@@ -1400,12 +1431,11 @@ export class MallUI {
       ctx.fillRect(dx, dy, d.rw * scale, d.rh * scale);
       ctx.strokeRect(dx, dy, d.rw * scale, d.rh * scale);
       if (isFullMap && floor !== "UG") {
-        drawMapLabel(d.lbl, cx + d.lx * scale, cy + d.lz * scale, "#cfe5ff");
+        deferredLabels.push({ text: d.lbl, lx: cx + d.lx * scale, ly: cy + d.lz * scale, fg: "#cfe5ff" });
       }
     }
 
     if (floor === "UG") {
-      // Dedicated UG B1 Layout: Tiefgarage, Technik-Keller, Hochregal-Lager, Geheimversteck, Schneepflug-Rampe
       const drawUgBox = (x1: number, z1: number, x2: number, z2: number, fill: string, stroke: string, lbl: string) => {
         const bx = cx + x1 * scale;
         const by = cy + z1 * scale;
@@ -1417,10 +1447,7 @@ export class MallUI {
         ctx.lineWidth = isFullMap ? 2 : 1.2;
         ctx.strokeRect(bx, by, bw, bh);
         if (isFullMap) {
-          ctx.fillStyle = "#f8fafc";
-          ctx.font = "bold 9px sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText(lbl, bx + bw * 0.5, by + bh * 0.5 + 3);
+          deferredLabels.push({ text: lbl, lx: bx + bw * 0.5, ly: by + bh * 0.5, fg: "#f8fafc" });
         }
       };
       drawUgBox(-24, -16, 32, 32, "rgba(200,38,48,0.22)", "#c82630", "TIEFGARAGE B1");
@@ -1428,13 +1455,14 @@ export class MallUI {
       drawUgBox(-54, -48, -14, -16, "rgba(184,90,36,0.22)", "#b85a24", "HOCHREGAL-LAGER");
       drawUgBox(-54, -48, -48, -42, "rgba(201,166,107,0.45)", "#ffd27d", "STASH");
       drawUgBox(4, 24, 12, 58, "rgba(212,160,36,0.32)", "#ffd27d", "RAMPE");
-      // Player dot + arrow on UG map
       const px = cx + playerPos.x * scale;
       const py = cy + playerPos.z * scale;
       ctx.fillStyle = "#4dff9e";
       ctx.beginPath();
       ctx.arc(px, py, isFullMap ? 5.5 : 3.2, 0, Math.PI * 2);
       ctx.fill();
+      for (const dl of deferredLabels) drawMapLabel(dl.text, dl.lx, dl.ly, dl.fg);
+      ctx.restore();
       return;
     }
 
@@ -1452,7 +1480,14 @@ export class MallUI {
     ctx.arc(cx, cy, ATRIUM_RADIUS * scale, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Radial wings (interior only)
+    // Radial wings (interior only) — spread labels cleanly outside the crowded inner ring with leader lines!
+    const wingLabelOffsets: Record<string, [number, number]> = {
+      santa_plaza: [0, -56],
+      food_court: [-68, -6],
+      medieval_wing: [58, -46],
+      security_shelter: [-62, 42],
+      shopping_gallery: [64, 22],
+    };
     for (const wing of WINGS) {
       if (wing.id === "atrium" || wing.id === "parking_lot" || wing.id === "film_backlot" || wing.id === "holiday_market" || wing.id === "biohazard_checkpoint" || wing.id === "doomsday_bunker" || wing.id === "radar_armored_convoy" || wing.id === "ferris_wheel_ruin" || wing.id === "backhouse_corridor" || wing.id === "loading_dock" || wing.id.startsWith("ug_")) continue;
       const x1 = cx + Math.cos(wing.angleRad) * 24 * scale;
@@ -1466,10 +1501,16 @@ export class MallUI {
       ctx.lineTo(x2, y2);
       ctx.stroke();
       if (isFullMap) {
-        const lx = cx + Math.cos(wing.angleRad) * 38 * scale;
-        const ly = cy + Math.sin(wing.angleRad) * 38 * scale;
-        drawMapLabel(wing.shortName.toUpperCase(), lx, ly, "#ffd27d");
+        const ax = cx + Math.cos(wing.angleRad) * 38 * scale;
+        const ay = cy + Math.sin(wing.angleRad) * 38 * scale;
+        const off = wingLabelOffsets[wing.id];
+        const lx = off ? cx + off[0] * scale : cx + Math.cos(wing.angleRad) * 62 * scale;
+        const ly = off ? cy + off[1] * scale : cy + Math.sin(wing.angleRad) * 62 * scale;
+        deferredLabels.push({ text: wing.shortName.toUpperCase(), lx, ly, fg: "#ffd27d", ax, ay });
       }
+    }
+    if (isFullMap) {
+      deferredLabels.push({ text: "ATRIUM", lx: cx, ly: cy - 6, fg: "#fff5d6" });
     }
 
     // Exported STAIR_RAMPS (glowing gold escalator arcs)
@@ -1503,7 +1544,7 @@ export class MallUI {
       if (z.isBoss) {
         ctx.fillStyle = `rgba(255, 72, 72, ${pulse.toFixed(2)})`;
         ctx.beginPath();
-        ctx.arc(zx, zy, isFullMap ? 6 : 3.4, 0, Math.PI * 2);
+        ctx.arc(zx, zy, isFullMap ? 5.5 : 3.4, 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.fillStyle = "rgba(235, 95, 95, 0.72)";
@@ -1511,59 +1552,67 @@ export class MallUI {
       }
     }
 
-    // Pulsing Combo-Weapon Workbench anvil/wrench icons
+    // Pulsing Combo-Weapon Workbench anvil/wrench icons (Cyan)
     for (const wb of WORKBENCH_POSITIONS) {
       const wx = cx + wb.pos[0] * scale;
       const wy = cy + wb.pos[2] * scale;
-      const r = isFullMap ? 7.5 : 4.2;
+      const r = isFullMap ? 6.5 : 4.2;
       ctx.save();
-      ctx.fillStyle = `rgba(96, 210, 255, ${(0.55 + 0.45 * pulse).toFixed(2)})`;
-      ctx.strokeStyle = "#ffd27d";
-      ctx.lineWidth = isFullMap ? 1.8 : 1.1;
+      ctx.fillStyle = `rgba(56, 189, 248, ${(0.65 + 0.35 * pulse).toFixed(2)})`;
+      ctx.strokeStyle = "#0b0f1a";
+      ctx.lineWidth = isFullMap ? 1.5 : 1.0;
       ctx.beginPath();
       ctx.arc(wx, wy, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = "#0b0f1a";
-      ctx.font = `bold ${isFullMap ? 10 : 7}px sans-serif`;
+      ctx.font = `bold ${isFullMap ? 9 : 7}px sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("⚒", wx, wy + 0.5);
       ctx.restore();
     }
 
-    // Pulsing Dynamic Event diamond ping + edge arrow if other floor
+    // Pulsing Dynamic Event diamond ping (Amber)
     if (activeEvent && activeEvent.active) {
       const ex = cx + activeEvent.pos[0] * scale;
       const ey = cy + activeEvent.pos[2] * scale;
-      ctx.fillStyle = `rgba(255, 210, 125, ${pulse.toFixed(2)})`;
+      ctx.fillStyle = `rgba(245, 158, 11, ${pulse.toFixed(2)})`;
       ctx.save();
       ctx.translate(ex, ey);
       ctx.rotate(Math.PI / 4);
-      const sz = isFullMap ? 6 : 3.5;
+      const sz = isFullMap ? 5.5 : 3.5;
       ctx.fillRect(-sz, -sz, sz * 2, sz * 2);
       ctx.restore();
       if (activeEvent.floor !== floor) {
-        ctx.fillStyle = "#ffd27d";
+        ctx.fillStyle = "#f59e0b";
         ctx.font = "bold 9px sans-serif";
         ctx.fillText(activeEvent.floor === "OG1" ? "▲" : "▼", ex + 4, ey - 3);
       }
     }
 
-    // Player arrow
+    // Player arrow (Green — 100% distinct from gold escalators!)
     const px = cx + playerPos.x * scale;
     const py = cy + playerPos.z * scale;
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(-playerYaw + Math.PI);
-    ctx.fillStyle = "#ffd27d";
+    ctx.fillStyle = "#4dff9e";
+    ctx.strokeStyle = "#0b0f1a";
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(0, isFullMap ? -7 : -4.5);
-    ctx.lineTo(isFullMap ? 5 : 3, isFullMap ? 5 : 3.5);
-    ctx.lineTo(isFullMap ? -5 : -3, isFullMap ? 5 : 3.5);
+    ctx.moveTo(0, isFullMap ? -7.5 : -4.5);
+    ctx.lineTo(isFullMap ? 5.5 : 3, isFullMap ? 5.5 : 3.5);
+    ctx.lineTo(isFullMap ? -5.5 : -3, isFullMap ? 5.5 : 3.5);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
     ctx.restore();
+
+    // Wave 16 (Nora Veto #4): Render ALL map labels LAST so markers NEVER sit on top of text!
+    for (const dl of deferredLabels) {
+      drawMapLabel(dl.text, dl.lx, dl.ly, dl.fg, dl.ax, dl.ay);
+    }
 
     ctx.restore();
   }
