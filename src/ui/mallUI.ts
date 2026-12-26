@@ -151,6 +151,12 @@ export class MallUI {
   private hudComboTimerFill!: HTMLDivElement;
   private minimapCanvas!: HTMLCanvasElement;
   private hudWorkbenchPrompt!: HTMLDivElement;
+  private unifiedBarEl!: HTMLDivElement;
+  private paTickerText = "";
+  private toastColor = "#fff5d6";
+  private toastBorder = "#ffd27d";
+  private toastBg = "rgba(12, 16, 28, 0.88)";
+  private prevUnifiedKey = "";
   private prevWbPrompt = "";
 
   // Dirty-check cache so textContent is NEVER touched unless value changed
@@ -194,104 +200,123 @@ export class MallUI {
       .wm-hud {
         position: absolute; inset: 0; pointer-events: none; box-sizing: border-box;
         display: flex; flex-direction: column; justify-content: space-between;
-        padding: max(10px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom)) 14px;
-        font-size: 13px;
+        padding: max(8px, env(safe-area-inset-top)) 10px max(8px, env(safe-area-inset-bottom)) 10px;
+        font-size: 12px;
       }
-      @media (max-height: 460px), (max-width: 960px) {
-        .wm-hud { padding: 5px 8px; }
-        .wm-card { padding: 3px 6px !important; }
-        #wm-weapon-card { min-width: 138px !important; max-width: 176px !important; font-size: 11px !important; }
-        #wm-hp-card { min-width: 118px !important; max-width: 152px !important; }
-        #wm-wb-prompt { max-width: 240px !important; font-size: 10px !important; padding: 3px 8px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        #wm-scene-banner { max-width: 220px !important; padding: 3px 8px !important; }
-      }
-      .wm-tl { transform-origin: top left; transform: scale(var(--wm-hud-scale, 1)); }
-      .wm-tc { transform-origin: top center; transform: scale(var(--wm-hud-scale, 1)); }
-      .wm-tr { transform-origin: top right; transform: scale(var(--wm-hud-scale, 1)); }
-      .wm-bl { transform-origin: bottom left; transform: scale(var(--wm-hud-scale, 1)); }
-      .wm-bc { transform-origin: bottom center; transform: scale(var(--wm-hud-scale, 1)); }
-      .wm-br { transform-origin: bottom right; transform: scale(var(--wm-hud-scale, 1)); }
-      .wm-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+      .wm-tl { transform-origin: top left; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
+      .wm-tc { transform-origin: top center; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
+      .wm-tr { transform-origin: top right; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
+      .wm-bl { transform-origin: bottom left; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
+      .wm-bc { transform-origin: bottom center; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
+      .wm-br { transform-origin: bottom right; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
+      .wm-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; width: 100%; }
+      .wm-row-bot { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; width: 100%; }
       .wm-card {
-        background: rgba(10, 12, 18, 0.84);
+        background: rgba(10, 14, 22, 0.66);
         border: 1px solid rgba(255, 210, 125, 0.28);
-        border-radius: 10px; padding: 7px 11px;
-        box-shadow: 0 6px 22px rgba(0,0,0,0.58);
-        backdrop-filter: blur(6px);
+        border-radius: 8px; padding: 5px 8px;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.40);
+        backdrop-filter: blur(5px);
+        box-sizing: border-box;
+      }
+      #wm-hp-card { width: 204px; max-width: 215px; }
+      #wm-weapon-card { width: 204px; max-width: 215px; }
+      #wm-top-center-slot {
+        flex: 0 1 auto; display: flex; flex-direction: column; align-items: center;
+        max-width: min(300px, 44vw); min-width: 0; pointer-events: none;
+      }
+      #wm-unified-bar {
+        position: absolute; bottom: 8px; left: 50%;
+        transform-origin: bottom center;
+        transform: translateX(-50%) scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1)));
+        display: none; align-items: center; justify-content: center;
+        max-width: min(380px, 44vw); padding: 4px 12px; border-radius: 8px;
+        background: rgba(12, 16, 28, 0.86); border: 1px solid rgba(255, 210, 125, 0.55);
+        color: #fff5d6; font-size: 11px; font-weight: 800; letter-spacing: 0.02em;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.52); text-align: center;
+      }
+      #wm-combo-wrap { max-width: 146px; min-width: 110px; text-align: right; border-color: #ffd27d; padding: 4px 8px; }
+      .wm-tr {
+        background: transparent !important; border: none !important;
+        box-shadow: none !important; backdrop-filter: none !important; padding: 0 !important;
+        position: relative;
+      }
+      .wm-tr canvas {
+        display: block; width: 102px; height: 102px; border-radius: 50%;
+        border: 1.5px solid rgba(255, 210, 125, 0.42);
+        box-shadow: 0 4px 14px rgba(0,0,0,0.48);
       }
       @keyframes wmEcgSweep {
         0% { stroke-dashoffset: 180; }
         100% { stroke-dashoffset: 0; }
       }
       .wm-ecg-wrap {
-        display: flex; align-items: center; gap: 6px; margin-top: 4px;
+        display: flex; align-items: center; gap: 5px; margin-top: 2px;
         background: rgba(4, 8, 12, 0.72); border: 1px solid rgba(255,255,255,0.08);
-        border-radius: 6px; padding: 2px 5px;
+        border-radius: 5px; padding: 1px 4px;
       }
-      #wm-ecg-svg { width: 92px; height: 18px; display: block; overflow: visible; flex: 1; }
+      #wm-ecg-svg { width: 78px; height: 14px; display: block; overflow: visible; flex: 1; }
       #wm-ecg-line {
-        fill: none; stroke: #22c55e; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+        fill: none; stroke: #22c55e; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
         stroke-dasharray: 180; animation: wmEcgSweep var(--ecg-dur, 1.45s) linear infinite;
-        filter: drop-shadow(0 0 3px currentColor);
+        filter: drop-shadow(0 0 2px currentColor);
       }
       .wm-bar {
-        height: 8px; border-radius: 5px; background: rgba(255,255,255,0.14);
-        overflow: hidden; margin-top: 4px;
+        height: 4px; border-radius: 4px; background: rgba(255,255,255,0.14);
+        overflow: hidden; margin-top: 3px;
       }
       .wm-bar-fill {
-        height: 100%; width: 100%; transform-origin: left center;
-        will-change: transform;
+        height: 100%; width: 100%; transform-origin: left center; will-change: transform;
       }
       .wm-badge {
-        display: inline-block; padding: 2px 7px; border-radius: 6px;
-        font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+        display: inline-block; padding: 1px 5px; border-radius: 5px;
+        font-size: 10px; font-weight: 800; letter-spacing: 0.04em;
         background: rgba(255, 210, 125, 0.16); color: #ffd27d;
         border: 1px solid rgba(255, 210, 125, 0.38);
       }
-      .wm-wb-prompt {
-        position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%);
-        background: rgba(18, 22, 32, 0.94); border: 2px solid #ffd27d; border-radius: 10px;
-        padding: 7px 14px; font-size: 13px; font-weight: 800; color: #ffd27d;
-        letter-spacing: 0.03em; box-shadow: 0 6px 22px rgba(0,0,0,0.6);
-        white-space: nowrap; display: none;
-      }
-      @media (max-height: 460px) {
-        .wm-wb-prompt { bottom: 44px; padding: 4px 10px; font-size: 11px; }
-      }
-
-      .wm-card {
-        background: rgba(12, 16, 26, 0.58) !important;
-        border: 1px solid rgba(255, 210, 125, 0.24) !important;
-        backdrop-filter: blur(5px);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32) !important;
-      }
-      .wm-tc {
-        opacity: 0; transition: opacity 0.35s ease; pointer-events: none;
-      }
-      .wm-tc.wm-pulse { opacity: 0.92; }
-      .wm-tr {
-        background: transparent !important; border: none !important;
-        box-shadow: none !important; backdrop-filter: none !important; padding: 0 !important;
-      }
-      .wm-tr canvas {
-        border: 1.5px solid rgba(255, 210, 125, 0.36);
-        box-shadow: 0 4px 14px rgba(0,0,0,0.45);
-      }
-      @media (max-height: 460px) {
-        .wm-tr canvas { width: 76px !important; height: 76px !important; }
-        .wm-tl { min-width: 162px !important; padding: 5px 8px !important; }
-        .wm-bl { min-width: 176px !important; padding: 5px 8px !important; }
-      }
       .wm-scene-banner {
-        align-self: center; display: none; flex-direction: column; align-items: center;
-        background: rgba(12, 16, 26, 0.78); border-left: 4px solid #C9A66B;
-        border-radius: 6px; padding: 6px 16px; pointer-events: none;
-        max-width: min(440px, 78vw); text-align: center;
-        box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+        display: none; align-items: center; justify-content: flex-start; gap: 5px;
+        background: rgba(12, 16, 26, 0.82); border-left: 3px solid #C9A66B;
+        border-radius: 6px; padding: 3px 10px; pointer-events: none;
+        max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+        transition: opacity 0.35s ease;
       }
-      .wm-tabs {
-        display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;
+      @media (max-width: 1024px), (max-height: 540px) {
+        #wm-sb-sub { display: none; }
       }
+      #wm-boss-wrap {
+        display: none; width: min(250px, 40vw); padding: 4px 9px;
+        background: rgba(14, 18, 28, 0.84); border-color: rgba(255, 138, 118, 0.56);
+      }
+      #wm-evt-wrap {
+        display: none; max-width: 100%; padding: 3px 10px; text-align: center;
+        border-color: #ffd27d; background: rgba(168, 28, 36, 0.82);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      #wm-raid-box {
+        display: none; max-width: 100%; padding: 3px 9px; text-align: center;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      /* Phone Landscape & Compact Viewports (S23 Ultra 915x412, 844x390, <=1024px or <=540px height) */
+      @media (max-width: 1024px), (max-height: 540px) {
+        .wm-hud {
+          padding: 6px 8px;
+          font-size: 10.5px;
+          --wm-hud-eff-scale: min(var(--wm-hud-scale, 1), 1.12);
+        }
+        .wm-card { padding: 3px 6px; border-radius: 7px; }
+        #wm-hp-card { width: 162px; max-width: 168px; }
+        #wm-weapon-card { width: 168px; max-width: 178px; }
+        #wm-ecg-svg { width: 62px; height: 12px; }
+        #wm-top-center-slot { max-width: min(245px, 42vw); }
+        #wm-boss-wrap { width: min(225px, 40vw); padding: 3px 7px; }
+        #wm-unified-bar { max-width: min(310px, 42vw); padding: 3px 9px; font-size: 10px; }
+        #wm-combo-wrap { max-width: 118px; min-width: 96px; padding: 3px 6px; }
+        .wm-tr canvas { width: 78px !important; height: 78px !important; }
+      }
+      .wm-tabs { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
       .wm-tab {
         padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800;
         background: rgba(255,255,255,0.06); color: #b7c2d6; border: 1px solid rgba(255,255,255,0.12);
@@ -303,176 +328,128 @@ export class MallUI {
         position: absolute; inset: 0; display: none;
         align-items: center; justify-content: center;
         background: radial-gradient(circle at center, rgba(16, 18, 28, 0.72), rgba(7, 9, 14, 0.92));
-        backdrop-filter: blur(7px); padding: 12px;
+        backdrop-filter: blur(7px); padding: 10px; box-sizing: border-box;
       }
       .wm-overlay.wm-start-live {
-        background: linear-gradient(180deg, rgba(8, 12, 20, 0.08) 0%, rgba(8, 12, 20, 0.42) 100%) !important;
+        background: linear-gradient(180deg, rgba(8, 12, 20, 0.14) 0%, rgba(8, 12, 20, 0.56) 100%) !important;
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
-        align-items: flex-end;
-        padding-bottom: 22px;
+        align-items: center;
+        padding: 8px 12px;
       }
       .wm-overlay.wm-start-live .wm-panel {
-        background: rgba(12, 16, 26, 0.78);
+        background: rgba(10, 14, 24, 0.84);
+        width: min(860px, 96vw);
+        max-height: 94dvh;
+        overflow: hidden;
       }
       .wm-panel {
         width: min(700px, 94vw); max-height: 90dvh; overflow-y: auto;
         background: linear-gradient(160deg, rgba(20, 22, 34, 0.97), rgba(11, 13, 21, 0.97));
         border: 1.5px solid rgba(255, 210, 125, 0.42);
-        border-radius: 14px; padding: 16px 20px;
+        border-radius: 14px; padding: 14px 18px;
         box-shadow: 0 20px 60px rgba(0, 0, 0, 0.72);
+        box-sizing: border-box;
+      }
+      .wm-start-grid {
+        display: grid; grid-template-columns: 1.02fr 1.15fr; gap: 14px; align-items: center;
+      }
+      .wm-pad-box {
+        background: rgba(8, 11, 18, 0.78);
+        border: 1px solid rgba(255, 210, 125, 0.30);
+        border-radius: 10px; padding: 8px 10px;
+        display: flex; flex-direction: column; align-items: center; gap: 4px;
+      }
+      .wm-pad-title {
+        font-size: 10px; font-weight: 900; letter-spacing: 0.08em;
+        text-transform: uppercase; color: #ffd27d; width: 100%;
+        display: flex; justify-content: space-between; align-items: center;
+        border-bottom: 1px solid rgba(255,255,255,0.10); padding-bottom: 3px;
+      }
+      .wm-pad-svg { width: 100%; max-width: 390px; height: auto; display: block; }
+      @media (max-height: 460px), (max-width: 960px) {
+        .wm-overlay.wm-start-live .wm-panel { padding: 9px 12px; border-radius: 11px; }
+        .wm-start-grid { gap: 10px; grid-template-columns: 0.95fr 1.18fr; }
+        .wm-title { font-size: 16px !important; }
+        .wm-subtitle { font-size: 10px !important; margin-top: 2px !important; }
+        .wm-menu-list { gap: 4px !important; margin-top: 7px !important; }
+        .wm-item { padding: 5px 9px !important; font-size: 11px !important; }
+        .wm-pad-box { padding: 5px 7px; }
+        .wm-pad-svg { max-width: 345px; max-height: 215px; }
       }
       .wm-title {
-        font-size: 22px; font-weight: 900; letter-spacing: 0.04em;
+        font-size: 21px; font-weight: 900; letter-spacing: 0.04em;
         color: #ffd27d; text-transform: uppercase;
       }
-      .wm-subtitle { color: #c7d0e0; font-size: 12px; margin-top: 3px; }
-      .wm-menu-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+      .wm-subtitle { color: #c7d0e0; font-size: 11.5px; margin-top: 3px; }
+      .wm-menu-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
       .wm-item {
         display: flex; justify-content: space-between; align-items: center;
-        padding: 8px 12px; border-radius: 8px;
+        padding: 7px 11px; border-radius: 8px;
         background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08);
-        color: #e8eef9; font-weight: 600; font-size: 13px;
+        color: #e8eef9; font-weight: 600; font-size: 12.5px;
       }
       .wm-item.active {
         background: linear-gradient(90deg, rgba(168, 28, 36, 0.60), rgba(255, 210, 125, 0.24));
         border-color: #ffd27d; color: #fff8e8;
       }
       .wm-pause-split {
-        display: grid;
-        grid-template-columns: 1.08fr 1fr;
-        gap: 0.65em;
-        align-items: start;
+        display: grid; grid-template-columns: 1.08fr 1fr; gap: 0.65em; align-items: start;
       }
-      .wm-pause-split .wm-menu-list {
-        max-height: 54dvh;
-        overflow-y: auto;
-        gap: 0.24em;
-      }
-      .wm-pause-split .wm-item {
-        padding: 0.32em 0.58em;
-        font-size: 0.84em;
-      }
+      .wm-pause-split .wm-menu-list { max-height: 54dvh; overflow-y: auto; gap: 0.24em; }
+      .wm-pause-split .wm-item { padding: 0.32em 0.58em; font-size: 0.84em; }
       .wm-legend-grid {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 0.20em;
-        padding: 0.42em 0.56em;
-        border-radius: 0.48em;
+        display: grid; grid-template-columns: 1fr; gap: 0.20em;
+        padding: 0.42em 0.56em; border-radius: 0.48em;
         background: rgba(10, 14, 22, 0.78);
-        border: 1px solid rgba(245, 197, 66, 0.26);
-        pointer-events: none;
+        border: 1px solid rgba(245, 197, 66, 0.26); pointer-events: none;
       }
       .wm-legend-hdr {
-        font-size: 0.74em;
-        font-weight: 800;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: #f5c542;
-        margin-bottom: 0.16em;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.10);
-        padding-bottom: 0.16em;
+        font-size: 0.74em; font-weight: 800; letter-spacing: 0.06em;
+        text-transform: uppercase; color: #f5c542; margin-bottom: 0.16em;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.10); padding-bottom: 0.16em;
       }
       .wm-legend-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.45em;
-        font-size: 0.80em;
-        line-height: 1.22;
-        min-width: 0;
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 0.45em; font-size: 0.80em; line-height: 1.22; min-width: 0;
       }
       .wm-legend-key {
-        flex: 0 0 auto;
-        padding: 0.10em 0.38em;
-        border-radius: 0.28em;
-        background: rgba(245, 197, 66, 0.16);
-        border: 1px solid rgba(245, 197, 66, 0.45);
-        color: #f5c542;
-        font-weight: 700;
-        white-space: nowrap;
+        flex: 0 0 auto; padding: 0.10em 0.38em; border-radius: 0.28em;
+        background: rgba(245, 197, 66, 0.16); border: 1px solid rgba(245, 197, 66, 0.45);
+        color: #f5c542; font-weight: 700; white-space: nowrap;
       }
       .wm-legend-act {
-        color: #e6edf5;
-        text-align: right;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        color: #e6edf5; text-align: right; overflow: hidden;
+        text-overflow: ellipsis; white-space: nowrap;
       }
       @media (max-width: 640px) { .wm-pause-split { grid-template-columns: 1fr; } }
       .wm-hint {
-        margin-top: 10px; font-size: 12px; color: #b7c2d6;
-        display: flex; flex-wrap: wrap; gap: 8px 14px;
+        margin-top: 8px; font-size: 11px; color: #b7c2d6;
+        display: flex; flex-wrap: wrap; gap: 6px 12px;
       }
-      .wm-toast {
-        position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%);
-        background: rgba(16, 18, 28, 0.94); color: #ffd27d;
-        border: 1.5px solid #ffd27d; border-radius: 10px;
-        padding: 7px 16px; font-weight: 800; font-size: 13px; line-height: 1.3;
-        display: none; z-index: 45; max-width: min(620px, 84vw); text-align: center;
-        white-space: normal; overflow-wrap: break-word;
-        box-shadow: 0 10px 28px rgba(0,0,0,0.65);
-      }
-      @media (max-height: 460px) {
-        .wm-toast { bottom: 68px; padding: 5px 12px; font-size: 11px; max-width: 78vw; }
-      }
+      .wm-toast, .wm-medal, .wm-gp-badge, .wm-wb-prompt, .wm-pa-ticker { display: none !important; }
       .wm-wheel {
         position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-        width: 280px; height: 280px; border-radius: 50%;
+        width: 260px; height: 260px; border-radius: 50%;
         background: radial-gradient(circle, rgba(16, 18, 28, 0.92) 32%, rgba(16, 18, 28, 0.72) 100%);
         border: 2px solid rgba(255, 210, 125, 0.62);
         display: none; z-index: 42;
       }
       .wm-wheel-slot {
-        position: absolute; width: 108px; padding: 4px 6px; border-radius: 8px;
+        position: absolute; width: 102px; padding: 4px 6px; border-radius: 8px;
         background: rgba(14, 16, 26, 0.9); border: 1px solid rgba(255,255,255,0.16);
-        text-align: center; font-size: 11px; font-weight: 700; color: #dce3f0;
+        text-align: center; font-size: 10.5px; font-weight: 700; color: #dce3f0;
         transform: translate(-50%, -50%);
       }
       .wm-wheel-slot.sel {
         background: rgba(168, 28, 36, 0.85); border-color: #ffd27d; color: #fff8e8;
         box-shadow: 0 0 14px rgba(255, 210, 125, 0.55);
       }
-      .wm-pop-layer {
-        position: absolute; inset: 0; pointer-events: none; z-index: 36; overflow: hidden;
-      }
+      .wm-pop-layer { position: absolute; inset: 0; pointer-events: none; z-index: 36; overflow: hidden; }
       .wm-pop {
-        position: absolute; left: 50%; top: 38%; font-weight: 900; font-size: 15px;
+        position: absolute; left: 50%; top: 38%; font-weight: 900; font-size: 14px;
         text-shadow: 0 2px 8px rgba(0,0,0,0.9); opacity: 0; will-change: transform, opacity;
         transition: transform 0.9s ease-out, opacity 0.9s ease-out;
-      }
-      .wm-pa-ticker {
-        align-self: center; display: none; align-items: center; justify-content: center; gap: 8px;
-        background: rgba(15, 20, 32, 0.86);
-        border: 1px solid rgba(255, 210, 125, 0.48); border-radius: 12px;
-        padding: 5px 13px; font-size: 11px; font-weight: 700; color: #f6eed8;
-        letter-spacing: 0.02em; max-width: min(560px, 72vw);
-        white-space: normal; line-height: 1.3; text-align: center;
-        overflow-wrap: break-word; opacity: 0;
-        transition: opacity 0.55s ease, transform 0.55s ease;
-        box-shadow: 0 4px 14px rgba(0,0,0,0.45);
-      }
-      @media (max-height: 460px) {
-        .wm-pa-ticker { padding: 4px 10px; font-size: 10px; max-width: min(560px, 74vw); }
-      }
-      .wm-medal {
-        position: absolute; top: 66px; left: 50%; transform: translateX(-50%);
-        background: linear-gradient(90deg, rgba(29, 94, 58, 0.94), rgba(168, 28, 36, 0.94));
-        border: 2px solid #ffd27d; border-radius: 10px; padding: 7px 18px;
-        color: #fff6dc; font-weight: 900; font-size: 13px; display: none; z-index: 46;
-        box-shadow: 0 10px 26px rgba(0,0,0,0.65);
-      }
-      .wm-gp-badge {
-        position: absolute; top: 56px; left: 12px;
-        background: rgba(168, 28, 36, 0.82); border: 1px solid #ffd27d;
-        border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 700;
-        color: #fff4da; display: none; z-index: 35;
-      }
-      @media (max-height: 460px) {
-        .wm-hud { padding: 6px 10px; font-size: 12px; }
-        .wm-card { padding: 5px 8px; }
-        .wm-panel { padding: 11px 14px; }
-        .wm-title { font-size: 18px; }
       }
     `;
     document.head.appendChild(style);
@@ -522,80 +499,82 @@ export class MallUI {
   private mountHudOnce(): void {
     // Minimal, calm, non-intrusive 3-corner HUD (Selina Polish: >= 82% free 3D view, 0 controls wall!)
     this.hudEl.innerHTML = `
-      <div style="display:flex;flex-direction:column;gap:5px;">
-        <div class="wm-row">
-          <div id="wm-hp-card" class="wm-card wm-tl" style="min-width:182px;padding:6px 10px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <span id="wm-lvl" class="wm-badge" style="font-size:10px;padding:1px 5px;">LVL 1</span>
-              <span id="wm-armor-badge" style="color:#8ac4f2;font-weight:700;font-size:10px;">Ohne Set</span>
-              <span id="wm-pp" style="color:#ffe29a;font-weight:800;font-size:11px;">0 PP</span>
-            </div>
-            <div class="wm-ecg-wrap">
-              <svg id="wm-ecg-svg" viewBox="0 0 110 20" preserveAspectRatio="none">
-                <polyline id="wm-ecg-line" points="0,11 18,11 23,8 28,11 35,11 39,14 44,2 49,18 54,11 63,11 68,7 74,11 92,11 96,13 100,4 104,16 110,11" />
-              </svg>
-              <span id="wm-ecg-bpm" style="font-family:monospace;font-size:10px;font-weight:800;color:#4ade80;white-space:nowrap;">68 BPM</span>
-            </div>
-            <div class="wm-bar" style="height:4px;margin-top:3px;"><div id="wm-hp-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#15803d,#4ade80);"></div></div>
-            <div style="display:flex;justify-content:space-between;font-size:11px;color:#cfd6e4;margin-top:2px;">
-              <span id="wm-hp-txt">HP 100/100</span>
-              <span id="wm-zone" style="color:#ffd27d;font-weight:700;">Atrium</span>
-            </div>
+      <div class="wm-row">
+        <div id="wm-hp-card" class="wm-card wm-tl">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+            <span id="wm-lvl" class="wm-badge">LVL 1</span>
+            <span id="wm-armor-badge" style="color:#8ac4f2;font-weight:700;font-size:9.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Ohne Set</span>
+            <span id="wm-pp" style="color:#ffe29a;font-weight:800;font-size:10px;white-space:nowrap;">0 PP</span>
           </div>
-
-          <div id="wm-raid-box" class="wm-card wm-tc" style="max-width:230px;padding:5px 10px;">
-            <div id="wm-q-title" style="color:#ffd27d;font-weight:800;font-size:11px;">AKTIVER RAID</div>
-            <div id="wm-q-prog" style="color:#dbe3f2;font-size:11px;margin-top:1px;">0 / 6</div>
+          <div class="wm-ecg-wrap">
+            <svg id="wm-ecg-svg" viewBox="0 0 110 20" preserveAspectRatio="none">
+              <polyline id="wm-ecg-line" points="0,11 18,11 23,8 28,11 35,11 39,14 44,2 49,18 54,11 63,11 68,7 74,11 92,11 96,13 100,4 104,16 110,11" />
+            </svg>
+            <span id="wm-ecg-bpm" style="font-family:monospace;font-size:9.5px;font-weight:800;color:#4ade80;white-space:nowrap;">68 BPM</span>
           </div>
-
-          <div class="wm-card wm-tr" style="position:relative;">
-            <canvas id="wm-minimap" width="84" height="84" style="display:block;width:84px;height:84px;border-radius:50%;"></canvas>
-            <span id="wm-floor-pill" class="wm-badge" style="position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);padding:1px 6px;font-size:10px;">EG</span>
+          <div class="wm-bar"><div id="wm-hp-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#15803d,#4ade80);"></div></div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:#cfd6e4;margin-top:2px;gap:4px;">
+            <span id="wm-hp-txt" style="white-space:nowrap;">HP 100/100</span>
+            <span id="wm-zone" style="color:#ffd27d;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Atrium</span>
           </div>
         </div>
 
-        <div id="wm-scene-banner" class="wm-scene-banner">
-          <div id="wm-sb-title" style="font-size:12px;font-weight:900;letter-spacing:0.08em;color:#ffd27d;"></div>
-          <div id="wm-sb-sub" style="font-size:11px;color:#cbd5e1;margin-top:1px;"></div>
-        </div>
-
-        <div id="wm-pa-ticker" class="wm-pa-ticker"></div>
-        <div id="wm-boss-wrap" class="wm-card" style="display:none;align-self:center;min-width:min(220px,48vw);max-width:270px;padding:4px 10px;background:rgba(14,18,28,0.78);border-color:rgba(255,138,118,0.52);">
-          <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:800;color:#ffd0c2;letter-spacing:0.03em;">
-            <span id="wm-boss-name">MANIAC</span>
-            <span id="wm-boss-hp">100%</span>
+        <div id="wm-top-center-slot" class="wm-tc">
+          <div id="wm-boss-wrap" class="wm-card">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:800;color:#ffd0c2;letter-spacing:0.03em;gap:6px;">
+              <span id="wm-boss-name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">MANIAC</span>
+              <span id="wm-boss-hp" style="white-space:nowrap;">100%</span>
+            </div>
+            <div class="wm-bar"><div id="wm-boss-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#b91c1c,#f59e0b);"></div></div>
           </div>
-          <div class="wm-bar" style="height:4px;margin-top:3px;"><div id="wm-boss-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#b91c1c,#f59e0b);"></div></div>
+
+          <div id="wm-scene-banner" class="wm-scene-banner">
+            <span id="wm-sb-title" style="font-size:11px;font-weight:900;letter-spacing:0.06em;color:#ffd27d;"></span>
+            <span id="wm-sb-sub" style="font-size:10px;color:#cbd5e1;"></span>
+          </div>
+
+          <div id="wm-evt-wrap" class="wm-card">
+            <span id="wm-evt-txt" style="color:#fff4d4;font-weight:800;font-size:10px;"></span>
+          </div>
+
+          <div id="wm-raid-box" class="wm-card">
+            <span id="wm-q-title" style="color:#ffd27d;font-weight:800;font-size:10px;"></span>
+            <span id="wm-q-prog" style="color:#dbe3f2;font-size:10px;margin-left:5px;"></span>
+          </div>
+          <div id="wm-pa-ticker" class="wm-pa-ticker"></div>
         </div>
 
-        <div id="wm-evt-wrap" class="wm-card" style="display:none;align-self:center;margin:0 auto;max-width:min(420px,78vw);width:fit-content;text-align:center;box-sizing:border-box;border-color:#ffd27d;background:rgba(168,28,36,0.82);padding:3px 12px;">
-          <span id="wm-evt-txt" style="color:#fff4d4;font-weight:800;font-size:11px;white-space:normal;word-break:break-word;"></span>
+        <div class="wm-card wm-tr">
+          <canvas id="wm-minimap" width="102" height="102"></canvas>
+          <span id="wm-floor-pill" class="wm-badge" style="position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);padding:1px 5px;font-size:9.5px;background:rgba(10,14,22,0.92);">EG</span>
         </div>
       </div>
 
-      <div class="wm-row" style="align-items:flex-end;">
-        <div class="wm-card wm-bl" style="min-width:190px;padding:6px 10px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <div id="wm-wpn-name" style="font-weight:800;color:#ffd27d;font-size:12px;">Flammenschwert</div>
-            <span id="wm-wpn-elem" class="wm-badge" style="font-size:10px;padding:1px 5px;">FIRE</span>
+      <div class="wm-row-bot">
+        <div id="wm-weapon-card" class="wm-card wm-bl">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+            <div id="wm-wpn-name" style="font-weight:800;color:#ffd27d;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Flammenschwert</div>
+            <span id="wm-wpn-elem" class="wm-badge" style="font-size:9px;">FIRE</span>
           </div>
-          <div class="wm-bar" style="height:4px;margin-top:4px;"><div id="wm-dur-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#1d5e3a,#ffd27d);"></div></div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;color:#cfd6e4;margin-top:3px;">
-            <span id="wm-dur-txt">100%</span>
-            <span id="wm-qs-pill" style="color:#9ad4ff;font-weight:700;font-size:11px;letter-spacing:0.2px;">[L/R] Adrenalin ×1</span>
+          <div class="wm-bar"><div id="wm-dur-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#1d5e3a,#ffd27d);"></div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:9.5px;color:#cfd6e4;margin-top:2px;">
+            <span id="wm-dur-txt" style="white-space:nowrap;">100%</span>
+            <span id="wm-qs-pill" style="color:#9ad4ff;font-weight:700;font-size:9.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[L/R] Adrenalin ×1</span>
           </div>
-          <div id="wm-charge-wrap" class="wm-bar" style="display:none;height:4px;margin-top:3px;">
+          <div id="wm-charge-wrap" class="wm-bar" style="display:none;">
             <div id="wm-charge-fill" class="wm-bar-fill" style="background:#ff7b29;"></div>
           </div>
         </div>
 
-        <div id="wm-combo-wrap" class="wm-card wm-bc" style="display:none;min-width:150px;text-align:right;border-color:#ffd27d;padding:5px 10px;">
-          <div style="font-weight:900;font-size:18px;color:#ffd27d;line-height:1.05;"><span id="wm-combo-cnt">0</span>× KOMBO</div>
-          <div id="wm-combo-tier" style="font-size:11px;font-weight:800;color:#f5d07a;">STILLE NACHT</div>
-          <div class="wm-bar" style="height:4px;"><div id="wm-combo-fill" class="wm-bar-fill" style="background:#ffd27d;"></div></div>
+        <div id="wm-unified-bar"></div>
+
+        <div id="wm-combo-wrap" class="wm-card wm-br" style="display:none;">
+          <div style="font-weight:900;font-size:15px;color:#ffd27d;line-height:1.05;"><span id="wm-combo-cnt">0</span>× KOMBO</div>
+          <div id="wm-combo-tier" style="font-size:9.5px;font-weight:800;color:#f5d07a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">STILLE NACHT</div>
+          <div class="wm-bar"><div id="wm-combo-fill" class="wm-bar-fill" style="background:#ffd27d;"></div></div>
         </div>
 
-        <div id="wm-wb-prompt" class="wm-wb-prompt" style="display:none;">[Bestätigen] Kombi-Werkbank: Waffe reparieren &amp; schmieden</div>
+        <div id="wm-wb-prompt" class="wm-wb-prompt"></div>
       </div>
     `;
 
@@ -634,6 +613,7 @@ export class MallUI {
     this.hudComboTimerFill = this.hudEl.querySelector("#wm-combo-fill")!;
     this.minimapCanvas = this.hudEl.querySelector("#wm-minimap")!;
     this.hudWorkbenchPrompt = this.hudEl.querySelector("#wm-wb-prompt")!;
+    this.unifiedBarEl = this.hudEl.querySelector("#wm-unified-bar")!;
   }
 
   public spawnPopup(text: string, color: string): void {
@@ -690,40 +670,33 @@ export class MallUI {
     this.toastEl.style.display = "none";
   }
 
-  public showPaTicker(text: string, duration = 8.5): void {
-    this.paTickerEl.textContent = text;
-    this.paTickerEl.style.display = "inline-flex";
-    this.paTickerEl.style.opacity = "1";
-    this.paTickerTimer = duration;
+  public showPaTicker(text: string, duration = 4.5): void {
+    this.paTickerText = text;
+    this.paTickerTimer = Math.min(duration, 4.8);
   }
 
   public showToast(text: string, duration = 2.0): void {
     this.toastText = text;
     this.toastTimer = duration;
-    this.toastEl.style.borderColor = "#ffd27d";
-    this.toastEl.style.color = "#fff5d6";
-    this.toastEl.style.background = "rgba(12, 16, 28, 0.92)";
-    this.toastEl.textContent = text;
-    this.toastEl.style.display = "block";
+    this.toastBorder = "#ffd27d";
+    this.toastColor = "#fff5d6";
+    this.toastBg = "rgba(12, 16, 28, 0.88)";
   }
 
   public showSceneBanner(title: string, subtitle: string, accent: string): void {
     this.sceneBannerTitle.textContent = title;
-    this.sceneBannerSub.textContent = subtitle;
+    this.sceneBannerSub.textContent = subtitle ? "· " + subtitle : "";
     this.sceneBannerEl.style.borderLeftColor = accent;
-    const bossAndEvt = this.hudBossWrap.style.display === "block" && this.hudEventWrap.style.display === "block";
-    this.sceneBannerEl.style.display = bossAndEvt ? "none" : "flex";
-    this.sceneBannerTimer = 2.4;
+    this.sceneBannerEl.style.opacity = "1";
+    this.sceneBannerTimer = 2.6;
   }
 
-  public showVioletWhisper(text: string, duration = 4.6): void {
+  public showVioletWhisper(text: string, duration = 3.8): void {
     this.toastText = text;
     this.toastTimer = duration;
-    this.toastEl.style.borderColor = "#a78bfa";
-    this.toastEl.style.color = "#ede9fe";
-    this.toastEl.style.background = "rgba(24, 14, 42, 0.92)";
-    this.toastEl.textContent = text;
-    this.toastEl.style.display = "block";
+    this.toastBorder = "#a78bfa";
+    this.toastColor = "#ede9fe";
+    this.toastBg = "rgba(24, 14, 42, 0.90)";
   }
 
   public tryOpenGM(): boolean {
@@ -1148,7 +1121,7 @@ export class MallUI {
       if (elemStr !== this.prevWeaponElem) { this.hudWeaponElem.textContent = elemStr; this.prevWeaponElem = elemStr; }
       const durRatio = Math.max(0, Math.min(1, params.weaponDurability / Math.max(1, params.weapon.maxDurability)));
       this.hudDurFill.style.transform = `scaleX(${durRatio.toFixed(3)})`;
-      const durStr = `Haltbarkeit ${Math.round(durRatio * 100)}%`;
+      const durStr = `${Math.round(durRatio * 100)}%`;
       if (durStr !== this.prevDurStr) { this.hudDurText.textContent = durStr; this.prevDurStr = durStr; }
 
       const wbText = params.nearWorkbench ?? "";
@@ -1169,8 +1142,13 @@ export class MallUI {
         this.hudChargeWrap.style.display = "none";
       }
 
-      // Boss Bar (centered cleanly below top HUD row)
-      if (params.activeBoss && params.activeBoss.alive) {
+      // Wave 36: STRICT single-slot Top-Center priority (Boss > 2.6s auto-fading Zone Banner > Event > Raid Pulse) -> ZERO stacking!
+      const bossVisible = Boolean(params.activeBoss && params.activeBoss.alive);
+      const bannerVisible = !bossVisible && this.sceneBannerTimer > 0;
+      const eventVisible = !bossVisible && !bannerVisible && Boolean(params.activeEvent && params.activeEvent.active);
+      const raidVisible = !bossVisible && !bannerVisible && !eventVisible && this.raidPulseTimer > 0;
+
+      if (bossVisible && params.activeBoss) {
         this.hudBossWrap.style.display = "block";
         const bPct = Math.max(0, Math.min(1, params.activeBoss.hp / Math.max(1, params.activeBoss.maxHp)));
         this.hudBossFill.style.transform = `scaleX(${bPct.toFixed(3)})`;
@@ -1184,9 +1162,13 @@ export class MallUI {
         this.hudBossWrap.style.display = "none";
       }
 
-      // Active Dynamic Mall Event banner
-      const bossVisible = Boolean(params.activeBoss && params.activeBoss.alive);
-      const eventVisible = Boolean(params.activeEvent && params.activeEvent.active);
+      if (bannerVisible) {
+        this.sceneBannerEl.style.display = "inline-flex";
+        this.sceneBannerEl.style.opacity = this.sceneBannerTimer < 0.45 ? String(Math.max(0, this.sceneBannerTimer / 0.45)) : "1";
+      } else {
+        this.sceneBannerEl.style.display = "none";
+      }
+
       if (eventVisible && params.activeEvent) {
         this.hudEventWrap.style.display = "block";
         const evStr = `EVENT [${params.activeEvent.floor}]: ${params.activeEvent.title}`;
@@ -1194,10 +1176,42 @@ export class MallUI {
       } else {
         this.hudEventWrap.style.display = "none";
       }
-      // Wave 21 (Nora Gate #2): Strictly max 2 top-center elements simultaneously (no 3-deep stack!)
-      if (bossVisible && eventVisible) {
-        this.sceneBannerEl.style.display = "none";
-        this.paTickerEl.style.display = "none";
+
+      this.hudRaidBox.style.display = raidVisible ? "block" : "none";
+
+      // Wave 36: STRICT single-slot Bottom-Center unified notification/interact bar (Toast > Interact > PA Ticker -> ZERO overlap!)
+      let uText = "";
+      let uBorder = "#ffd27d";
+      let uColor = "#fff5d6";
+      let uBg = "rgba(12, 16, 28, 0.88)";
+      if (this.toastTimer > 0 && this.toastText) {
+        uText = this.toastText;
+        uBorder = this.toastBorder;
+        uColor = this.toastColor;
+        uBg = this.toastBg;
+      } else if (wbText) {
+        uText = wbText;
+        uBorder = "#ffd27d";
+        uColor = "#ffd27d";
+        uBg = "rgba(16, 20, 32, 0.90)";
+      } else if (this.paTickerTimer > 0 && this.paTickerText) {
+        uText = this.paTickerText;
+        uBorder = "rgba(255, 210, 125, 0.48)";
+        uColor = "#f6eed8";
+        uBg = "rgba(14, 18, 30, 0.84)";
+      }
+      const uKey = `${uText}|${uBorder}`;
+      if (uKey !== this.prevUnifiedKey) {
+        this.prevUnifiedKey = uKey;
+        if (uText) {
+          this.unifiedBarEl.textContent = uText;
+          this.unifiedBarEl.style.borderColor = uBorder;
+          this.unifiedBarEl.style.color = uColor;
+          this.unifiedBarEl.style.background = uBg;
+          this.unifiedBarEl.style.display = "inline-flex";
+        } else {
+          this.unifiedBarEl.style.display = "none";
+        }
       }
 
       // Combo-Streak Tier & Timer bar
@@ -1241,21 +1255,118 @@ export class MallUI {
     this.lastOverlaySignature = sig;
 
     if (this.mode === "start") {
+      void BRAND_FREE_CONTROLS;
       const items = [
         "Neues Spiel starten (Wintermall)",
         params.hasSave ? "Spielstand fortsetzen" : "Fortsetzen (kein Spielstand)",
         `UI-Skalierung: ${this.uiScale}%`,
         `Audio: ${params.muted ? "Stumm" : "Aktiv (Mall-PA & Foley)"}`,
       ];
+      const controllerSchemaSvg = `
+        <svg id="wm-controller-schema" class="wm-pad-svg" viewBox="-36 0 492 228" role="img" aria-label="Controller-Schema">
+          <defs>
+            <linearGradient id="wmPadBody" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#2a3245"/>
+              <stop offset="100%" stop-color="#141925"/>
+            </linearGradient>
+          </defs>
+          <!-- Triggers & Bumpers -->
+          <rect x="116" y="34" width="44" height="12" rx="5" fill="#1e2636" stroke="#ffd27d" stroke-width="1.3"/>
+          <text x="138" y="43" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="800">LB / LT</text>
+          <rect x="260" y="34" width="44" height="12" rx="5" fill="#1e2636" stroke="#ffd27d" stroke-width="1.3"/>
+          <text x="282" y="43" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="800">RB / RT</text>
+
+          <!-- Brand-free Gamepad Silhouette -->
+          <path d="M118 52 C142 46, 278 46, 302 52 C328 58, 344 86, 348 124 C351 154, 338 178, 318 178 C302 178, 290 156, 274 146 L146 146 C130 156, 118 178, 102 178 C82 178, 69 154, 72 124 C76 86, 92 58, 118 52 Z"
+                fill="url(#wmPadBody)" stroke="#ffd27d" stroke-opacity="0.62" stroke-width="1.6"/>
+
+          <!-- Left Analog Stick -->
+          <circle cx="136" cy="94" r="15" fill="#0d111a" stroke="#ffd27d" stroke-width="1.5"/>
+          <circle cx="136" cy="94" r="8" fill="#232c40"/>
+          <text x="136" y="97" text-anchor="middle" fill="#ffe29a" font-size="7.5" font-weight="900">L</text>
+
+          <!-- D-Pad -->
+          <path d="M161 116 h10 v10 h10 v10 h-10 v10 h-10 v-10 h-10 v-10 h10 z" fill="#101522" stroke="#8ac4f2" stroke-width="1.1"/>
+
+          <!-- Center Menu Button -->
+          <rect x="200" y="84" width="20" height="10" rx="4" fill="#101522" stroke="#ffd27d" stroke-width="1.2"/>
+          <line x1="205" y1="87" x2="215" y2="87" stroke="#ffd27d" stroke-width="1.1"/>
+          <line x1="205" y1="91" x2="215" y2="91" stroke="#ffd27d" stroke-width="1.1"/>
+
+          <!-- Right Analog Stick -->
+          <circle cx="250" cy="126" r="14" fill="#0d111a" stroke="#ffd27d" stroke-width="1.5"/>
+          <circle cx="250" cy="126" r="7.5" fill="#232c40"/>
+          <text x="250" y="129" text-anchor="middle" fill="#ffe29a" font-size="7.5" font-weight="900">R</text>
+
+          <!-- 4 Brand-Free Vibrant Color Action Buttons (A=#2ecc71, B=#e74c3c, X=#3498db, Y=#f1c40f) -->
+          <circle cx="288" cy="76" r="9.2" fill="#f1c40f" stroke="#fff7cc" stroke-width="1.4"/>
+          <text x="288" y="79.5" text-anchor="middle" fill="#141925" font-size="9" font-weight="900">Y</text>
+          <circle cx="270" cy="93" r="9.2" fill="#3498db" stroke="#d6eeff" stroke-width="1.4"/>
+          <text x="270" y="96.5" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="900">X</text>
+          <circle cx="306" cy="93" r="9.2" fill="#e74c3c" stroke="#ffd9d6" stroke-width="1.4"/>
+          <text x="306" y="96.5" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="900">B</text>
+          <circle cx="288" cy="110" r="9.2" fill="#2ecc71" stroke="#d5fae4" stroke-width="1.4"/>
+          <text x="288" y="113.5" text-anchor="middle" fill="#0d1a12" font-size="9" font-weight="900">A</text>
+
+          <!-- Clean Callout Lines & Labels (Left Side) -->
+          <line x1="116" y1="40" x2="88" y2="20" stroke="#ffd27d" stroke-opacity="0.7" stroke-width="1"/>
+          <text x="84" y="17" text-anchor="end" fill="#ffd27d" font-size="8.5" font-weight="800">LB Waffenrad</text>
+          <text x="84" y="27" text-anchor="end" fill="#cfd6e4" font-size="8">LT Zielen</text>
+
+          <line x1="121" y1="94" x2="54" y2="94" stroke="#ffd27d" stroke-opacity="0.7" stroke-width="1"/>
+          <text x="50" y="92" text-anchor="end" fill="#ffd27d" font-size="8.5" font-weight="800">L-Stick</text>
+          <text x="50" y="102" text-anchor="end" fill="#cfd6e4" font-size="8">Bewegen / L3 Sprint</text>
+
+          <line x1="156" y1="138" x2="96" y2="204" stroke="#8ac4f2" stroke-opacity="0.7" stroke-width="1"/>
+          <text x="92" y="203" text-anchor="end" fill="#8ac4f2" font-size="8.5" font-weight="800">Steuerkreuz</text>
+          <text x="92" y="213" text-anchor="end" fill="#cfd6e4" font-size="8">Karte / Quickslot</text>
+
+          <!-- Center Top Callout -->
+          <line x1="210" y1="84" x2="210" y2="22" stroke="#ffd27d" stroke-opacity="0.65" stroke-width="1"/>
+          <text x="210" y="17" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="800">Menü: Pause &amp; Optionen</text>
+
+          <!-- Clean Callout Lines & Labels (Right Side) -->
+          <line x1="304" y1="40" x2="332" y2="20" stroke="#ffd27d" stroke-opacity="0.7" stroke-width="1"/>
+          <text x="336" y="17" text-anchor="start" fill="#ffd27d" font-size="8.5" font-weight="800">RB Nächste Waffe</text>
+          <text x="336" y="27" text-anchor="start" fill="#cfd6e4" font-size="8">RT Schnellwurf</text>
+
+          <line x1="297" y1="76" x2="352" y2="66" stroke="#f1c40f" stroke-opacity="0.88" stroke-width="1.2"/>
+          <circle cx="359" cy="65.5" r="5.5" fill="#f1c40f"/><text x="359" y="68.5" text-anchor="middle" fill="#141925" font-size="7" font-weight="900">Y</text>
+          <text x="368" y="68.5" text-anchor="start" fill="#f1c40f" font-size="8.2" font-weight="800">Schwer / Aktion</text>
+
+          <line x1="316" y1="93" x2="352" y2="93" stroke="#e74c3c" stroke-opacity="0.88" stroke-width="1.2"/>
+          <circle cx="359" cy="92.5" r="5.5" fill="#e74c3c"/><text x="359" y="95.5" text-anchor="middle" fill="#ffffff" font-size="7" font-weight="900">B</text>
+          <text x="368" y="95.5" text-anchor="start" fill="#ff7b6b" font-size="8.2" font-weight="800">Ausweichen</text>
+
+          <line x1="297" y1="110" x2="352" y2="119" stroke="#2ecc71" stroke-opacity="0.88" stroke-width="1.2"/>
+          <circle cx="359" cy="118.5" r="5.5" fill="#2ecc71"/><text x="359" y="121.5" text-anchor="middle" fill="#0d1a12" font-size="7" font-weight="900">A</text>
+          <text x="368" y="121.5" text-anchor="start" fill="#2ecc71" font-size="8.2" font-weight="800">Sprung / Nutzen</text>
+
+          <line x1="270" y1="102" x2="334" y2="150" stroke="#3498db" stroke-opacity="0.88" stroke-width="1.2"/>
+          <circle cx="341" cy="150.5" r="5.5" fill="#3498db"/><text x="341" y="153.5" text-anchor="middle" fill="#ffffff" font-size="7" font-weight="900">X</text>
+          <text x="350" y="153.5" text-anchor="start" fill="#5dade2" font-size="8.2" font-weight="800">Kombo-Angriff</text>
+
+          <line x1="250" y1="140" x2="250" y2="202" stroke="#ffd27d" stroke-opacity="0.7" stroke-width="1"/>
+          <text x="250" y="213" text-anchor="middle" fill="#ffd27d" font-size="8.5" font-weight="800">R-Stick: Kamera</text>
+        </svg>
+      `;
       this.overlayEl.innerHTML = `
         <div class="wm-panel">
-          <div class="wm-title">Wintermall: Blackest Friday</div>
-          <div class="wm-subtitle">3-Ebenen-Megaplex · UG + EG + OG1 · 23 Kombiwaffen · 100% Controller-Only · Zero-Touch</div>
-          <div class="wm-menu-list">
-            ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "[Bestätigen]" : ""}</span></div>`).join("")}
-          </div>
-          <div class="wm-hint">
-            ${BRAND_FREE_CONTROLS.map(c => `<span><strong style="color:#ffd27d">${c.key}</strong> ${c.action}</span>`).join("")}
+          <div class="wm-start-grid">
+            <div>
+              <div class="wm-title">Wintermall: Blackest Friday</div>
+              <div class="wm-subtitle">3-Ebenen-Megaplex · UG + EG + OG1 · 23 Kombiwaffen · 100% Controller-Only</div>
+              <div class="wm-menu-list">
+                ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "[Bestätigen]" : ""}</span></div>`).join("")}
+              </div>
+            </div>
+            <div class="wm-pad-box">
+              <div class="wm-pad-title">
+                <span>Controller-Schema</span>
+                <span style="color:#9ad4ff;font-size:9px;">LB+RB: 360°-Finisher</span>
+              </div>
+              ${controllerSchemaSvg}
+            </div>
           </div>
         </div>
       `;

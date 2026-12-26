@@ -18,10 +18,10 @@ export const CinemaGradeShader = {
     tDiffuse: { value: null as THREE.Texture | null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uVelocity: { value: new THREE.Vector2(0, 0) },
-    uClarity: { value: 0.12 },
-    uChromaticEdge: { value: 0.0012 },
-    uVignette: { value: 0.22 },
-    uContrast: { value: 0.14 },
+    uClarity: { value: 0.18 },
+    uChromaticEdge: { value: 0.0009 },
+    uVignette: { value: 0.20 },
+    uContrast: { value: 0.19 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -69,7 +69,8 @@ export const CinemaGradeShader = {
         vec3 e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb;
         vec3 w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
         vec3 avg = (n + s + e + w) * 0.25;
-        vec3 highPass = clamp(c - avg, vec3(-0.18), vec3(0.18));
+        // Wave 36: Gentle 4K-HDR micro-clarity sharpen clamped tightly (±0.13) so PBR surfaces pop with ZERO harsh halos
+        vec3 highPass = clamp(c - avg, vec3(-0.13), vec3(0.13));
         col = max(vec3(0.0), c + highPass * uClarity);
       }
 
@@ -127,7 +128,7 @@ export class PostProcessPipeline {
     const maxSamples = isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples || 0) : 0;
     this.msaaSamples = maxSamples;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.75 : 2.0);
     const rtW = Math.max(1, Math.floor(width * dpr));
     const rtH = Math.max(1, Math.floor(height * dpr));
 
@@ -171,7 +172,8 @@ export class PostProcessPipeline {
   }
 
   public setSize(width: number, height: number, dpr?: number): void {
-    const cappedDpr = Math.min(dpr ?? (window.devicePixelRatio || 1), 1.5);
+    const isMob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || Math.min(width, height) <= 500;
+    const cappedDpr = Math.min(dpr ?? (window.devicePixelRatio || 1), isMob ? 1.75 : 2.0);
     this.composer.setPixelRatio(cappedDpr);
     this.composer.setSize(width, height);
     this.bloomPass.setSize(width, height);

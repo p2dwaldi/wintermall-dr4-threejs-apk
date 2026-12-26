@@ -44,6 +44,8 @@ export class ControllerInput {
   private heavyHoldTimer = 0;
   private heavyWasDown = false;
   private gamepadConnected = false;
+  // Wave 36: Android Chrome Gamepad API guard — ignore uncalibrated right-stick axes stuck near ±1.0 until centered once
+  private rightAxisArmed = new Map<number, boolean>();
   private lastPollMs = performance.now();
 
   private readonly onKeyDown = (e: KeyboardEvent) => {
@@ -113,9 +115,37 @@ export class ControllerInput {
     const key = (code: string): boolean => this.keysDown.has(code);
     const keyPressed = (code: string): boolean => this.keysDown.has(code) && !this.prevKeys.has(code);
 
-    // Radial analog deadzone (0.18) + camera curve v^1.6
+    // Wave 36: Radial analog deadzone (0.18) + Android Chrome non-standard/stuck-axis spin guard
     let [moveX, moveY] = gp ? applyRadialDeadzone(gp.axes[0] ?? 0, gp.axes[1] ?? 0, DEADZONE) : [0, 0];
-    const [rawLookX, rawLookY] = gp ? applyRadialDeadzone(gp.axes[2] ?? 0, gp.axes[3] ?? 0, DEADZONE) : [0, 0];
+    let rawAxis2 = 0;
+    let rawAxis3 = 0;
+    if (gp && gp.axes.length >= 4) {
+      // On non-standard Android mappings, axes[2] is frequently a resting LT trigger (-1.0) which caused nonstop camera spin!
+      const isStandard = gp.mapping === "standard";
+      const ax2 = gp.axes[2] ?? 0;
+      const ax3 = gp.axes[3] ?? 0;
+      if (isStandard) {
+        const armed = this.rightAxisArmed.get(gp.index) ?? false;
+        if (armed) {
+          rawAxis2 = ax2;
+          rawAxis3 = ax3;
+        } else if (Math.abs(ax2) < 0.45 && Math.abs(ax3) < 0.45) {
+          this.rightAxisArmed.set(gp.index, true);
+          rawAxis2 = ax2;
+          rawAxis3 = ax3;
+        }
+      } else {
+        // Non-standard fallback: only accept right-stick if axes[2]/axes[3] are NOT resting at ±1.0 trigger rail
+        const armed = this.rightAxisArmed.get(gp.index) ?? false;
+        if (armed && Math.abs(ax2) < 0.995) {
+          rawAxis2 = ax2;
+          rawAxis3 = ax3;
+        } else if (Math.abs(ax2) < 0.35 && Math.abs(ax3) < 0.35) {
+          this.rightAxisArmed.set(gp.index, true);
+        }
+      }
+    }
+    const [rawLookX, rawLookY] = applyRadialDeadzone(rawAxis2, rawAxis3, DEADZONE);
     let lookX = applyCameraCurve(rawLookX);
     let lookY = applyCameraCurve(rawLookY);
 
@@ -123,8 +153,8 @@ export class ControllerInput {
     if (key("KeyD")) moveX += 1;
     if (key("KeyW")) moveY -= 1;
     if (key("KeyS")) moveY += 1;
-    if (key("ArrowLeft")) lookX -= 0.85;
-    if (key("ArrowRight")) lookX += 0.85;
+    if (key("ArrowLeft") || key("KeyQ")) lookX -= 0.85;
+    if (key("ArrowRight") || key("KeyE")) lookX += 0.85;
     if (key("ArrowUp")) lookY -= 0.65;
     if (key("ArrowDown")) lookY += 0.65;
 

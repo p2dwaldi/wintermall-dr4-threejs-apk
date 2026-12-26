@@ -40,7 +40,7 @@ const appEl = document.getElementById("app")!;
 const uiRoot = document.getElementById("ui-root")!;
 
 const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 960;
-const MAX_DPR = 1.5;
+const MAX_DPR = isMobile ? 1.75 : 2.0;
 
 // WebGL2 Renderer — Zero Transmission, Real DPR Cap, ACES Filmic 0.95
 const renderer = new THREE.WebGLRenderer({
@@ -87,6 +87,155 @@ tacticalFlashlight.position.set(0, 1.55, 0);
 tacticalFlashlight.target.position.set(0, 1.15, 8);
 scene.add(tacticalFlashlight);
 scene.add(tacticalFlashlight.target);
+
+// Wave 36: Volumetric Atmosphere (strictly +2 DC total: 1 InstancedMesh volumetric cones + 1 circular radial-alpha dust motes Points!)
+function createSoftRadialDustTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext("2d")!;
+  const grad = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+  grad.addColorStop(0.0, "rgba(255, 248, 232, 0.92)");
+  grad.addColorStop(0.35, "rgba(255, 232, 198, 0.45)");
+  grad.addColorStop(0.75, "rgba(210, 224, 255, 0.10)");
+  grad.addColorStop(1.0, "rgba(210, 224, 255, 0.0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const volConeGeo = new THREE.ConeGeometry(1.0, 1.0, 14, 1, true);
+volConeGeo.translate(0, -0.5, 0);
+const volConeMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  uniforms: { uTime: { value: 0 } },
+  vertexShader: `
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+    varying vec3 vViewDir;
+    varying vec3 vInstColor;
+    void main() {
+      vUv = uv;
+      #ifdef USE_INSTANCING_COLOR
+        vInstColor = instanceColor;
+      #else
+        vInstColor = vec3(1.0, 0.92, 0.78);
+      #endif
+      vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      vNormalV = normalize(normalMatrix * mat3(instanceMatrix) * normal);
+      vViewDir = normalize(-mvPos.xyz);
+      gl_Position = projectionMatrix * mvPos;
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+    varying vec3 vViewDir;
+    varying vec3 vInstColor;
+    void main() {
+      // Soft vertical fade (top & bottom) + smooth view-edge Fresnel attenuation (zero hard cone edges!)
+      float topFade = smoothstep(1.0, 0.78, vUv.y);
+      float botFade = smoothstep(0.0, 0.42, vUv.y);
+      float edgeSoft = pow(abs(dot(normalize(vNormalV), normalize(vViewDir))), 1.75);
+      float shimmer = 0.90 + 0.10 * sin(uTime * 0.8 + vUv.x * 6.2831);
+      float alpha = topFade * botFade * edgeSoft * shimmer * 0.115;
+      gl_FragColor = vec4(vInstColor * alpha, alpha);
+    }
+  `,
+});
+
+// 4 Atrium Skylight God-Ray Cones + 4 UG Crimson Emergency Haze Cones = 8 instances in 1 Draw Call!
+const volCones = new THREE.InstancedMesh(volConeGeo, volConeMat, 8);
+volCones.name = "wave36_volumetric_cones";
+volCones.frustumCulled = false;
+{
+  const d = new THREE.Object3D();
+  const cWarm = new THREE.Color(0xffe4b8);
+  const cCool = new THREE.Color(0xb8d4ff);
+  const cCrimson = new THREE.Color(0xd92638);
+  const skylightSpecs: [number, number, number, number, number, number, number, THREE.Color][] = [
+    [0, 14.4, 0, 5.4, 13.8, 0.08, 0.04, cWarm],
+    [-6.2, 14.0, -5.5, 3.8, 12.6, 0.16, -0.10, cCool],
+    [6.4, 14.0, 5.2, 3.8, 12.6, -0.14, 0.12, cWarm],
+    [-5.0, 13.8, 6.2, 3.4, 12.2, 0.12, 0.14, cCool],
+    // UG B1 Crimson Emergency Volumetric Haze Cones (y = UG_FLOOR_Y + 4.35)
+    [-8.0, UG_FLOOR_Y + 4.35, -6.0, 3.6, 4.4, 0.04, 0.02, cCrimson],
+    [8.0, UG_FLOOR_Y + 4.35, -6.0, 3.6, 4.4, -0.04, 0.02, cCrimson],
+    [-8.0, UG_FLOOR_Y + 4.35, 8.0, 3.6, 4.4, 0.03, -0.03, cCrimson],
+    [8.0, UG_FLOOR_Y + 4.35, 8.0, 3.6, 4.4, -0.03, -0.03, cCrimson],
+  ];
+  for (let i = 0; i < skylightSpecs.length; i++) {
+    const [x, y, z, rad, h, rx, rz, col] = skylightSpecs[i];
+    d.position.set(x, y, z);
+    d.rotation.set(rx, 0, rz);
+    d.scale.set(rad, h, rad);
+    d.updateMatrix();
+    volCones.setMatrixAt(i, d.matrix);
+    volCones.setColorAt(i, col);
+  }
+  volCones.instanceMatrix.needsUpdate = true;
+  if (volCones.instanceColor) volCones.instanceColor.needsUpdate = true;
+}
+scene.add(volCones);
+
+// Drifting Volumetric Dust Motes (1 Draw Call, soft circular radial-alpha sprites, zero square quads!)
+const DUST_COUNT = 160;
+const dustPositions = new Float32Array(DUST_COUNT * 3);
+const dustSeeds = new Float32Array(DUST_COUNT * 3);
+for (let i = 0; i < DUST_COUNT; i++) {
+  const a = (i * 2.39996) % (Math.PI * 2);
+  const r = 1.2 + ((i * 73) % 100) / 100 * 14.5;
+  dustPositions[i * 3] = Math.cos(a) * r;
+  dustPositions[i * 3 + 1] = 0.6 + ((i * 37) % 100) / 100 * 9.5;
+  dustPositions[i * 3 + 2] = Math.sin(a) * r;
+  dustSeeds[i * 3] = a;
+  dustSeeds[i * 3 + 1] = 0.25 + ((i * 19) % 10) * 0.04;
+  dustSeeds[i * 3 + 2] = r;
+}
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
+const dustMat = new THREE.PointsMaterial({
+  map: createSoftRadialDustTexture(),
+  color: 0xffeed2,
+  size: 0.14,
+  sizeAttenuation: true,
+  transparent: true,
+  opacity: 0.42,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+});
+const dustMotes = new THREE.Points(dustGeo, dustMat);
+dustMotes.name = "wave36_volumetric_dust_motes";
+dustMotes.frustumCulled = false;
+scene.add(dustMotes);
+
+function updateVolumetricAtmosphere(elapsed: number, px: number, py: number, pz: number): void {
+  volConeMat.uniforms.uTime.value = elapsed;
+  const isUg = py < -2.0;
+  dustMat.color.setHex(isUg ? 0xff9aa4 : 0xffeed2);
+  dustMat.opacity = isUg ? 0.34 : 0.42;
+  const posAttr = dustGeo.getAttribute("position") as THREE.BufferAttribute;
+  const arr = posAttr.array as Float32Array;
+  const baseFloor = isUg ? UG_FLOOR_Y + 0.35 : Math.max(0.4, py - 0.5);
+  for (let i = 0; i < DUST_COUNT; i++) {
+    const phase = dustSeeds[i * 3];
+    const spd = dustSeeds[i * 3 + 1];
+    const rad = dustSeeds[i * 3 + 2];
+    const lx = Math.cos(phase + elapsed * 0.05 * spd) * Math.min(rad, 11.5);
+    const lz = Math.sin(phase + elapsed * 0.045 * spd) * Math.min(rad, 11.5);
+    const ly = ((i * 0.31 + elapsed * 0.18 * spd) % (isUg ? 3.8 : 7.5));
+    arr[i * 3] = px + lx;
+    arr[i * 3 + 1] = baseFloor + ly;
+    arr[i * 3 + 2] = pz + lz;
+  }
+  posAttr.needsUpdate = true;
+}
 
 function updateTacticalFlashlight(elapsed: number, px: number, py: number, pz: number, yaw: number, moving: boolean): void {
   const sinY = Math.sin(yaw);
@@ -788,10 +937,11 @@ function requestHitstop(dur: number, scale: number, isVehicle: boolean, isLight:
     if (vehicleHitstopGate > 0) return;
     vehicleHitstopGate = 0.140; // 140ms re-trigger gate
   }
-  if (isLight && frozenInWindow >= 0.220) return; // 220ms/s freeze cap
-  if (dur > hitstopTimer) {
-    hitstopTimer = dur;
-    hitstopScale = scale;
+  if (frozenInWindow >= 0.090) return; // Wave 36: tight 90ms/s cap so multi-kills NEVER stutter
+  const clampedDur = Math.min(dur, 0.032); // Wave 36: hard <= 32ms hitstop ceiling
+  if (clampedDur > hitstopTimer) {
+    hitstopTimer = clampedDur;
+    hitstopScale = Math.max(0.28, scale);
     totalHitstopsTriggered++;
   }
 }
@@ -927,21 +1077,21 @@ function processCombatResults(
   const effElem = elemOverride ?? weapon.element;
   const side = player.swingSide;
 
-  // Wave 14 (Damira): Escalating Hitstop on baseDt (Light 28ms, Kill 55ms, Heavy 65ms, Finisher/Boss 95ms) + Directional Camera Punch
+  // Wave 36: Ultra-snappy, non-choppy Hitstop (Light 18ms, Kill 24ms, Heavy 28ms, Finisher/Boss 32ms — never freezes Hank or camera!)
   if (isFinisher || kills >= 2 || bossKilled) {
-    requestHitstop(0.095, 0.08, false, false);
+    requestHitstop(0.032, 0.28, false, false);
     triggerCameraPunch("finisher", side);
     audio.playCrunchImpact("finisher");
   } else if (isHeavy) {
-    requestHitstop(0.065, 0.08, false, false);
+    requestHitstop(0.028, 0.30, false, false);
     triggerCameraPunch("heavy", side);
     audio.playCrunchImpact("heavy");
   } else if (kills === 1) {
-    requestHitstop(0.055, 0.08, false, false);
+    requestHitstop(0.024, 0.32, false, false);
     triggerCameraPunch("heavy", side);
     audio.playCrunchImpact("heavy");
   } else {
-    requestHitstop(0.032, 0.08, false, true);
+    requestHitstop(0.018, 0.36, false, true);
     triggerCameraPunch("light", side);
     audio.playCrunchImpact("light");
   }
@@ -1241,13 +1391,16 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         } else {
           meleeMagnet.step(simDt, "on_foot", player.position, () => player.yaw, (y) => { player.yaw = y; });
         }
-        pRes = player.update(simDt, effectiveInput, world, camera, activeWeapon, cheats.speedBoost || safehouse.warmedUpTimer > 0);
+        // Wave 36: Run Hank on smooth un-frozen baseDt (or wheel slow-mo) so hit-pulses NEVER hitch player movement or combo buffering!
+        const playerDt = wheelActive ? baseDt * 0.25 : baseDt;
+        pRes = player.update(playerDt, effectiveInput, world, camera, activeWeapon, cheats.speedBoost || safehouse.warmedUpTimer > 0);
       }
       actionBlurBoost = pRes.actionBlurBoost;
       const zoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
       _fwd.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
       const isHankMoving = Math.abs(state.moveX) > 0.1 || Math.abs(state.moveY) > 0.1;
       updateTacticalFlashlight(elapsedSec, player.position.x, player.position.y, player.position.z, player.yaw, isHankMoving);
+      updateVolumetricAtmosphere(elapsedSec, player.position.x, player.position.y, player.position.z);
 
       // Standard Light / Heavy Attack
       if (pRes.attackTrigger) {
@@ -1662,6 +1815,17 @@ declare global {
       openFullMap: () => void;
       testWave19Systems: () => { hasUgBlackout: boolean; hasFerrisFlare: boolean; fuseCount: number; flareCount: number; choirCount: number; confettiVisible: boolean; gmAuthorizedDefault: boolean };
       testWave28Camera: () => { walkFov: number; sprintFov: number; shoulderOffset: number; collisionPullIn: number; punchMag: number; bloomThreshold: number; bloomStrength: number; msaaSamples: number };
+      testWave36CameraAndCombat: () => {
+        maxDeltaYaw: number;
+        unexpectedSpin: boolean;
+        minCamDist: number;
+        maxCamDist: number;
+        minFov: number;
+        maxFov: number;
+        bufferedComboFired: number;
+        dodgeCancelWorked: boolean;
+      };
+      triggerLiveActionHud: () => void;
   testWave18Persistence: () => Promise<{ brokenBeforeSave: number[]; brokenAfterReload: number[]; cratePersisted: boolean; staffModelsOk: boolean; }>;
       setUiScale: (s: 100 | 125 | 150) => void;
       showTestPaTicker: (msg: string) => void;
@@ -1675,6 +1839,106 @@ declare global {
 }
 
 if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
+  testWave36CameraAndCombat: () => {
+    showcaseCamLock = null;
+    ui.setMode("playing");
+    cameraRig.reset();
+    player.teleport(new THREE.Vector3(0, 0, 12.0), Math.PI);
+    player.cameraYaw = Math.PI;
+    player.cameraPitch = 0.20;
+    const startYaw = player.cameraYaw;
+    const weapon = COMBO_WEAPONS[weaponIndex];
+
+    let maxDeltaYaw = 0;
+    let minCamDist = 999;
+    let maxCamDist = 0;
+    let minFov = 999;
+    let maxFov = 0;
+
+    const blankInput = {
+      moveX: 0, moveY: 0, lookX: 0, lookY: 0, sprint: false, aim: false,
+      lightAttackPressed: false, heavyAttackPressed: false, chargedHeavyReleased: false, heavyHoldRatio: 0,
+      dodgePressed: false, jumpPressed: false, weaponWheelHeld: false, nextWeaponPressed: false,
+      quickThrowPressed: false, specialPressed: false, pausePressed: false, mapTogglePressed: false,
+      raidTogglePressed: false, gmTogglePressed: false, menuUpPressed: false, menuDownPressed: false,
+      menuLeftPressed: false, menuRightPressed: false, menuConfirmPressed: false, menuBackPressed: false,
+      dpadLeftPressed: false, dpadRightPressed: false, useQuickItemPressed: false,
+      pauseTogglePressed: false, floorTogglePressed: false, prevWeaponPressed: false,
+      gamepadConnected: true, shoulderCount: 0,
+    };
+
+    // Walk forward, strafe, sprint, and approach pillar/doorway over 180 frames (3.0s) with ZERO right-stick input!
+    for (let i = 0; i < 180; i++) {
+      const inp = { ...blankInput };
+      if (i < 60) { inp.moveY = -1.0; inp.sprint = false; }
+      else if (i < 120) { inp.moveX = 0.85; inp.moveY = -0.5; inp.sprint = true; }
+      else { inp.moveX = -0.6; inp.moveY = -0.8; inp.sprint = true; }
+      player.update(1 / 60, inp, world, camera, weapon, false);
+      cameraRig.update(1 / 60, camera, {
+        playerPos: player.position,
+        cameraYaw: player.cameraYaw,
+        cameraPitch: player.cameraPitch,
+        speedNorm: player.speedNorm,
+        isSprinting: player.isSprinting,
+        isAiming: false,
+        inVehicle: false,
+        world,
+      });
+      let dy = player.cameraYaw - startYaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      maxDeltaYaw = Math.max(maxDeltaYaw, Math.abs(dy));
+      const pivotY = player.position.y + 1.56;
+      const dist = Math.hypot(
+        camera.position.x - player.position.x,
+        camera.position.y - pivotY,
+        camera.position.z - player.position.z
+      );
+      if (dist < minCamDist) minCamDist = dist;
+      if (dist > maxCamDist) maxCamDist = dist;
+      if (camera.fov < minFov) minFov = camera.fov;
+      if (camera.fov > maxFov) maxFov = camera.fov;
+    }
+
+    // Combat fluidity check: 3-hit buffered combo + dodge-roll cancel out of recovery
+    player.attackTimer = 0;
+    player.dodgeTimer = 0;
+    player.dodgeCooldown = 0;
+    let bufferedComboFired = 0;
+    let prevStep = player.comboStep;
+    // Start swing 1
+    player.update(1 / 60, { ...blankInput, lightAttackPressed: true }, world, camera, weapon, false);
+    if (player.comboStep !== prevStep) { bufferedComboFired++; prevStep = player.comboStep; }
+    // Advance into final 35% of swing 1, buffer swing 2, and let it chain automatically
+    let bufferedOnce = false;
+    for (let i = 0; i < 45; i++) {
+      const press = !bufferedOnce && player.attackTimer > 0 && player.attackTimer <= player.attackDuration * 0.35;
+      if (press) bufferedOnce = true;
+      player.update(1 / 60, { ...blankInput, lightAttackPressed: press }, world, camera, weapon, false);
+      if (player.comboStep !== prevStep) { bufferedComboFired++; prevStep = player.comboStep; }
+    }
+    // Dodge-cancel out of active swing recovery
+    player.update(1 / 60, { ...blankInput, lightAttackPressed: true }, world, camera, weapon, false);
+    player.update(1 / 60, { ...blankInput, dodgePressed: true, moveX: 1 }, world, camera, weapon, false);
+    const dodgeCancelWorked = player.dodgeTimer > 0 && player.attackTimer === 0;
+
+    return {
+      maxDeltaYaw: Number(maxDeltaYaw.toFixed(4)),
+      unexpectedSpin: maxDeltaYaw >= 0.08,
+      minCamDist: Number(minCamDist.toFixed(3)),
+      maxCamDist: Number(maxCamDist.toFixed(3)),
+      minFov: Number(minFov.toFixed(2)),
+      maxFov: Number(maxFov.toFixed(2)),
+      bufferedComboFired,
+      dodgeCancelWorked,
+    };
+  },
+  triggerLiveActionHud: () => {
+    ui.showSceneBanner("BUTCHER & DELI · EG", "Frischetheke & Kühlkammer", "#d92638");
+    ui.showToast("Kombi-Waffe bereit: Flammenschwert (100%)", 3.0);
+    ui.showPaTicker("MALL-PA: Sonderangebot im Atrium!", 4.0);
+    zombies.spawnBossNear(world.getZoneAt(player.position.x, player.position.z, player.position.y), player.position);
+  },
   testWave28Camera: () => {
     showcaseCamLock = null;
     ui.setMode("playing");

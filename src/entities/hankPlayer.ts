@@ -468,10 +468,16 @@ export class HankPlayer {
     let attackTrigger: AttackTrigger | null = null;
     let actionBlurBoost = 0;
 
-    // Camera orbit from right stick / keyboard look
-    const lookSpeed = 2.35;
-    this.cameraYaw -= input.lookX * lookSpeed * dt;
-    this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + input.lookY * 1.55 * dt, -0.18, 0.85);
+    // Wave 36: Rock-solid camera orbit from right stick / keyboard look with clean ±PI wrap normalization
+    const lookSpeed = 2.25;
+    if (Math.abs(input.lookX) > 0.0001) {
+      this.cameraYaw -= input.lookX * lookSpeed * dt;
+      while (this.cameraYaw > Math.PI) this.cameraYaw -= Math.PI * 2;
+      while (this.cameraYaw < -Math.PI) this.cameraYaw += Math.PI * 2;
+    }
+    if (Math.abs(input.lookY) > 0.0001) {
+      this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + input.lookY * 1.45 * dt, -0.12, 0.72);
+    }
 
     if (this.dodgeCooldown > 0) this.dodgeCooldown -= dt;
     if (this.hitFlashTimer > 0) this.hitFlashTimer -= dt;
@@ -479,19 +485,23 @@ export class HankPlayer {
 
     if (this.cameraPunch > 0) this.cameraPunch = Math.max(0, this.cameraPunch - dt * 4.8);
 
-    // 0.22s 3-hit combo input buffer
+    // Wave 36: Crisp 3-hit combo input buffer (final 35% of swing queues the next swing seamlessly!)
     if (this.bufferedAttack) {
       this.bufferedAttack.timer -= dt;
       if (this.bufferedAttack.timer <= 0) this.bufferedAttack = null;
     }
-    if (this.attackTimer > 0 && (input.lightAttackPressed || input.heavyAttackPressed)) {
-      this.bufferedAttack = { heavy: input.heavyAttackPressed, timer: 0.22 };
+    const inBufferWindow = this.attackTimer > 0 && this.attackTimer <= Math.max(0.14, this.attackDuration * 0.38);
+    if (inBufferWindow && (input.lightAttackPressed || input.heavyAttackPressed)) {
+      this.bufferedAttack = { heavy: input.heavyAttackPressed, timer: 0.28 };
     }
 
-    // Stick-directed Dodge Roll with crisp i-frames
+    // Wave 36: Stick-directed Dodge Roll with crisp i-frames + smooth Dodge-Cancel out of attack recovery!
     if (input.dodgePressed && this.dodgeTimer <= 0 && this.dodgeCooldown <= 0) {
-      this.dodgeTimer = 0.36;
-      this.dodgeCooldown = 0.62;
+      this.attackTimer = 0;
+      this.attackHitPending = false;
+      this.bufferedAttack = null;
+      this.dodgeTimer = 0.34;
+      this.dodgeCooldown = 0.52;
       const fX = Math.sin(this.cameraYaw);
       const fZ = Math.cos(this.cameraYaw);
       const rX = -fZ;
@@ -510,17 +520,20 @@ export class HankPlayer {
       }
     }
 
-    // Melee Attack Trigger (Light X / Heavy Y) + forward lunge momentum
-    if (this.attackTimer <= 0 && this.dodgeTimer <= 0) {
-      if (input.lightAttackPressed || input.heavyAttackPressed) {
-        this.attackIsHeavy = input.heavyAttackPressed;
-        this.attackDuration = this.attackIsHeavy ? weapon.cooldown * 1.42 : weapon.cooldown;
+    // Wave 36: Fluid Melee Attack Trigger (consumes buffered combo seamlessly with zero dropped swings!)
+    if (this.attackTimer <= 0.025 && this.dodgeTimer <= 0) {
+      const wantsLight = input.lightAttackPressed || (this.bufferedAttack !== null && !this.bufferedAttack.heavy);
+      const wantsHeavy = input.heavyAttackPressed || (this.bufferedAttack !== null && this.bufferedAttack.heavy);
+      if (wantsLight || wantsHeavy) {
+        this.bufferedAttack = null;
+        this.attackIsHeavy = wantsHeavy;
+        this.attackDuration = this.attackIsHeavy ? weapon.cooldown * 1.32 : weapon.cooldown * 0.94;
         this.attackTimer = this.attackDuration;
         this.comboStep = (this.comboStep + 1) % 3;
         this.attackHitPending = true;
-        this.attackHitDelay = this.attackDuration * 0.28;
+        this.attackHitDelay = this.attackDuration * 0.22;
         this.pendingHeavy = this.attackIsHeavy;
-        const lunge = this.attackIsHeavy ? 6.2 : 3.8;
+        const lunge = this.attackIsHeavy ? 5.8 : 3.9;
         this.velX += Math.sin(this.yaw) * lunge;
         this.velZ += Math.cos(this.yaw) * lunge;
       }
@@ -648,23 +661,8 @@ export class HankPlayer {
 
     this.animateArticulatedRig(speedNorm);
 
-    // Zero-Clipping Third-Person Camera (zero per-frame heap allocations!)
-    const camDist = input.aim ? 3.1 : 4.9;
-    this._targetLook.set(this.position.x, this.position.y + 1.55, this.position.z);
-    const camOffsetX = -Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist;
-    const camOffsetY = Math.sin(this.cameraPitch) * camDist + 0.9;
-    const camOffsetZ = -Math.cos(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist;
-
-    this._desiredCam.set(
-      this._targetLook.x + camOffsetX,
-      Math.max(floorY + 0.65, this._targetLook.y + camOffsetY),
-      this._targetLook.z + camOffsetZ
-    );
-
-    world.resolveCollision(this._desiredCam, 0.55);
-    // Wave 14: Directional 2nd-order spring camera punch runs AFTER player.update on baseDt in main.ts (zero vibration!)
-    camera.position.copy(this._desiredCam);
-    camera.lookAt(this._targetLook.x, this._targetLook.y + 0.15, this._targetLook.z);
+    // Wave 36: AAACameraRig in main.ts is the SOLE owner of camera.position/lookAt (eliminates dual-camera fighting!)
+    void camera;
 
     return { attackTrigger, actionBlurBoost };
   }
