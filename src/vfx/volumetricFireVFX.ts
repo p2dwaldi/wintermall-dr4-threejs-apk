@@ -9,6 +9,28 @@ import * as THREE from "three";
  * - Gunmetal blade + red propane tank + copper pipe remain 100% clearly visible!
  */
 
+let _softEmberTex: THREE.CanvasTexture | null = null;
+export function getSoftEmberTexture(): THREE.CanvasTexture {
+  if (_softEmberTex) return _softEmberTex;
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, 64, 64);
+  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+  g.addColorStop(0.0, "rgba(255, 248, 210, 1.0)");
+  g.addColorStop(0.28, "rgba(255, 168, 52, 0.92)");
+  g.addColorStop(0.62, "rgba(235, 78, 16, 0.42)");
+  g.addColorStop(1.0, "rgba(180, 30, 0, 0.0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _softEmberTex = tex;
+  return tex;
+}
+
 const VOLUMETRIC_FIRE_VERT = /* glsl */ `
   uniform float uTime;
   uniform float uSwingSpeed;
@@ -199,16 +221,16 @@ export class VolumetricFireEmitter {
       this.group.add(sc);
     }
 
-    // Flying glowing orange-gold embers spiraling around blade
-    const emberCount = 24;
+    // Wave 35 (Nora Wave-34 Polish): Soft circular radial-gradient alpha glow ember sprites hugging tightly near blade (ZERO square quads!)
+    const emberCount = 20;
     const posArr = new Float32Array(emberCount * 3);
     this.emberBasePos = new Float32Array(emberCount * 3);
     this.emberPhases = new Float32Array(emberCount);
     for (let i = 0; i < emberCount; i++) {
       const a = (i / emberCount) * Math.PI * 2;
-      const r = 0.05 + (i % 5) * 0.032;
+      const r = 0.02 + (i % 4) * 0.014;
       this.emberBasePos[i * 3] = Math.cos(a) * r;
-      this.emberBasePos[i * 3 + 1] = (i / emberCount) * h;
+      this.emberBasePos[i * 3 + 1] = (i / emberCount) * h * 0.92;
       this.emberBasePos[i * 3 + 2] = Math.sin(a) * r;
       this.emberPhases[i] = i * 0.73;
       posArr[i * 3] = this.emberBasePos[i * 3];
@@ -218,12 +240,15 @@ export class VolumetricFireEmitter {
     const emberGeo = new THREE.BufferGeometry();
     emberGeo.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
     const emberMat = new THREE.PointsMaterial({
-      color: 0xff8c1a,
-      size: 0.042,
+      color: 0xffa638,
+      map: getSoftEmberTexture(),
+      size: 0.056,
+      sizeAttenuation: true,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.88,
+      alphaTest: 0.02,
       depthWrite: false,
-      blending: THREE.NormalBlending,
+      blending: THREE.AdditiveBlending,
     });
     this.emberPoints = new THREE.Points(emberGeo, emberMat);
     this.emberPoints.renderOrder = 13;
@@ -252,9 +277,9 @@ export class VolumetricFireEmitter {
       const ph = this.emberPhases[i];
       const life = ((elapsed * (1.1 + (i % 3) * 0.35) + ph) % 1.0);
       const ang = ph * 3.1 + elapsed * 3.2;
-      const rad = (0.04 + life * this.flameWidth * 0.72);
-      arr[i * 3] = Math.cos(ang) * rad + swingSpeed * life * 0.14;
-      arr[i * 3 + 1] = life * (this.flameHeight * 1.25);
+      const rad = (0.022 + life * this.flameWidth * 0.30);
+      arr[i * 3] = Math.cos(ang) * rad + swingSpeed * life * 0.08;
+      arr[i * 3 + 1] = life * (this.flameHeight * 1.02);
       arr[i * 3 + 2] = Math.sin(ang) * rad;
     }
     posAttr.needsUpdate = true;

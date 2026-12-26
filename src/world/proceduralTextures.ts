@@ -258,7 +258,36 @@ function applyPolyHavenScannedPBR(preset: TexturePreset, baseSet: PBRTextureSet)
       const oCtx = oCanvas.getContext("2d");
       if (rCtx) {
         rCtx.drawImage(img, 0, 0, rCanvas.width, rCanvas.height);
-        if (spec.minRoughnessByte && spec.minRoughnessByte > 0) {
+        // Wave 35 Horror-Director: Organic dual-roughness wet puddle contrast on Atrium terrazzo & UG concreteShelter!
+        if (preset === "terrazzo" || preset === "concreteShelter") {
+          const w = rCanvas.width;
+          const h = rCanvas.height;
+          const imd = rCtx.getImageData(0, 0, w, h);
+          const d = imd.data;
+          const pSeed = preset === "terrazzo" ? 401 : 709;
+          for (let py = 0; py < h; py++) {
+            const ny = py / h;
+            for (let px = 0; px < w; px++) {
+              const nx = px / w;
+              const i = (py * w + px) * 4;
+              // Wave 35 Pass-2: Subtle, continuous multi-scale wet damp streaks blended smoothly into Poly Haven ARM roughness (ZERO polka-dot tiling!)
+              const a = nx * Math.PI * 2;
+              const b = ny * Math.PI * 2;
+              const n1 = Math.sin(a + b * 0.5 + pSeed) * Math.cos(b - a * 0.5 + 0.9) * 0.5 + 0.5;
+              const n2 = Math.sin(a * 2 - b * 3 + 1.7) * Math.cos(b * 2 + a + 0.4) * 0.5 + 0.5;
+              const n3 = Math.sin(a * 5 + b * 4 + pSeed * 0.3) * 0.5 + 0.5;
+              const rawVal = n1 * 0.52 + n2 * 0.30 + n3 * 0.18;
+              // Smooth S-curve dampness factor (0 = dry scuffed, 1 = glossy wet streak)
+              const t = Math.max(0, Math.min(1, (rawVal - 0.46) / 0.32));
+              const smoothWet = t * t * (3 - 2 * t);
+              const baseRough = d[i + 1];
+              const dryRough = Math.max(preset === "terrazzo" ? 168 : 186, baseRough);
+              const wetRough = preset === "terrazzo" ? 40 : 52;
+              d[i + 1] = Math.round(dryRough * (1 - smoothWet) + wetRough * smoothWet);
+            }
+          }
+          rCtx.putImageData(imd, 0, 0);
+        } else if (spec.minRoughnessByte && spec.minRoughnessByte > 0) {
           const imd = rCtx.getImageData(0, 0, rCanvas.width, rCanvas.height);
           const d = imd.data;
           const minR = spec.minRoughnessByte;
@@ -1375,12 +1404,28 @@ export function getWeatheredConcretePillarTexture(): THREE.CanvasTexture {
       ctx.fill();
     }
   }
-  const grimeGrad = ctx.createLinearGradient(0, 368, 0, 512);
-  grimeGrad.addColorStop(0, "rgba(24,28,34,0.0)");
-  grimeGrad.addColorStop(0.55, "rgba(204,214,224,0.30)");
-  grimeGrad.addColorStop(1, "rgba(18,22,28,0.64)");
+  // Wave 35 Horror-Director: Vertical rust drip streaks, peeling paint blisters & heavy bottom-up damp grime!
+  for (let s = 0; s < 10; s++) {
+    const rx = (s * 27 + 11) % 248;
+    const rLen = 65 + ((s * 39) % 140);
+    const rg = ctx.createLinearGradient(0, 0, 0, rLen);
+    rg.addColorStop(0, "rgba(96,40,18,0.52)");
+    rg.addColorStop(1, "rgba(52,28,16,0)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(rx, 0, 2 + (s % 4), rLen);
+  }
+  for (let p = 0; p < 12; p++) {
+    const px = (p * 41 + 9) % 228;
+    const py = 120 + ((p * 53) % 230);
+    ctx.fillStyle = "rgba(32,36,42,0.55)";
+    ctx.fillRect(px, py, 14 + (p % 18), 8 + (p % 14));
+  }
+  const grimeGrad = ctx.createLinearGradient(0, 340, 0, 512);
+  grimeGrad.addColorStop(0, "rgba(18,16,14,0.0)");
+  grimeGrad.addColorStop(0.45, "rgba(26,22,18,0.48)");
+  grimeGrad.addColorStop(1, "rgba(10,12,14,0.86)");
   ctx.fillStyle = grimeGrad;
-  ctx.fillRect(0, 368, 256, 144);
+  ctx.fillRect(0, 340, 256, 172);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
@@ -1480,32 +1525,40 @@ export function tuneCharacterMaterialRealism(sm: THREE.MeshStandardMaterial): vo
     sm.needsUpdate = true;
     return;
   }
-  const isMetal = n.includes("metal") || n.includes("brass") || n.includes("gold") || n.includes("buckle") || n.includes("sidearm") || n.includes("filter") || sm.metalness > 0.55;
-  const isLeather = n.includes("leather") || n.includes("boot") || n.includes("glove") || n.includes("belt") || n.includes("rubber") || n.includes("tape");
-  const isSkin = n.includes("skin") || n.includes("face") || n.includes("lip") || n.includes("hand");
-  if (isMetal) {
-    sm.roughness = Math.max(0.28, Math.min(0.42, sm.roughness || 0.34));
-    sm.envMapIntensity = 1.28;
+  const isBlood = n.includes("blood") || n.includes("gore") || n.includes("wound") || n.includes("stain") || n.includes("splatter") || n.includes("wet");
+  const isMetal = n.includes("metal") || n.includes("brass") || n.includes("gold") || n.includes("buckle") || n.includes("sidearm") || n.includes("filter") || n.includes("cleaver") || n.includes("blade") || sm.metalness > 0.55;
+  const isLeather = n.includes("leather") || n.includes("boot") || n.includes("glove") || n.includes("belt") || n.includes("rubber") || n.includes("tape") || n.includes("apron");
+  const isSkin = n.includes("skin") || n.includes("face") || n.includes("lip") || n.includes("hand") || n.includes("flesh") || n.includes("zombie");
+  if (isBlood) {
+    // Wave 35 Horror-Director: Glistening wet blood/wound sheen under Hank's tactical flashlight!
+    sm.roughness = 0.24;
+    sm.metalness = 0.04;
+    sm.envMapIntensity = 1.15;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.028; }
+  } else if (isMetal) {
+    sm.roughness = Math.max(0.26, Math.min(0.40, sm.roughness || 0.32));
+    sm.envMapIntensity = 1.32;
     if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.014; }
   } else if (isLeather) {
-    // Wave 30 (Nora Veto #2): Distinct semi-satin leather boots/belts (roughness 0.40) clearly separated from matte cloth
-    sm.roughness = 0.40;
+    // Wave 35: Glossy/damp leather boots, belts & butcher aprons (roughness 0.30-0.38) contrasting sharply with matte cloth!
+    sm.roughness = 0.34;
     sm.metalness = 0.05;
-    sm.envMapIntensity = 0.58;
+    sm.envMapIntensity = 0.72;
     if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.032; }
   } else if (isSkin) {
-    sm.roughness = Math.max(0.64, Math.min(0.72, sm.roughness || 0.68));
+    // Wave 35: Clammy weathered skin sheen catching tactical flashlight highlights
+    sm.roughness = 0.38;
     sm.metalness = 0.0;
-    sm.envMapIntensity = 0.48;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.024; }
+    sm.envMapIntensity = 0.62;
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.026; }
   } else {
-    // Wave 30 (Nora Veto #2 — Zero Shiny Catsuit Sheen): Enforce true matte woven fabric on Ana v2 & all Zombies
-    sm.roughness = Math.max(0.86, Math.min(0.92, sm.roughness || 0.90));
-    sm.metalness = 0.02;
-    sm.envMapIntensity = 0.28;
+    // Wave 35 Horror-Director: Ultra-matte ragged clothing (roughness 0.92, metalness 0.0) for maximum contrast vs wet blood/skin!
+    sm.roughness = 0.92;
+    sm.metalness = 0.0;
+    sm.envMapIntensity = 0.22;
     if (sm.roughnessMap) sm.roughnessMap = null;
     if (sm.metalnessMap) sm.metalnessMap = null;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.042; }
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.044; }
   }
   sm.needsUpdate = true;
 }
@@ -2330,51 +2383,41 @@ export function getWalkableShopWallAtlasTexture(): THREE.CanvasTexture {
     ctx.restore();
   };
 
-  // 0: WINTER HARDWARE (col 0, row 0) — Wave 33: Industrial pegboard, bold yellow-black WERKZEUG & EISENWAREN header, framed tool posters & steel conduit!
+  // 0: WINTER HARDWARE (col 0, row 0) — Wave 35: Panoramic non-repeating wall! Left/Right 26% clean dark weathered industrial pegboard + orange stripe; center 48% single hero WERKZEUG & EISENWAREN header!
   paintPanel(0, 0, (x0, y0, w, h) => {
-    ctx.fillStyle = "#3a3f47";
+    ctx.fillStyle = "#32373f";
     ctx.fillRect(x0, y0, w, h);
     // Upper concrete block seams
-    ctx.strokeStyle = "rgba(20,22,26,0.45)";
+    ctx.strokeStyle = "rgba(16,18,22,0.52)";
     ctx.lineWidth = 2;
     for (let y = y0; y < y0 + h * 0.24; y += 30) {
       ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); ctx.stroke();
     }
-    // Bold yellow-black industrial aisle header sign: WERKZEUG & EISENWAREN
-    ctx.fillStyle = "#1c1e22";
-    ctx.fillRect(x0 + 14, y0 + 26, w - 28, 56);
-    ctx.fillStyle = "#e0a21e";
-    ctx.fillRect(x0 + 14, y0 + 26, w - 28, 8);
-    ctx.fillRect(x0 + 14, y0 + 74, w - 28, 8);
-    ctx.fillStyle = "#f4c84c";
-    ctx.font = "900 18px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("WERKZEUG & EISENWAREN", x0 + w * 0.5, y0 + 54);
-    // Mid dark steel pegboard panel with perforated grid
-    ctx.fillStyle = "#262b33";
-    ctx.fillRect(x0 + 10, y0 + h * 0.22, w - 20, h * 0.50);
-    ctx.strokeStyle = "#48515e";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(x0 + 10, y0 + h * 0.22, w - 20, h * 0.50);
-    ctx.fillStyle = "#12151a";
+    // Continuous weathered dark industrial pegboard + orange hazard stripe across full width (flanking side walls sample [0..0.24] cleanly!)
+    ctx.fillStyle = "#22272f";
+    ctx.fillRect(x0, y0 + h * 0.22, w, h * 0.50);
+    ctx.fillStyle = "#d46a18";
+    ctx.fillRect(x0, y0 + h * 0.72, w, 12);
+    ctx.fillStyle = "#181c22";
+    ctx.fillRect(x0, y0 + h * 0.745, w, h * 0.255);
+    ctx.fillStyle = "#0e1116";
     for (let py = y0 + h * 0.25; py < y0 + h * 0.70; py += 14) {
-      for (let px = x0 + 20; px < x0 + w - 18; px += 14) {
+      for (let px = x0 + 8; px < x0 + w - 6; px += 14) {
         ctx.fillRect(px, py, 3, 3);
       }
     }
-    // Framed industrial hardware spec posters / hanging tool racks on pegboard
-    ctx.fillStyle = "#d9cdb4";
-    ctx.fillRect(x0 + 28, y0 + h * 0.28, 92, 118);
-    ctx.fillStyle = "#a82420";
-    ctx.fillRect(x0 + 28, y0 + h * 0.28, 92, 22);
-    ctx.fillStyle = "#f6efe0";
-    ctx.font = "800 11px system-ui, sans-serif";
-    ctx.fillText("HEAVY TOOLS", x0 + 74, y0 + h * 0.28 + 11);
-    ctx.fillStyle = "#2d323a";
-    ctx.fillRect(x0 + 44, y0 + h * 0.36, 16, 56);
-    ctx.fillRect(x0 + 74, y0 + h * 0.38, 28, 12);
-    ctx.fillRect(x0 + 82, y0 + h * 0.38, 10, 48);
+    // Single centered hero header sign ONLY in center [0.27..0.73] (zero repeat on side walls!)
+    const hx = x0 + w * 0.26, hw = w * 0.48;
+    ctx.fillStyle = "#16181c";
+    ctx.fillRect(hx, y0 + 30, hw, 52);
+    ctx.fillStyle = "#e09a1e";
+    ctx.fillRect(hx, y0 + 30, hw, 6);
+    ctx.fillRect(hx, y0 + 76, hw, 6);
+    ctx.fillStyle = "#f4c84c";
+    ctx.font = "900 13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("WERKZEUG & EISENWAREN", x0 + w * 0.5, y0 + 56);
     // Right pegboard hanging wrenches & saw rack
     ctx.fillStyle = "#1d2229";
     ctx.fillRect(x0 + 148, y0 + h * 0.28, w - 174, 128);
@@ -2471,42 +2514,42 @@ export function getWalkableShopWallAtlasTexture(): THREE.CanvasTexture {
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + tileH); ctx.stroke();
       }
     }
-    // Classic dark slate Butcher Price Chalkboard framed in dark oak
-    const bx = x0 + 24, by = y0 + 46, bw = w - 48, bh = 166;
+    // Wave 35: Single centered Butcher Price Chalkboard ONLY in center [0.27..0.73] flanked by clean unbroken subway tiles!
+    const bx = x0 + w * 0.27, by = y0 + 48, bw = w * 0.46, bh = 162;
     ctx.fillStyle = "#3b2618";
-    ctx.fillRect(bx - 7, by - 7, bw + 14, bh + 14);
-    ctx.fillStyle = "#1a2024";
+    ctx.fillRect(bx - 6, by - 6, bw + 12, bh + 12);
+    ctx.fillStyle = "#161b1f";
     ctx.fillRect(bx, by, bw, bh);
     ctx.strokeStyle = "#c8a96e";
     ctx.lineWidth = 2;
-    ctx.strokeRect(bx + 6, by + 6, bw - 12, bh - 12);
+    ctx.strokeRect(bx + 5, by + 5, bw - 10, bh - 10);
     ctx.fillStyle = "#e8c474";
-    ctx.font = "900 18px system-ui, sans-serif";
+    ctx.font = "900 11px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("METZGEREI · TAGESANGEBOT", x0 + w * 0.5, by + 28);
+    ctx.fillText("METZGEREI · TAGESANGEBOT", x0 + w * 0.5, by + 26);
     ctx.fillStyle = "#d9d6cc";
-    ctx.font = "700 14px monospace";
+    ctx.font = "700 10px monospace";
     ctx.textAlign = "left";
-    ctx.fillText("RIBEYE STEAK .......... 19.90", bx + 18, by + 64);
-    ctx.fillText("ALPENSALAMI ........... 12.50", bx + 18, by + 92);
-    ctx.fillText("FESTTAGSBRATEN ........ 24.00", bx + 18, by + 120);
-    ctx.fillText("FLEISCHERMESSER ....... LAGER", bx + 18, by + 148);
+    ctx.fillText("RIBEYE STEAK .... 19.90", bx + 10, by + 60);
+    ctx.fillText("ALPENSALAMI ..... 12.50", bx + 10, by + 86);
+    ctx.fillText("FESTTAGSBRATEN .. 24.00", bx + 10, by + 112);
+    ctx.fillText("FLEISCHERMESSER . LAGER", bx + 10, by + 138);
 
-    // Horizontal brushed stainless-steel meat-hook rail beneath chalkboard
-    const railY = y0 + 244;
+    // Centered brushed stainless-steel meat-hook rail beneath chalkboard
+    const railY = y0 + 236;
     ctx.fillStyle = "#6e7782";
-    ctx.fillRect(x0 + 16, railY, w - 32, 10);
+    ctx.fillRect(bx - 8, railY, bw + 16, 9);
     ctx.fillStyle = "#cfd6de";
-    ctx.fillRect(x0 + 16, railY + 2, w - 32, 3);
-    for (let i = 0; i < 6; i++) {
-      const hx = x0 + 46 + i * 48;
+    ctx.fillRect(bx - 8, railY + 2, bw + 16, 3);
+    for (let i = 0; i < 4; i++) {
+      const hx = bx + 16 + i * ((bw - 32) / 3);
       ctx.strokeStyle = "#9aa4b0";
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.moveTo(hx, railY + 8);
-      ctx.lineTo(hx, railY + 34);
-      ctx.arc(hx + 6, railY + 34, 6, Math.PI, 0, true);
+      ctx.moveTo(hx, railY + 7);
+      ctx.lineTo(hx, railY + 30);
+      ctx.arc(hx + 5, railY + 30, 5, Math.PI, 0, true);
       ctx.stroke();
     }
 

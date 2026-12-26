@@ -258,31 +258,31 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
   const metalPbr = getPBRTextures("gunmetal", 4, 4);
   const snowPbr = getPBRTextures("snowyAsphalt", 6, 6);
 
-  // Wave 28: Damp UG concrete with MeshPhysicalMaterial clearcoat oil/water sheen (0 transmission!)
+  // Wave 35 Horror-Director: Dual-roughness wet puddle UG concrete (glossy wet patches 0.09 beside gritty concrete 0.82, 0 transmission!)
   const ugFloorMat = new THREE.MeshPhysicalMaterial({
-    color: 0x66707d,
+    color: 0x5c6572,
     map: concretePbr.map,
     aoMap: concretePbr.aoMap,
     normalMap: concretePbr.normalMap,
     roughnessMap: concretePbr.roughnessMap,
-    roughness: 0.72,
-    metalness: 0.05,
-    clearcoat: 0.24,
-    clearcoatRoughness: 0.30,
+    roughness: 0.95,
+    metalness: 0.06,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.14,
     clearcoatRoughnessMap: concretePbr.roughnessMap,
-    envMapIntensity: 1.38,
+    envMapIntensity: 1.25,
   });
 
   const ugCeilingMat = new THREE.MeshStandardMaterial({
-    color: 0x4b5563,
+    color: 0x3b434f,
     map: concretePbr.map,
     aoMap: concretePbr.aoMap,
     normalMap: concretePbr.normalMap,
-    emissive: 0x262e3a,
-    emissiveIntensity: 0.52,
-    roughness: 0.90,
+    emissive: 0x161b22,
+    emissiveIntensity: 0.22,
+    roughness: 0.92,
     metalness: 0.04,
-    envMapIntensity: 0.90,
+    envMapIntensity: 0.65,
   });
 
   const makeUgConcreteWallTexture = (): THREE.CanvasTexture => {
@@ -313,12 +313,40 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     ctx.moveTo(0, 256);
     ctx.lineTo(512, 256);
     ctx.stroke();
-    // Bottom damp concrete grime band
-    const grime = ctx.createLinearGradient(0, 390, 0, 512);
-    grime.addColorStop(0, "rgba(28,30,34,0)");
-    grime.addColorStop(1, "rgba(22,24,28,0.55)");
+    // Wave 35 Horror-Director: Heavy bottom-up damp grime, vertical rust drip streaks, scuffed concrete & peeling paint flakes!
+    const topDamp = ctx.createLinearGradient(0, 0, 0, 96);
+    topDamp.addColorStop(0, "rgba(18,16,15,0.62)");
+    topDamp.addColorStop(1, "rgba(18,16,15,0)");
+    ctx.fillStyle = topDamp;
+    ctx.fillRect(0, 0, 512, 96);
+    for (let s = 0; s < 18; s++) {
+      const rx = (s * 31 + 19) % 504;
+      const rLen = 70 + ((s * 47) % 190);
+      const rW = 3 + (s % 5);
+      const rustG = ctx.createLinearGradient(0, 0, 0, rLen);
+      rustG.addColorStop(0, "rgba(92,38,18,0.58)");
+      rustG.addColorStop(0.5, "rgba(68,32,16,0.34)");
+      rustG.addColorStop(1, "rgba(42,26,18,0)");
+      ctx.fillStyle = rustG;
+      ctx.fillRect(rx, 0, rW, rLen);
+    }
+    // Peeling paint patches & exposed dark concrete blisters
+    for (let p = 0; p < 24; p++) {
+      const px = (p * 67 + 23) % 470;
+      const py = 110 + ((p * 43) % 210);
+      const pw = 14 + (p % 26);
+      const ph = 8 + ((p * 7) % 18);
+      ctx.fillStyle = "rgba(38,42,48,0.56)";
+      ctx.fillRect(px, py, pw, ph);
+      ctx.fillStyle = "rgba(176,182,190,0.28)";
+      ctx.fillRect(px, py, pw, 2);
+    }
+    const grime = ctx.createLinearGradient(0, 360, 0, 512);
+    grime.addColorStop(0, "rgba(22,20,18,0)");
+    grime.addColorStop(0.45, "rgba(24,20,16,0.48)");
+    grime.addColorStop(1, "rgba(12,13,15,0.84)");
     ctx.fillStyle = grime;
-    ctx.fillRect(0, 390, 512, 122);
+    ctx.fillRect(0, 360, 512, 152);
     // Painted B1 industrial amber-ochre & dark charcoal safety stripe band
     ctx.fillStyle = "#2b3038";
     ctx.fillRect(0, 338, 512, 46);
@@ -603,12 +631,14 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     });
     ugGarageGroup.add(ugBeamInst);
 
-    // Wave 27 (@Voxyz_ai Atmosphere Pass): Industrial sodium-amber + red emergency rim lights in UG Garage (0 extra DC!)
-    const ugAmberLight = new THREE.PointLight(0xffb86c, 22, 22, 1.5);
+    // Wave 35 Horror-Director: High-contrast sodium-amber pool + deep crimson emergency backlighting for dramatic UG silhouettes (0 extra DC!)
+    const ugAmberLight = new THREE.PointLight(0xffad5c, 16, 20, 1.7);
     ugAmberLight.position.set(1.5, UG_CEILING_Y - 0.8, 7.5);
-    const ugRedLight = new THREE.PointLight(0xff3b30, 14, 16, 1.6);
+    const ugRedLight = new THREE.PointLight(0xff261e, 44, 26, 1.45);
     ugRedLight.position.set(-7.5, UG_CEILING_Y - 0.9, 6.5);
-    ugGarageGroup.add(ugAmberLight, ugRedLight);
+    const ugRedBacklight = new THREE.PointLight(0xe61a22, 42, 26, 1.45);
+    ugRedBacklight.position.set(11.5, UG_CEILING_Y - 0.8, 16.5);
+    ugGarageGroup.add(ugAmberLight, ugRedLight, ugRedBacklight);
 
     // Wave 26 Next-Gen UG Katakomben & Tiefgarage: Overhead industrial vent ducts, flickering fluorescents & wet arterial blood drag trails (+3 DC)
     const ugDuctGeo = ensureUV2(new THREE.BoxGeometry(0.95, 0.42, 42.0));

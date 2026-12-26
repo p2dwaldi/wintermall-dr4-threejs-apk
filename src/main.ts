@@ -73,11 +73,51 @@ scene.environment = fallbackHdri.envMap;
 let polyHavenHdriLoaded = false;
 loadMallPolyHavenHDRI(renderer, (phEnvMap) => {
   scene.environment = phEnvMap;
-  scene.environmentIntensity = 0.56;
+  scene.environmentIntensity = 0.48;
   fallbackHdri.dispose();
   polyHavenHdriLoaded = true;
 });
-(scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 1.22;
+(scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 0.46;
+
+// Wave 35 Horror-Director: Hank's Real Dynamic Tactical Flashlight (soft-edged SpotLight with organic walk-bob sway & UG battery flicker!)
+const tacticalFlashlight = new THREE.SpotLight(0xfff4e0, 72.0, 32, 0.46, 0.72, 1.5);
+tacticalFlashlight.name = "wave35_hank_tactical_flashlight";
+tacticalFlashlight.castShadow = false;
+tacticalFlashlight.position.set(0, 1.55, 0);
+tacticalFlashlight.target.position.set(0, 1.15, 8);
+scene.add(tacticalFlashlight);
+scene.add(tacticalFlashlight.target);
+
+function updateTacticalFlashlight(elapsed: number, px: number, py: number, pz: number, yaw: number, moving: boolean): void {
+  const sinY = Math.sin(yaw);
+  const cosY = Math.cos(yaw);
+  const isUg = py < -2.0;
+  const bobAmp = moving ? 0.055 : 0.016;
+  const bobY = Math.sin(elapsed * (moving ? 8.2 : 1.8)) * bobAmp;
+  const swayX = Math.cos(elapsed * (moving ? 4.1 : 1.1)) * bobAmp * 1.4;
+  const rightX = cosY;
+  const rightZ = -sinY;
+  tacticalFlashlight.position.set(
+    px + sinY * 0.28 + rightX * (0.18 + swayX),
+    py + 1.42 + bobY,
+    pz + cosY * 0.28 + rightZ * (0.18 + swayX)
+  );
+  const aimDist = isUg ? 11.5 : 10.5;
+  tacticalFlashlight.target.position.set(
+    px + sinY * aimDist + rightX * (swayX * 2.6),
+    py + (isUg ? 0.85 : 0.95) + bobY * 1.8,
+    pz + cosY * aimDist + rightZ * (swayX * 2.6)
+  );
+  tacticalFlashlight.target.updateMatrixWorld();
+  if (isUg) {
+    const f1 = Math.sin(elapsed * 23.7) * Math.sin(elapsed * 7.3);
+    const f2 = Math.sin(elapsed * 53.1);
+    const dip = (f1 > 0.86 && f2 > 0.65) ? 0.58 : (f1 > 0.72 ? 0.86 : 1.0);
+    tacticalFlashlight.intensity = 115.0 * dip;
+  } else {
+    tacticalFlashlight.intensity = 68.0;
+  }
+}
 
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 260);
 
@@ -479,6 +519,7 @@ const ui = new MallUI(uiRoot, {
     else if (floor !== "OG1") pos.y = 0;
     if (vehicles.activeVehicle) vehicles.exitVehicle(player.position);
     player.teleport(pos);
+    updateTacticalFlashlight(elapsedSec, player.position.x, player.position.y, player.position.z, player.yaw, false);
     ui.setMode("playing");
     ui.showToast(`GM Teleport: ${zone} (${floor})`, 2.0);
   },
@@ -1205,6 +1246,8 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       actionBlurBoost = pRes.actionBlurBoost;
       const zoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
       _fwd.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+      const isHankMoving = Math.abs(state.moveX) > 0.1 || Math.abs(state.moveY) > 0.1;
+      updateTacticalFlashlight(elapsedSec, player.position.x, player.position.y, player.position.z, player.yaw, isHankMoving);
 
       // Standard Light / Heavy Attack
       if (pRes.attackTrigger) {

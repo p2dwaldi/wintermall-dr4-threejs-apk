@@ -1,4 +1,5 @@
 import { applySPOMRelief } from "../render/spomShader";
+import { getSoftEmberTexture } from "../vfx/volumetricFireVFX";
 import * as THREE from "three";
 import { createSkylightGodRayMaterial, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -238,7 +239,8 @@ export class CircularMallWorld {
       ? new THREE.MeshPhysicalMaterial({
           ...base,
           clearcoat: opts.clearcoat,
-          clearcoatRoughness: opts.clearcoatRoughness ?? 0.25
+          clearcoatRoughness: opts.clearcoatRoughness ?? 0.14,
+          clearcoatRoughnessMap: tex.roughnessMap,
         })
       : new THREE.MeshStandardMaterial(base);
     if (preset === "terrazzo" || preset === "medievalStone" || preset === "concreteShelter" || preset === "snowPlaster") {
@@ -270,10 +272,10 @@ export class CircularMallWorld {
   private buildAtriumAndBalcony(): void {
     const terrazzoMat = this.makePBRMat("terrazzo", 10, 10, {
       metalness: 0.10,
-      roughness: 0.58,
+      roughness: 0.92,
       clearcoat: 0.58,
-      clearcoatRoughness: 0.22,
-      envMapIntensity: 1.25
+      clearcoatRoughness: 0.14,
+      envMapIntensity: 1.12
     });
     const plasterMat = this.makePBRMat("snowPlaster", 8, 2, {
       color: 0x767d88,
@@ -1110,10 +1112,12 @@ export class CircularMallWorld {
       const emberGeo = new THREE.BufferGeometry();
       emberGeo.setAttribute("position", new THREE.BufferAttribute(emberPositions, 3));
       const emberMat = new THREE.PointsMaterial({
-        color: 0xff6e42,
-        size: 0.12,
+        color: 0xff7b36,
+        map: getSoftEmberTexture(),
+        size: 0.072,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.88,
+        alphaTest: 0.02,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });

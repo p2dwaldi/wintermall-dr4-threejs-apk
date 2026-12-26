@@ -1349,19 +1349,22 @@ export class ZombieSystem {
           }
         }
 
-        const hunch = (isStalker ? 0.36 : z.isBoss ? 0.25 : 0.24 + seed * 0.14) + lunge * 0.22 + breath;
+        // Wave 35 Horror-Director Stalking Gait: organic shoulder-lead twist + eerie asymmetric head-tilt & subtle stalker twitch!
+        const hunch = (isStalker ? 0.38 : z.isBoss ? 0.26 : 0.25 + seed * 0.14) + lunge * 0.24 + breath;
+        const shoulderLead = stride * 0.14 + sway * 0.09;
+        const eerieTwitch = Math.pow(Math.max(0, Math.sin(this.elapsedTime * (1.3 + seed * 0.9) + z.id * 2.1)), 7) * 0.14 * asym;
         if (n.Torso) {
           n.Torso.rotation.set(
             -hunch - kPitch,
-            asym * (0.11 + seed2 * 0.11) + sway * 0.07,
-            sway * 0.09 + asym * 0.06 + kRoll
+            asym * (0.13 + seed2 * 0.12) + shoulderLead,
+            sway * 0.11 + asym * 0.08 + kRoll
           );
         }
         if (n.Head) {
           n.Head.rotation.set(
-            hunch * 0.52 + Math.sin(z.walkPhase * 0.5) * 0.07 + kPitch * 0.45,
-            -asym * (0.09 + seed * 0.10),
-            asym * (0.12 + seed2 * 0.08) - sway * 0.10 - kRoll * 0.8
+            hunch * 0.54 + Math.sin(z.walkPhase * 0.5) * 0.08 + kPitch * 0.45,
+            -asym * (0.11 + seed * 0.12) + eerieTwitch * 0.5,
+            asym * (0.18 + seed2 * 0.11) + eerieTwitch - sway * 0.11 - kRoll * 0.8
           );
         }
 

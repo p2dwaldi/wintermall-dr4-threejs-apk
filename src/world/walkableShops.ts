@@ -404,12 +404,17 @@ export function buildWalkableMallShops(
     p1: THREE.Vector3,
     p2: THREE.Vector3,
     p3: THREE.Vector3,
-    normal: THREE.Vector3
+    normal: THREE.Vector3,
+    uStartFrac = 0,
+    uEndFrac = 1
   ) => {
     const col = sIdx % 3;
     const row = Math.floor(sIdx / 3);
-    const u0 = col / 3 + 0.004;
-    const u1 = (col + 1) / 3 - 0.004;
+    const cellU0 = col / 3 + 0.004;
+    const cellU1 = (col + 1) / 3 - 0.004;
+    const spanU = cellU1 - cellU0;
+    const u0 = cellU0 + spanU * uStartFrac;
+    const u1 = cellU0 + spanU * uEndFrac;
     const vTop = 1.0 - row * 0.5 - 0.004;
     const vBot = 1.0 - (row + 1) * 0.5 + 0.004;
     const base = twVert;
@@ -534,31 +539,29 @@ export function buildWalkableMallShops(
     const nRight = new THREE.Vector3(sinA, 0, -cosA);
     const wIn = W * 0.5 - 0.14;
     const dIn = D - 0.15;
-    // Back wall (Wave 33: corrected inward-facing CCW winding so themed wall atlas is 100% visible behind meat counter & tool wall!)
+    // Wave 35: Single panoramic Back wall quad -> displays EXACTLY 1 centered hero mural (METZGEREI / WERKZEUG) flanked by clean tiles/pegboard!
+    const hasHeroCenterMural = s.id === "hardware" || s.id === "deli";
     pushThemedWallQuad(
       s, sIdx,
       shopLocalToWorld(s, dIn, -wIn, 0.22),
-      shopLocalToWorld(s, dIn, 0, 0.22),
-      shopLocalToWorld(s, dIn, 0, H - 0.18),
-      shopLocalToWorld(s, dIn, -wIn, H - 0.18),
-      nBack
-    );
-    pushThemedWallQuad(
-      s, sIdx,
-      shopLocalToWorld(s, dIn, 0, 0.22),
       shopLocalToWorld(s, dIn, wIn, 0.22),
       shopLocalToWorld(s, dIn, wIn, H - 0.18),
-      shopLocalToWorld(s, dIn, 0, H - 0.18),
-      nBack
+      shopLocalToWorld(s, dIn, -wIn, H - 0.18),
+      nBack,
+      0,
+      1
     );
-    // Left wall (2 panels)
+    // Left & Right side walls sample ONLY the clean flanking pattern [0..0.24] on Hardware/Deli -> ZERO 4x repeated signage!
+    const sideEndU = hasHeroCenterMural ? 0.24 : 1.0;
     pushThemedWallQuad(
       s, sIdx,
       shopLocalToWorld(s, 0.22, -wIn, 0.22),
       shopLocalToWorld(s, dIn * 0.5, -wIn, 0.22),
       shopLocalToWorld(s, dIn * 0.5, -wIn, H - 0.18),
       shopLocalToWorld(s, 0.22, -wIn, H - 0.18),
-      nLeft
+      nLeft,
+      0,
+      sideEndU
     );
     pushThemedWallQuad(
       s, sIdx,
@@ -566,16 +569,19 @@ export function buildWalkableMallShops(
       shopLocalToWorld(s, dIn, -wIn, 0.22),
       shopLocalToWorld(s, dIn, -wIn, H - 0.18),
       shopLocalToWorld(s, dIn * 0.5, -wIn, H - 0.18),
-      nLeft
+      nLeft,
+      0,
+      sideEndU
     );
-    // Right wall (2 panels)
     pushThemedWallQuad(
       s, sIdx,
       shopLocalToWorld(s, dIn, wIn, 0.22),
       shopLocalToWorld(s, dIn * 0.5, wIn, 0.22),
       shopLocalToWorld(s, dIn * 0.5, wIn, H - 0.18),
       shopLocalToWorld(s, dIn, wIn, H - 0.18),
-      nRight
+      nRight,
+      0,
+      sideEndU
     );
     pushThemedWallQuad(
       s, sIdx,
@@ -583,7 +589,9 @@ export function buildWalkableMallShops(
       shopLocalToWorld(s, 0.22, wIn, 0.22),
       shopLocalToWorld(s, 0.22, wIn, H - 0.18),
       shopLocalToWorld(s, dIn * 0.5, wIn, H - 0.18),
-      nRight
+      nRight,
+      0,
+      sideEndU
     );
   }
   // Procedural checkout counters, POS, shelves & merch boxes removed in Wave 32 -> replaced by Mila & Lena's verified AAA GLBs!

@@ -124,6 +124,9 @@ export class MallUI {
   // Cached HUD sub-nodes
   private hudHpFill!: HTMLDivElement;
   private hudHpText!: HTMLSpanElement;
+  private hudEcgLine!: SVGPolylineElement;
+  private hudEcgBpm!: HTMLSpanElement;
+  private prevEcgState = "";
   private hudLvlText!: HTMLSpanElement;
   private hudPpText!: HTMLSpanElement;
   private hudZoneText!: HTMLSpanElement;
@@ -210,11 +213,26 @@ export class MallUI {
       .wm-br { transform-origin: bottom right; transform: scale(var(--wm-hud-scale, 1)); }
       .wm-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
       .wm-card {
-        background: rgba(12, 14, 22, 0.80);
-        border: 1px solid rgba(255, 210, 125, 0.32);
+        background: rgba(10, 12, 18, 0.84);
+        border: 1px solid rgba(255, 210, 125, 0.28);
         border-radius: 10px; padding: 7px 11px;
-        box-shadow: 0 6px 20px rgba(0,0,0,0.45);
-        backdrop-filter: blur(5px);
+        box-shadow: 0 6px 22px rgba(0,0,0,0.58);
+        backdrop-filter: blur(6px);
+      }
+      @keyframes wmEcgSweep {
+        0% { stroke-dashoffset: 180; }
+        100% { stroke-dashoffset: 0; }
+      }
+      .wm-ecg-wrap {
+        display: flex; align-items: center; gap: 6px; margin-top: 4px;
+        background: rgba(4, 8, 12, 0.72); border: 1px solid rgba(255,255,255,0.08);
+        border-radius: 6px; padding: 2px 5px;
+      }
+      #wm-ecg-svg { width: 92px; height: 18px; display: block; overflow: visible; flex: 1; }
+      #wm-ecg-line {
+        fill: none; stroke: #22c55e; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+        stroke-dasharray: 180; animation: wmEcgSweep var(--ecg-dur, 1.45s) linear infinite;
+        filter: drop-shadow(0 0 3px currentColor);
       }
       .wm-bar {
         height: 8px; border-radius: 5px; background: rgba(255,255,255,0.14);
@@ -506,13 +524,19 @@ export class MallUI {
     this.hudEl.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:5px;">
         <div class="wm-row">
-          <div class="wm-card wm-tl" style="min-width:182px;padding:6px 10px;">
+          <div id="wm-hp-card" class="wm-card wm-tl" style="min-width:182px;padding:6px 10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <span id="wm-lvl" class="wm-badge" style="font-size:10px;padding:1px 5px;">LVL 1</span>
               <span id="wm-armor-badge" style="color:#8ac4f2;font-weight:700;font-size:10px;">Ohne Set</span>
               <span id="wm-pp" style="color:#ffe29a;font-weight:800;font-size:11px;">0 PP</span>
             </div>
-            <div class="wm-bar" style="height:6px;margin-top:4px;"><div id="wm-hp-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#a81c24,#ef4444);"></div></div>
+            <div class="wm-ecg-wrap">
+              <svg id="wm-ecg-svg" viewBox="0 0 110 20" preserveAspectRatio="none">
+                <polyline id="wm-ecg-line" points="0,11 18,11 23,8 28,11 35,11 39,14 44,2 49,18 54,11 63,11 68,7 74,11 92,11 96,13 100,4 104,16 110,11" />
+              </svg>
+              <span id="wm-ecg-bpm" style="font-family:monospace;font-size:10px;font-weight:800;color:#4ade80;white-space:nowrap;">68 BPM</span>
+            </div>
+            <div class="wm-bar" style="height:4px;margin-top:3px;"><div id="wm-hp-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#15803d,#4ade80);"></div></div>
             <div style="display:flex;justify-content:space-between;font-size:11px;color:#cfd6e4;margin-top:2px;">
               <span id="wm-hp-txt">HP 100/100</span>
               <span id="wm-zone" style="color:#ffd27d;font-weight:700;">Atrium</span>
@@ -583,6 +607,8 @@ export class MallUI {
     this.sceneBannerSub = this.hudEl.querySelector("#wm-sb-sub")!;
     this.hudHpFill = this.hudEl.querySelector("#wm-hp-fill")!;
     this.hudHpText = this.hudEl.querySelector("#wm-hp-txt")!;
+    this.hudEcgLine = this.hudEl.querySelector("#wm-ecg-line")!;
+    this.hudEcgBpm = this.hudEl.querySelector("#wm-ecg-bpm")!;
     this.hudLvlText = this.hudEl.querySelector("#wm-lvl")!;
     this.hudPpText = this.hudEl.querySelector("#wm-pp")!;
     this.hudZoneText = this.hudEl.querySelector("#wm-zone")!;
@@ -1060,6 +1086,26 @@ export class MallUI {
       // Dirty-checked Zero-GC HUD updates (ZERO innerHTML calls!)
       const hpRatio = Math.max(0, Math.min(1, params.hp / Math.max(1, params.maxHp)));
       this.hudHpFill.style.transform = `scaleX(${hpRatio.toFixed(3)})`;
+
+      // Wave 35 Horror-Director: Live ECG heartbeat pulse line & BPM synced to HP%
+      const ecgBand = hpRatio > 0.62 ? "fine" : hpRatio > 0.30 ? "caution" : "danger";
+      const bpm = Math.round(68 + (1 - hpRatio) * 86);
+      const ecgKey = `${ecgBand}_${bpm}`;
+      if (ecgKey !== this.prevEcgState) {
+        this.prevEcgState = ecgKey;
+        const ecgColor = ecgBand === "fine" ? "#4ade80" : ecgBand === "caution" ? "#fbbf24" : "#f87171";
+        const barGrad = ecgBand === "fine"
+          ? "linear-gradient(90deg,#15803d,#4ade80)"
+          : ecgBand === "caution"
+            ? "linear-gradient(90deg,#b45309,#fbbf24)"
+            : "linear-gradient(90deg,#991b1b,#f87171)";
+        const durSec = ecgBand === "fine" ? "1.45s" : ecgBand === "caution" ? "0.95s" : "0.58s";
+        this.hudEcgLine.style.stroke = ecgColor;
+        this.hudEcgLine.style.setProperty("--ecg-dur", durSec);
+        this.hudEcgBpm.style.color = ecgColor;
+        this.hudEcgBpm.textContent = `${bpm} BPM`;
+        this.hudHpFill.style.background = barGrad;
+      }
 
       const hpStr = `HP ${Math.round(params.hp)}/${params.maxHp}`;
       if (hpStr !== this.prevHpStr) { this.hudHpText.textContent = hpStr; this.prevHpStr = hpStr; }

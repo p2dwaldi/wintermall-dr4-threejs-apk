@@ -231,8 +231,8 @@ export class Wave14CinemaVfx {
     this.ribbonMesh.visible = false;
     this.group.add(this.ribbonMesh);
 
-    // --- 3. Instanced Impact Particles (120 max) ---
-    const impGeo = new THREE.OctahedronGeometry(0.11, 0);
+    // --- 3. Instanced Impact Particles (120 max) — Wave 35: crisp micro-sparks (0.026m) with camera near-fade (ZERO giant square/diamond quads!) ---
+    const impGeo = new THREE.OctahedronGeometry(0.026, 0);
     const impMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -639,7 +639,10 @@ export class Wave14CinemaVfx {
         p.bounced = true;
       }
       p.rotY += p.spin * dt;
-      const sc = p.scale * (1 - p.age / p.life);
+      const cdx = p.px - cameraPos.x, cdy = p.py - cameraPos.y, cdz = p.pz - cameraPos.z;
+      const cDist = Math.hypot(cdx, cdy, cdz);
+      const nearFade = cDist < 1.35 ? 0 : Math.min(1, (cDist - 1.35) / 0.85);
+      const sc = p.scale * (1 - p.age / p.life) * nearFade;
       this._pos.set(p.px, p.py, p.pz);
       this._euler.set(p.rotY * 0.7, p.rotY, 0);
       this._quat.setFromEuler(this._euler);
@@ -695,7 +698,10 @@ export class Wave14CinemaVfx {
         d.vz *= 0.25;
         d.vy = 0;
       }
-      const sc = d.scale * (1 - (d.age / d.life) * 0.45);
+      const dcdx = d.px - cameraPos.x, dcdy = d.py - cameraPos.y, dcdz = d.pz - cameraPos.z;
+      const dDist = Math.hypot(dcdx, dcdy, dcdz);
+      const dFade = dDist < 1.45 ? 0 : Math.min(1, (dDist - 1.45) / 0.85);
+      const sc = d.scale * 0.62 * (1 - (d.age / d.life) * 0.45) * dFade;
       this._pos.set(d.px, d.py, d.pz);
       this._quat.identity();
       this._scale.set(sc, sc * 0.75, sc);
