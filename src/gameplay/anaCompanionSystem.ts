@@ -5,7 +5,7 @@ import type { ZombieEntity, ZombieSystem } from "../entities/zombieSystem";
 import type { Wave14CinemaVfx } from "../render/wave14CinemaVfx";
 import type { SoundEngine } from "../audio/soundEngine";
 import { applyFresnelRim } from "../render/fresnelRim";
-import { getContactShadowTexture } from "../world/proceduralTextures";
+import { getContactShadowTexture, getCharacterMicroDetailBump } from "../world/proceduralTextures";
 
 export const ANA_VIP_LOUNGE_POS = new THREE.Vector3(15.8, 5.5, -14.2);
 export const ANA_SAFEHOUSE_POS = new THREE.Vector3(-26.5, 0.0, 26.5);
@@ -144,6 +144,7 @@ export class AnaCompanionSystem {
     this.contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), shadowMat);
     this.contactShadow.rotation.x = -Math.PI / 2;
     this.contactShadow.position.y = 0.02;
+    this.contactShadow.visible = false; // Wave 23: unified ContactShadowPool
     this.root.add(this.contactShadow);
 
     this.buildVipLoungeProps();
@@ -200,8 +201,10 @@ export class AnaCompanionSystem {
           const mats = Array.isArray(m.material) ? m.material : [m.material];
           for (const mat of mats) {
             if (mat && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-              (mat as THREE.MeshStandardMaterial).envMapIntensity = 1.20;
-              applyFresnelRim(mat as THREE.MeshStandardMaterial, 0xffb36b, 0.36, 2.6);
+              const sm = mat as THREE.MeshStandardMaterial;
+              sm.envMapIntensity = 1.22;
+              if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.020; }
+              applyFresnelRim(sm, 0xffb36b, 0.34, 2.6);
             }
           }
         }
@@ -900,15 +903,25 @@ export class AnaCompanionSystem {
     if (this.glbRoot) {
       if (this.glbNodes.LegL) this.glbNodes.LegL.rotation.x = -swing;
       if (this.glbNodes.LegR) this.glbNodes.LegR.rotation.x = swing;
-      if (this.glbNodes.ArmL) this.glbNodes.ArmL.rotation.x = swing * 0.65;
+      if (this.glbNodes.ArmL) {
+        this.glbNodes.ArmL.rotation.set(swing * 0.52, 0.24, -0.14 + Math.sin(this.elapsed * 2.1) * 0.04);
+      }
       if (this.glbNodes.ArmR) {
-        this.glbNodes.ArmR.rotation.x = this.shootAnimTimer > 0 ? -1.28 : -0.18 - swing * 0.48;
+        this.glbNodes.ArmR.rotation.set(
+          this.shootAnimTimer > 0 ? -1.22 : -0.22 - swing * 0.42,
+          this.shootAnimTimer > 0 ? -0.18 : -0.14,
+          0.12 - (this.shootAnimTimer > 0 ? 0.08 : 0)
+        );
       }
       if (this.glbNodes.Torso) {
-        this.glbNodes.Torso.rotation.x = this.kneelTimer > 0 ? 0.35 : idleBreath;
+        this.glbNodes.Torso.rotation.set(
+          this.kneelTimer > 0 ? 0.35 : -0.05 + idleBreath,
+          0.14 + Math.sin(this.elapsed * 1.1) * 0.04,
+          Math.sin(this.elapsed * 1.4) * 0.025
+        );
       }
       if (this.glbNodes.Head) {
-        this.glbNodes.Head.rotation.y = Math.sin(this.elapsed * 0.9) * 0.14;
+        this.glbNodes.Head.rotation.set(0.03, -0.08 + Math.sin(this.elapsed * 0.9) * 0.12, Math.sin(this.elapsed * 1.3) * 0.035);
       }
     }
   }

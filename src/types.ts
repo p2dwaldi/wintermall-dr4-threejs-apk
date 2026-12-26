@@ -256,7 +256,7 @@ export interface TelemetrySnapshot {
 
 export type MinigameId = "roulette" | "pinball" | "minigolf" | "mower_challenge";
 
-export type VehicleKind = "snowplow" | "lawnmower";
+export type VehicleKind = "snowplow" | "lawnmower" | "security_cart";
 
 export interface CompletionTrackerSummary {
   shopsVisited: number;

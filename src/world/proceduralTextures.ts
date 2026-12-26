@@ -918,3 +918,96 @@ export function getStorefrontGlowTexture(tintHex: string, dimOutbreak = false): 
   }
   return tex;
 }
+
+
+// === WAVE 23: Character Micro-Detail Bump, Brushed Steel & Woven Linen ===
+let _charMicroBump: THREE.CanvasTexture | null = null;
+export function getCharacterMicroDetailBump(): THREE.CanvasTexture {
+  if (_charMicroBump) return _charMicroBump;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#808080";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 2) {
+    for (let x = 0; x < 256; x += 2) {
+      const weave = ((x >> 1) + (y >> 1)) % 2 === 0 ? 12 : -12;
+      const hash = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+      const grain = ((hash - Math.floor(hash)) - 0.5) * 34;
+      const v = Math.max(0, Math.min(255, Math.round(128 + weave + grain)));
+      ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.needsUpdate = true;
+  _charMicroBump = tex;
+  return tex;
+}
+
+let _brushedSteelTex: THREE.CanvasTexture | null = null;
+export function getBrushedSteelTexture(): THREE.CanvasTexture {
+  if (_brushedSteelTex) return _brushedSteelTex;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, "#7c8590");
+  grad.addColorStop(0.5, "#949da8");
+  grad.addColorStop(1, "#69727c");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y++) {
+    const hash = Math.sin(y * 91.7 + 13.3) * 43758.5453;
+    const f = hash - Math.floor(hash);
+    const alpha = 0.04 + f * 0.12;
+    ctx.fillStyle = f > 0.5 ? "rgba(255,255,255," + alpha + ")" : "rgba(20,26,34," + alpha + ")";
+    ctx.fillRect(0, y, 256, 1);
+  }
+  ctx.fillStyle = "rgba(18,22,28,0.28)";
+  ctx.fillRect(0, 24, 256, 2);
+  ctx.fillRect(0, 232, 256, 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  _brushedSteelTex = tex;
+  return tex;
+}
+
+let _wovenLinenTex: THREE.CanvasTexture | null = null;
+export function getWovenLinenTexture(): THREE.CanvasTexture {
+  if (_wovenLinenTex) return _wovenLinenTex;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#9E2226";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 2) {
+    ctx.fillStyle = y % 4 === 0 ? "rgba(255,230,220,0.06)" : "rgba(30,6,8,0.08)";
+    ctx.fillRect(0, y, 256, 1);
+  }
+  for (let x = 0; x < 256; x += 2) {
+    ctx.fillStyle = x % 4 === 0 ? "rgba(255,220,210,0.05)" : "rgba(25,4,6,0.07)";
+    ctx.fillRect(x, 0, 1, 256);
+  }
+  const edge = ctx.createRadialGradient(128, 128, 60, 128, 128, 165);
+  edge.addColorStop(0, "rgba(0,0,0,0)");
+  edge.addColorStop(1, "rgba(24,4,6,0.42)");
+  ctx.fillStyle = edge;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  _wovenLinenTex = tex;
+  return tex;
+}

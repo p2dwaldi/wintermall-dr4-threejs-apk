@@ -46,6 +46,9 @@ function sanitizeVehicleGlb(root: THREE.Object3D): void {
     for (const mat of mats) {
       if (!mat) continue;
       const p = mat as THREE.MeshPhysicalMaterial;
+      if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+        (mat as THREE.MeshStandardMaterial).envMapIntensity = 1.32;
+      }
       if ("transmission" in p && p.transmission > 0) {
         p.transmission = 0;
         p.transparent = true;
@@ -68,6 +71,7 @@ export class VehicleSystem {
   private readonly templates: Record<VehicleKind, THREE.Group | null> = {
     snowplow: null,
     lawnmower: null,
+    security_cart: null,
   };
   private readonly _fwd = new THREE.Vector3();
   private readonly _camTarget = new THREE.Vector3();
@@ -106,7 +110,19 @@ export class VehicleSystem {
 
   private buildFallbackMesh(kind: VehicleKind): THREE.Group {
     const g = new THREE.Group();
-    if (kind === "snowplow") {
+    if (kind === "security_cart") {
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(1.36, 1.05, 2.86),
+        new THREE.MeshStandardMaterial({ color: 0xe6eaf0, roughness: 0.36, metalness: 0.45 })
+      );
+      body.position.y = 0.72;
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.16, 0.22),
+        new THREE.MeshStandardMaterial({ color: 0xffb338, emissive: 0xff9a1a, emissiveIntensity: 0.4, roughness: 0.25 })
+      );
+      bar.position.set(0, 1.9, 0.1);
+      g.add(body, bar);
+    } else if (kind === "snowplow") {
       const body = new THREE.Mesh(
         new THREE.BoxGeometry(2.4, 1.5, 4.6),
         new THREE.MeshStandardMaterial({ color: 0xb84020, roughness: 0.55, metalness: 0.4 })
@@ -148,16 +164,16 @@ export class VehicleSystem {
     const inst: VehicleInstance = {
       id,
       kind,
-      name: kind === "snowplow" ? "Winter-Schneepflug" : "Chaos-Rasenmaeher",
+      name: kind === "snowplow" ? "Winter-Schneepflug" : kind === "security_cart" ? "Mall-Security-Elektrowagen" : "Chaos-Rasenmaeher",
       group,
       pos: pos.clone(),
       yaw,
       speed: 0,
-      maxSpeed: kind === "snowplow" ? 13.5 : 8.6,
-      reverseSpeed: kind === "snowplow" ? 5.2 : 3.4,
-      turnRate: kind === "snowplow" ? 1.85 : 2.65,
-      hitRadius: kind === "snowplow" ? 2.15 : 1.15,
-      baseDamage: kind === "snowplow" ? 72 : 52,
+      maxSpeed: kind === "snowplow" ? 13.5 : kind === "security_cart" ? 11.8 : 8.6,
+      reverseSpeed: kind === "snowplow" ? 5.2 : kind === "security_cart" ? 4.6 : 3.4,
+      turnRate: kind === "snowplow" ? 1.85 : kind === "security_cart" ? 2.35 : 2.65,
+      hitRadius: kind === "snowplow" ? 2.15 : kind === "security_cart" ? 1.48 : 1.15,
+      baseDamage: kind === "snowplow" ? 72 : kind === "security_cart" ? 58 : 52,
       overdriveTimer: 0,
       turboTimer: 0,
       turboCooldown: 0,
@@ -173,6 +189,8 @@ export class VehicleSystem {
     this.createVehicle("lawnmower_ug_stash", "lawnmower", new THREE.Vector3(-50.5, UG_FLOOR_Y, -44.5), 0.7);
     // 3. Chaos-Lawnmower demo unit in Atrium South-East (4.5, 0, 14.5)
     this.createVehicle("lawnmower_atrium", "lawnmower", new THREE.Vector3(4.5, 0, 14.5), -0.6);
+    // 4. Wave 23 (Lena): Drivable Mall Security Cart at Parking<->Atrium Entrance Arch transition!
+    this.createVehicle("security_cart_entrance", "security_cart", new THREE.Vector3(2.8, 0, 56.2), Math.PI - 0.18);
   }
 
   private loadGlbs(): void {
@@ -196,12 +214,13 @@ export class VehicleSystem {
         () => {}
       );
     };
-    bind("snowplow", "/models/props/prop_snowplow_truck.glb");
-    bind("lawnmower", "/models/props/prop_lawnmower_chaos.glb");
+    bind("snowplow", "./models/props/prop_snowplow_truck.glb");
+    bind("lawnmower", "./models/props/prop_lawnmower_chaos.glb");
+    bind("security_cart", "./models/props/prop_mall_security_cart.glb");
   }
 
   public spawnVehicleNear(kind: VehicleKind, playerPos: THREE.Vector3, playerYaw: number): VehicleInstance {
-    const offsetDist = kind === "snowplow" ? 4.4 : 2.3;
+    const offsetDist = kind === "snowplow" ? 4.4 : kind === "security_cart" ? 3.2 : 2.3;
     const spawnPos = new THREE.Vector3(
       playerPos.x + Math.sin(playerYaw) * offsetDist,
       playerPos.y,

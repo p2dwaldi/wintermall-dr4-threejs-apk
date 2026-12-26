@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ZoneId } from "../types";
-import { ensureUV2, getPBRTextures } from "./proceduralTextures";
+import { ensureUV2, getPBRTextures, getBrushedSteelTexture, getWovenLinenTexture } from "./proceduralTextures";
 
 export interface CulledChunk {
   zone: ZoneId;
@@ -524,17 +524,25 @@ function loadMilaMallProps(
                     sm.needsUpdate = true;
                   }
                   if (sp.url.includes("prop_food_counter") && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                    // Wave 23 (Luna Block-Kill): Brushed stainless steel exhaust hood (#8B939C, m 0.80, r 0.30) + slim warm menu/light strip (em 0.38)
                     const sm = mat as THREE.MeshStandardMaterial;
-                    if (sm.emissiveIntensity > 0.72) {
-                      sm.emissive.setHex(0xe8a84a);
-                      sm.emissiveIntensity = 0.72;
+                    const nm = (sm.name || "").toLowerCase();
+                    if (nm.includes("menu") || nm.includes("light") || nm.includes("lamp")) {
+                      sm.emissive.setHex(0xffd082);
+                      sm.emissiveIntensity = 0.36;
+                      sm.roughness = 0.36;
+                    } else if (nm.includes("stainless") || nm.includes("darksteel") || nm.includes("hood") || nm.includes("steel")) {
+                      sm.map = getBrushedSteelTexture();
+                      sm.color.setHex(nm.includes("darksteel") ? 0x4e5660 : 0x9aa3ad);
+                      sm.metalness = 0.80;
+                      sm.roughness = 0.30;
+                      sm.envMapIntensity = 1.40;
+                      sm.emissive.setHex(0x000000);
+                      sm.emissiveIntensity = 0.0;
+                    } else {
+                      sm.envMapIntensity = 1.15;
                     }
-                    if (sm.metalness > 0.45) {
-                      sm.roughness = Math.max(sm.roughness, 0.36);
-                      sm.envMapIntensity = Math.min(sm.envMapIntensity ?? 1.0, 0.88);
-                      const lum = sm.color.r * 0.299 + sm.color.g * 0.587 + sm.color.b * 0.114;
-                      if (lum > 0.72) sm.color.multiplyScalar(0.78);
-                    }
+                    sm.needsUpdate = true;
                   }
                   prims.push({ geo: m.geometry, mat, localMat: m.matrixWorld.clone() });
                 }
@@ -1080,18 +1088,18 @@ function loadCC0Props(
     {
       url: "./models/cc0/mall_trashcan.glb",
       placements: [
-        { target: atriumParent, pos: [6.5, 0, 15.8], ry: 0.4, scale: 2.0 },
-        { target: atriumParent, pos: [-6.5, 0, 15.8], ry: -0.4, scale: 2.0 },
-        { target: atriumParent, pos: [15.8, 0, -6.5], ry: 1.2, scale: 2.0 },
-        { target: atriumParent, pos: [-15.8, 0, -6.5], ry: -1.2, scale: 2.0 },
-        { target: outerRing, pos: [33.5, 0, 33.5], ry: 0.78, scale: 2.0 },
-        { target: outerRing, pos: [-33.5, 0, 33.5], ry: -0.78, scale: 2.0 },
-        { target: outerRing, pos: [33.5, 0, -33.5], ry: 2.35, scale: 2.0 },
-        { target: outerRing, pos: [-33.5, 0, -33.5], ry: -2.35, scale: 2.0 },
-        { target: wingGroups.food_court, pos: [-31.0, 0, -5.2], ry: 0, scale: 2.0 },
-        { target: wingGroups.food_court, pos: [-45.0, 0, 5.2], ry: Math.PI, scale: 2.0 },
-        { target: wingGroups.security_shelter, pos: [-23.5, 0, 22.0], ry: 0.8, scale: 2.0 },
-        { target: wingGroups.shopping_gallery, pos: [30.5, 0, 4.6], ry: -0.3, scale: 2.0 },
+        { target: atriumParent, pos: [6.5, 0, 15.8], ry: 0.4, scale: 0.92 },
+        { target: atriumParent, pos: [-6.5, 0, 15.8], ry: -0.4, scale: 0.92 },
+        { target: atriumParent, pos: [15.8, 0, -6.5], ry: 1.2, scale: 0.92 },
+        { target: atriumParent, pos: [-15.8, 0, -6.5], ry: -1.2, scale: 0.92 },
+        { target: outerRing, pos: [33.5, 0, 33.5], ry: 0.78, scale: 0.92 },
+        { target: outerRing, pos: [-33.5, 0, 33.5], ry: -0.78, scale: 0.92 },
+        { target: outerRing, pos: [33.5, 0, -33.5], ry: 2.35, scale: 0.92 },
+        { target: outerRing, pos: [-33.5, 0, -33.5], ry: -2.35, scale: 0.92 },
+        { target: wingGroups.food_court, pos: [-31.0, 0, -5.2], ry: 0, scale: 0.92 },
+        { target: wingGroups.food_court, pos: [-45.0, 0, 5.2], ry: Math.PI, scale: 0.92 },
+        { target: wingGroups.security_shelter, pos: [-23.5, 0, 22.0], ry: 0.8, scale: 0.92 },
+        { target: wingGroups.shopping_gallery, pos: [30.5, 0, 4.6], ry: -0.3, scale: 0.92 },
       ],
     },
     {
@@ -1111,17 +1119,13 @@ function loadCC0Props(
         { target: wingGroups.santa_plaza, pos: [3.8, 0, -42.5], ry: -0.35, scale: 1.2 },
         { target: marketGroup, pos: [-7.0, 0, -70.5], ry: 0.5, scale: 1.25 },
         { target: marketGroup, pos: [7.0, 0, -70.5], ry: -0.5, scale: 1.25 },
-        { target: marketGroup, pos: [-4.0, 0, -82.0], ry: 0.15, scale: 1.15 },
+        { target: marketGroup, pos: [-4.0, 0, -82.0], ry: 0.15, scale: 0.92 },
       ],
     },
     {
       url: "./models/cc0/mall_gift_present.glb",
       placements: [
-        ...Array.from({ length: 8 }, (_, i) => {
-          const a = (i / 8) * Math.PI * 2 + 0.25;
-          const r = 4.6 + (i % 2) * 0.9;
-          return { target: atriumParent, pos: [Math.cos(a) * r, 0, Math.sin(a) * r] as [number, number, number], ry: a * 1.4, scale: 1.15 + (i % 3) * 0.2 };
-        }),
+        // Wave 23: Atrium gifts upgraded to Mila's AAA prop_holiday_gift_display_pyramid.glb
         { target: wingGroups.santa_plaza, pos: [-2.4, 0, -44.0], ry: 0.3, scale: 1.25 },
         { target: wingGroups.santa_plaza, pos: [2.4, 0, -44.0], ry: -0.6, scale: 1.35 },
         { target: wingGroups.santa_plaza, pos: [-1.5, 0, -45.2], ry: 1.1, scale: 1.1 },
@@ -1301,8 +1305,8 @@ function loadCC0Props(
       // Wave 20: Jana NVIDIA SimReady CC-BY-4.0 Utility Cart (1 Prim, 100% AO) at Atrium / Gallery service edges
       url: "./models/props/simready_utility_cart.glb",
       placements: [
-        { target: atriumParent, pos: [-8.4, 0, 9.8], ry: 0.55, scale: 1.15 },
-        { target: wingGroups.shopping_gallery, pos: [27.2, 0, -5.6], ry: 0.15, scale: 1.15 },
+        { target: atriumParent, pos: [-8.4, 0, 9.8], ry: 0.55, scale: 0.92 },
+        { target: wingGroups.shopping_gallery, pos: [27.2, 0, -5.6], ry: 0.15, scale: 0.92 },
       ],
     },
     {
@@ -1322,13 +1326,32 @@ function loadCC0Props(
       ],
     },
     {
-      // Wave 22: Mila Real-Mall Stone/Oak Seating Planter with Snowy Dwarf Pine (4 Prims, 100% AO)
+      // Wave 22 + 23: Mila Real-Mall Stone/Oak Seating Planter with Snowy Dwarf Pine (4 Prims, 100% AO)
       url: "./models/props/prop_mall_planter_bench.glb",
       placements: [
-        // Wave 22B: moved off the holiday kiosk counter (3.2x1.6 @ ~12.96,7.95) & mall bench (12.4,8.6) -> >=1.5 m walkway gap
         { target: atriumParent, pos: [10.0, 0, 6.2], ry: 0.9, scale: 1.0 },
         { target: atriumParent, pos: [-11.6, 0, 7.6], ry: 0.62, scale: 1.0 },
+        { target: atriumParent, pos: [-10.8, 0, -9.8], ry: -0.72, scale: 1.0 },
+        { target: atriumParent, pos: [11.2, 0, -9.4], ry: 2.35, scale: 1.0 },
         { target: wingGroups.shopping_gallery, pos: [33.5, 0, 4.4], ry: Math.PI, scale: 1.0 },
+        { target: wingGroups.shopping_gallery, pos: [44.2, 0, -4.4], ry: 0.0, scale: 1.0 },
+      ],
+    },
+    {
+      // Wave 23: Mila Iconic "WINTERMALL · BLACKEST FRIDAY" Entrance Arch (Parking <-> Atrium, 4.84x3.35m drive-through!)
+      url: "./models/props/prop_mall_neon_arch_entrance.glb",
+      placements: [
+        { target: parkingGroup, pos: [0.0, 0, 51.8], ry: 0.0, scale: 1.0 },
+      ],
+    },
+    {
+      // Wave 23: Mila Luxury Holiday Gift Display Pyramids (4 Prims, 100% AO)
+      url: "./models/props/prop_holiday_gift_display_pyramid.glb",
+      placements: [
+        { target: atriumParent, pos: [4.85, 0, 2.75], ry: 0.52, scale: 1.05 },
+        { target: atriumParent, pos: [-4.85, 0, 2.75], ry: -0.52, scale: 1.05 },
+        { target: atriumParent, pos: [0.0, 0, -5.55], ry: Math.PI, scale: 1.1 },
+        { target: wingGroups.santa_plaza, pos: [-4.2, 0, -43.0], ry: 0.4, scale: 1.0 },
       ],
     },
     {
@@ -1337,8 +1360,11 @@ function loadCC0Props(
       placements: [
         { target: wingGroups.food_court, pos: [-31.2, 0, 2.2], ry: 0.35, scale: 1.0 },
         { target: wingGroups.food_court, pos: [-33.4, 0, -1.4], ry: -0.35, scale: 1.0 },
+        { target: wingGroups.food_court, pos: [-37.0, 0, 2.6], ry: 0.72, scale: 1.0 },
         { target: wingGroups.food_court, pos: [-40.4, 0, 2.4], ry: 1.15, scale: 1.0 },
         { target: wingGroups.food_court, pos: [-44.0, 0, -1.6], ry: -1.35, scale: 1.0 },
+        { target: atriumParent, pos: [-14.2, 0, 3.6], ry: 0.45, scale: 1.0 },
+        { target: atriumParent, pos: [14.6, 0, -3.4], ry: -0.85, scale: 1.0 },
       ],
     },
     {
@@ -1484,11 +1510,41 @@ function loadCC0Props(
                     sm.envMapIntensity = 1.25;
                     if (sm.emissiveIntensity > 0.40) sm.emissiveIntensity = 0.40;
                   } else if (sp.url.includes("foodcourt_table") || sp.url.includes("foodcourt_chair")) {
-                    sm.color.setHex(0xffffff);
-                    sm.emissive.setHex(0x1c140e);
-                    sm.emissiveIntensity = 0.10;
-                    sm.roughness = 0.48;
-                    sm.metalness = 0.06;
+                    // Wave 23 (Luna Block-Kill): Woven linen crimson tablecloth (#9E2226, r 0.84)
+                    const isRedCloth = sm.color.r > 0.48 && sm.color.g < 0.35 && sm.color.b < 0.35;
+                    if (isRedCloth || (sm.name || "").toLowerCase().includes("cloth") || (sm.name || "").toLowerCase().includes("red")) {
+                      sm.map = getWovenLinenTexture();
+                      sm.color.setHex(0xffffff);
+                      sm.roughness = 0.84;
+                      sm.metalness = 0.02;
+                      sm.emissive.setHex(0x000000);
+                      sm.emissiveIntensity = 0.0;
+                    } else {
+                      sm.color.setHex(0xffffff);
+                      sm.emissive.setHex(0x1c140e);
+                      sm.emissiveIntensity = 0.08;
+                      sm.roughness = 0.56;
+                      sm.metalness = 0.06;
+                    }
+                    sm.needsUpdate = true;
+                  } else if (sp.url.includes("mall_trashcan")) {
+                    // Wave 23 (Luna Block-Kill): Brushed stainless steel #6C747E (m 0.74, r 0.34) + dark chute #171B22
+                    const lum = sm.color.r * 0.299 + sm.color.g * 0.587 + sm.color.b * 0.114;
+                    if (lum < 0.22 || (sm.name || "").toLowerCase().includes("top") || (sm.name || "").toLowerCase().includes("lid")) {
+                      sm.color.setHex(0x171b22);
+                      sm.metalness = 0.35;
+                      sm.roughness = 0.55;
+                    } else {
+                      sm.map = getBrushedSteelTexture();
+                      sm.color.setHex(0x88929e);
+                      sm.metalness = 0.74;
+                      sm.roughness = 0.34;
+                      sm.envMapIntensity = 1.35;
+                    }
+                    sm.needsUpdate = true;
+                  } else if (sp.url.includes("prop_mall_neon_arch_entrance") || sp.url.includes("prop_holiday_gift_display_pyramid")) {
+                    sm.envMapIntensity = 1.30;
+                    if (sm.emissiveIntensity > 0.40) sm.emissiveIntensity = 0.40;
                   } else if (sp.url.includes("parking_traffic_cone")) {
                     sm.emissive.setHex(0x3a1806);
                     sm.emissiveIntensity = 0.22;
@@ -1637,5 +1693,72 @@ export function buildWave5WorldExpansion(
   const cc0Ready = loadCC0Props(parent, outerRing, wingGroups, parkingGroup, backlotGroup, marketGroup, beaconMats);
   const propsReady = Promise.all([milaReady, cc0Ready]).then(([a, b]) => a + b);
   wingChunks.push({ zone: "shopping_gallery", group: outerRing, center: new THREE.Vector3(0, 0, 0), cullRadius: -38 });
+  // Wave 23 (Sandro "Mall nöd so leer"): +1 DC Blackest-Friday Shopping Bags + +1 DC Overhead Holiday Festoon Bulbs
+  {
+    const bagGeo = ensureUV2(new THREE.BoxGeometry(0.36, 0.44, 0.18));
+    const bagMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.76, metalness: 0.08, envMapIntensity: 1.05 });
+    const bagSpots: [number, number, number, number, number][] = [
+      [8.6, 7.8, 0.4, 0, 0xb81d24], [9.2, 7.4, 1.2, 1.38, 0xd4a024], [-9.4, 8.2, -0.6, 0, 0x1b5e3a],
+      [-10.2, 8.8, 0.8, 1.42, 0xb81d24], [12.4, -7.8, 0.5, 0, 0x243b6b], [13.0, -8.3, -1.1, 1.4, 0xd4a024],
+      [-12.2, -8.4, 0.2, 0, 0xb81d24], [-11.5, -9.0, 2.1, 1.35, 0x1b5e3a], [6.2, 13.8, -0.5, 0, 0xd4a024],
+      [-6.8, 13.5, 0.9, 1.4, 0xb81d24], [14.8, 2.4, 1.1, 0, 0x243b6b], [-14.8, -2.2, -0.8, 0, 0xb81d24],
+      [7.4, -12.6, 0.3, 1.4, 0xd4a024], [-7.8, -12.8, -1.2, 0, 0x1b5e3a], [15.4, 6.2, 0.7, 0, 0xb81d24],
+      [-15.2, 5.8, -0.4, 1.36, 0xd4a024],
+      [29.5, -4.2, 0.3, 0, 0xb81d24], [30.1, -4.5, 1.4, 1.4, 0xd4a024], [34.8, 4.6, -0.7, 0, 0x243b6b],
+      [35.4, 4.9, 0.6, 1.38, 0xb81d24], [38.5, -4.8, 1.1, 0, 0x1b5e3a], [41.2, 4.4, -0.3, 0, 0xd4a024],
+      [43.6, -3.8, 0.9, 1.4, 0xb81d24], [46.2, 3.8, -1.1, 0, 0x243b6b],
+      [-29.2, -3.8, 0.5, 0, 0xb81d24], [-32.4, 3.9, -0.8, 1.4, 0xd4a024], [-36.2, -4.2, 0.2, 0, 0x1b5e3a],
+      [-39.4, 4.1, 1.3, 0, 0xb81d24], [-42.8, -3.6, -0.6, 1.38, 0x243b6b], [-45.4, 3.4, 0.7, 0, 0xd4a024],
+      [-4.8, -34.0, 0.4, 0, 0xb81d24], [4.8, -35.5, -0.7, 1.4, 0xd4a024],
+      [22.5, -24.5, 0.6, 0, 0x1b5e3a], [29.0, -26.2, -0.5, 0, 0xb81d24],
+    ];
+    const bagInst = new THREE.InstancedMesh(bagGeo, bagMat, bagSpots.length);
+    bagInst.name = "Wave23_BlackFridayShoppingBags";
+    bagInst.receiveShadow = true;
+    const bDummy = new THREE.Object3D();
+    const bCol = new THREE.Color();
+    for (let i = 0; i < bagSpots.length; i++) {
+      const [bx, bz, ry, rz, hex] = bagSpots[i];
+      bDummy.position.set(bx, rz > 0.5 ? 0.10 : 0.22, bz);
+      bDummy.rotation.set(0, ry, rz);
+      bDummy.scale.set(0.92 + (i % 3) * 0.12, 0.9 + (i % 2) * 0.16, 0.95);
+      bDummy.updateMatrix();
+      bagInst.setMatrixAt(i, bDummy.matrix);
+      bagInst.setColorAt(i, bCol.setHex(hex));
+    }
+    bagInst.instanceMatrix.needsUpdate = true;
+    if (bagInst.instanceColor) bagInst.instanceColor.needsUpdate = true;
+    parent.add(bagInst);
+
+    const bulbGeo = new THREE.OctahedronGeometry(0.11, 0);
+    const bulbMat = new THREE.MeshStandardMaterial({ color: 0xffdf9a, emissive: 0xffc864, emissiveIntensity: 0.44, roughness: 0.25 });
+    const bulbPositions: [number, number, number][] = [];
+    for (let sIdx = 0; sIdx < 6; sIdx++) {
+      const a = (sIdx / 6) * Math.PI * 2 + 0.26;
+      for (let k = 0; k < 8; k++) {
+        const t = (k + 0.5) / 8;
+        const r = 5.2 + t * 14.5;
+        bulbPositions.push([Math.cos(a) * r, 8.65 - Math.sin(t * Math.PI) * 1.15, Math.sin(a) * r]);
+      }
+    }
+    for (let g = 0; g < 3; g++) {
+      const xBase = 28.5 + g * 7.2;
+      for (let k = 0; k < 6; k++) {
+        const t = k / 5;
+        bulbPositions.push([xBase + (t - 0.5) * 2.4, 5.95 - Math.sin(t * Math.PI) * 0.65, -5.8 + t * 11.6]);
+      }
+    }
+    const bulbInst = new THREE.InstancedMesh(bulbGeo, bulbMat, bulbPositions.length);
+    bulbInst.name = "Wave23_HolidayFestoonBulbs";
+    for (let i = 0; i < bulbPositions.length; i++) {
+      bDummy.position.set(bulbPositions[i][0], bulbPositions[i][1], bulbPositions[i][2]);
+      bDummy.rotation.set(0, i * 0.7, 0);
+      bDummy.scale.setScalar(1.0);
+      bDummy.updateMatrix();
+      bulbInst.setMatrixAt(i, bDummy.matrix);
+    }
+    bulbInst.instanceMatrix.needsUpdate = true;
+    parent.add(bulbInst);
+  }
   return { chunks: [...wingChunks, ...extChunks], flickerMats, beaconMats, propsReady };
 }

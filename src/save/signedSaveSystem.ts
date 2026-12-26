@@ -1,3 +1,4 @@
+import { readSignedSaveRaw, writeSignedSaveRaw } from "./androidSaveBridge";
 import type { SaveSlotData, SignedSaveEnvelope } from "../types";
 
 export const SAVE_VERSION = 3;
@@ -147,34 +148,22 @@ export class SignedSaveSystem {
       savedAt: new Date().toISOString(),
     };
     const env = await this.sign(normalized);
-    try {
-      localStorage.setItem(this.storageKey(data.playerId, data.slotType), JSON.stringify(env));
-      return { env, ok: true };
-    } catch {
-      return { env, ok: false };
-    }
+    const res = await writeSignedSaveRaw(data.playerId, data.slotType, JSON.stringify(env));
+    return { env, ok: res.ok };
   }
 
   public async loadSlot(
     playerId: string,
     slotType: "autosave" | "manual"
   ): Promise<{ ok: true; data: SaveSlotData } | { ok: false; error: string }> {
-    let raw: string | null = null;
-    try {
-      raw = localStorage.getItem(this.storageKey(playerId, slotType));
-    } catch {
-      return { ok: false, error: "STORAGE_UNAVAILABLE" };
-    }
-    if (!raw) return { ok: false, error: "SLOT_EMPTY" };
-    return this.importSaveJson(raw, playerId);
+    const res = await readSignedSaveRaw(playerId, slotType);
+    if (!res.ok || !res.rawJson) return { ok: false, error: res.error ?? "SLOT_EMPTY" };
+    return this.importSaveJson(res.rawJson, playerId);
   }
 
   public async exportSlotJson(playerId: string, slotType: "autosave" | "manual"): Promise<string | null> {
-    try {
-      return localStorage.getItem(this.storageKey(playerId, slotType));
-    } catch {
-      return null;
-    }
+    const res = await readSignedSaveRaw(playerId, slotType);
+    return res.ok ? res.rawJson : null;
   }
 
   public async importSaveJson(

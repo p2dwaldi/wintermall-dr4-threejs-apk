@@ -65,6 +65,21 @@ const HERO_WORKBENCH_IDS = [
 /**
  * 100% Zero-Touch, Zero-Vibration, Brand-Free, Zero-GC Controller UI for S23 Ultra (915x412) & Desktop.
  */
+
+// Wave 23 (Livia): Brand-Free 2-Column Controller Legend for Pause Menu (915x412 100-150% safe, 0 Touch, 0 Vibration)
+export const PAUSE_CONTROL_LEGEND = [
+  { key: "[Bewegen]", action: "Laufen / L3 Sprint" },
+  { key: "[Kamera]", action: "Umschauen / Rad-Wahl" },
+  { key: "[Leicht]", action: "Kombo-Schlag / Schnellslot" },
+  { key: "[Schwer]", action: "Wuchtschlag / Fahrzeug" },
+  { key: "[Ausweichen]", action: "Rolle (i-Frames) / Zurück" },
+  { key: "[Bestätigen]", action: "Sprung / Nutzen / Ramme" },
+  { key: "[Karte]", action: "2F-Karte / Raids (↓)" },
+  { key: "[Quickslot L/R]", action: "Item nutzen / wechseln" },
+  { key: "[Bumper L/R]", action: "Waffenrad / Nächste Waffe" },
+  { key: "[Menü]", action: "Pause & Rüstung / Items" },
+] as const;
+
 export class MallUI {
   private readonly root: HTMLElement;
   private readonly cb: MallUICallbacks;
@@ -305,6 +320,68 @@ export class MallUI {
         background: linear-gradient(90deg, rgba(168, 28, 36, 0.60), rgba(255, 210, 125, 0.24));
         border-color: #ffd27d; color: #fff8e8;
       }
+      .wm-pause-split {
+        display: grid;
+        grid-template-columns: 1.08fr 1fr;
+        gap: 0.65em;
+        align-items: start;
+      }
+      .wm-pause-split .wm-menu-list {
+        max-height: 54dvh;
+        overflow-y: auto;
+        gap: 0.24em;
+      }
+      .wm-pause-split .wm-item {
+        padding: 0.32em 0.58em;
+        font-size: 0.84em;
+      }
+      .wm-legend-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 0.20em;
+        padding: 0.42em 0.56em;
+        border-radius: 0.48em;
+        background: rgba(10, 14, 22, 0.78);
+        border: 1px solid rgba(245, 197, 66, 0.26);
+        pointer-events: none;
+      }
+      .wm-legend-hdr {
+        font-size: 0.74em;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #f5c542;
+        margin-bottom: 0.16em;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+        padding-bottom: 0.16em;
+      }
+      .wm-legend-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.45em;
+        font-size: 0.80em;
+        line-height: 1.22;
+        min-width: 0;
+      }
+      .wm-legend-key {
+        flex: 0 0 auto;
+        padding: 0.10em 0.38em;
+        border-radius: 0.28em;
+        background: rgba(245, 197, 66, 0.16);
+        border: 1px solid rgba(245, 197, 66, 0.45);
+        color: #f5c542;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .wm-legend-act {
+        color: #e6edf5;
+        text-align: right;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      @media (max-width: 640px) { .wm-pause-split { grid-template-columns: 1fr; } }
       .wm-hint {
         margin-top: 10px; font-size: 12px; color: #b7c2d6;
         display: flex; flex-wrap: wrap; gap: 8px 14px;
@@ -1213,7 +1290,10 @@ export class MallUI {
           <div class="wm-title">Pause & Ausrüstung · ${params.progress.ppScore.toLocaleString("de-CH")} PP</div>
           <div class="wm-subtitle">Spieler-ID: ${this.playerId} · [Bumper L/R] Tabs wechseln · 0 Touch · 0 Vibration</div>
           ${tabBar}
-          <div class="wm-menu-list">${listHtml}</div>
+          <div class="${this.pauseTab === "main" ? "wm-pause-split" : ""}">
+            <div class="wm-menu-list">${listHtml}</div>
+            ${this.pauseTab === "main" ? "<div class=\"wm-legend-grid\" aria-label=\"Steuerungslegende\"><div class=\"wm-legend-hdr\">Controller-Steuerung</div>" + PAUSE_CONTROL_LEGEND.map((item) => "<div class=\"wm-legend-row\"><span class=\"wm-legend-key\">" + item.key + "</span><span class=\"wm-legend-act\">" + item.action + "</span></div>").join("") + "</div>" : ""}
+          </div>
           <div class="wm-hint"><span>[Steuerkreuz ↑/↓] Wählen</span><span>[Bumper L/R] Tab</span><span>[Bestätigen]</span><span>[Zurück]</span></div>
         </div>
       `;

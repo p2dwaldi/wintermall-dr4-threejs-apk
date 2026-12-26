@@ -7,7 +7,7 @@ import { CircularMallWorld, WINGS } from "../world/CircularMallWorld";
 import { DR4GoreSystem } from "../vfx/dr4GoreSystem";
 import { applyFresnelRim } from "../render/fresnelRim";
 import { VolumetricFireEmitter } from "../vfx/volumetricFireVFX";
-import { ensureUV2, getContactShadowTexture, getPBRTextures } from "../world/proceduralTextures";
+import { ensureUV2, getContactShadowTexture, getPBRTextures, getCharacterMicroDetailBump } from "../world/proceduralTextures";
 
 export interface ZombieEntity {
   burnVfx?: VolumetricFireEmitter;
@@ -18,6 +18,8 @@ export interface ZombieEntity {
   isBoss: boolean;
   mesh: THREE.Group;
   glbNodes?: Partial<Record<"Torso" | "Head" | "ArmL" | "ArmR" | "LegL" | "LegR", THREE.Object3D>>;
+  glbRestQuats?: Partial<Record<"Torso" | "Head" | "ArmL" | "ArmR" | "LegL" | "LegR", THREE.Quaternion>>;
+  glbHasPosedArms?: boolean;
   position: THREE.Vector3;
   yaw: number;
   hp: number;
@@ -138,6 +140,8 @@ export class ZombieSystem {
   private readonly _mat = new THREE.Matrix4();
   private readonly _pos = new THREE.Vector3();
   private readonly _quat = new THREE.Quaternion();
+  private readonly _armQuat = new THREE.Quaternion();
+  private readonly _armEuler = new THREE.Euler();
   private readonly _scale = new THREE.Vector3();
   private readonly _zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   private readonly _killPos = new THREE.Vector3();
@@ -159,6 +163,7 @@ export class ZombieSystem {
     });
     this.contactShadows = new THREE.InstancedMesh(csGeo, csMat, this.maxEntities);
     this.contactShadows.frustumCulled = false;
+    this.contactShadows.visible = false; // Wave 23: unified into Luna's 1-DC ContactShadowPool
     scene.add(this.contactShadows);
 
     this.spawnInitialMallPopulation();
@@ -268,8 +273,9 @@ export class ZombieSystem {
             const cm = m.clone();
             const sm = cm as THREE.MeshStandardMaterial;
             if (sm.isMeshStandardMaterial) {
-              sm.envMapIntensity = 1.0;
-              applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.42 : 0.30, 2.4);
+              sm.envMapIntensity = 1.18;
+              if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.024; }
+              applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.38 : 0.28, 2.4);
               z.hitMaterials.push(sm);
             }
             if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
@@ -281,8 +287,9 @@ export class ZombieSystem {
           const cm = mesh.material.clone();
           const sm = cm as THREE.MeshStandardMaterial;
           if (sm.isMeshStandardMaterial) {
-            sm.envMapIntensity = 1.0;
-            applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.42 : 0.30, 2.4);
+            sm.envMapIntensity = 1.18;
+            if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.024; }
+            applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.38 : 0.28, 2.4);
             z.hitMaterials.push(sm);
           }
           if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
@@ -296,21 +303,15 @@ export class ZombieSystem {
       }
     });
 
-    // Distinct archetype limb poses (separate shoulder pivots -> zero mesh stretching!)
-    if (key === "evo_stalker") {
-      if (nodes.Torso) nodes.Torso.rotation.x = 0.24;
-      if (nodes.ArmL) nodes.ArmL.rotation.x = 1.08;
-      if (nodes.ArmR) nodes.ArmR.rotation.x = 1.08;
-    } else if (key === "boss_chef_gino") {
-      if (nodes.ArmL) nodes.ArmL.rotation.x = 0.62;
-      if (nodes.ArmR) nodes.ArmR.rotation.x = 1.18;
-    } else {
-      if (nodes.ArmL) nodes.ArmL.rotation.x = 0.88;
-      if (nodes.ArmR) nodes.ArmR.rotation.x = 0.88;
+    const restQuats: NonNullable<ZombieEntity["glbRestQuats"]> = {};
+    for (const k of ["Torso", "Head", "ArmL", "ArmR", "LegL", "LegR"] as const) {
+      if (nodes[k]) restQuats[k] = nodes[k]!.quaternion.clone();
     }
+    const armLQ = restQuats.ArmL;
+    z.glbHasPosedArms = Boolean(armLQ && (Math.abs(armLQ.x) > 0.12 || Math.abs(armLQ.y) > 0.12 || Math.abs(armLQ.z) > 0.12));
+    z.glbRestQuats = restQuats;
 
     z.mesh.add(clone);
-    // Boss GLB is already 2.15m tall; normalize scale nicely
     z.mesh.scale.setScalar(z.isBoss ? 1.0 : spec.scale);
     z.glbNodes = nodes;
   }
@@ -636,7 +637,7 @@ export class ZombieSystem {
     z: ZombieEntity,
     dirX: number,
     dirZ: number,
-    kind: "light" | "heavy" | "finisher" | "boss" | "snowplow" | "lawnmower",
+    kind: "light" | "heavy" | "finisher" | "boss" | "snowplow" | "lawnmower" | "security_cart",
     doBowling = false
   ): void {
     const len = Math.hypot(dirX, dirZ) || 1;
@@ -651,6 +652,8 @@ export class ZombieSystem {
       v0 = 10.5; drag = 3.1; vy = 3.2; pitch = 0.48; roll = 0.32;
     } else if (kind === "snowplow") {
       v0 = 11.0; drag = 3.0; vy = 4.2; pitch = 0.52; roll = 0.35;
+    } else if (kind === "security_cart") {
+      v0 = 9.2; drag = 3.4; vy = 2.6; pitch = 0.44; roll = 0.28;
     } else if (kind === "lawnmower") {
       v0 = 6.5; drag = 4.2; vy = 0.8; pitch = 0.30; roll = 0.22;
     }
@@ -1186,16 +1189,20 @@ export class ZombieSystem {
       z.mesh.rotation.y = z.yaw;
       z.mesh.rotation.z = z.staggerTimer > 0 ? 0.22 : Math.sin(z.walkPhase) * 0.06;
 
-      // Live sinusoidal walk stride, shambling torso sway & attack/cleaver arm lunge on GLB limbs (Zero-GC!)
+      // Wave 23: Organic Gritty Hunched Asymmetric Zombie Posture (Zero stiff T-pose, Zero-GC!)
       if (z.glbNodes && z.mesh.visible) {
         const n = z.glbNodes;
+        const seed = (z.id * 1.6180339) % 1;
+        const seed2 = (z.id * 2.7182818) % 1;
+        const asym = seed > 0.5 ? 1 : -1;
+        const breath = Math.sin(this.elapsedTime * (2.1 + seed * 0.8) + z.id) * 0.04;
         const stride = Math.sin(z.walkPhase);
+        const limpStride = Math.sin(z.walkPhase + 0.32 * asym);
         const sway = Math.cos(z.walkPhase * 0.5);
         const lunge = z.attackCooldown > 0.75 ? Math.sin(((z.attackCooldown - 0.75) / 0.7) * Math.PI) : 0;
         const isStalker = z.archetype === "evo";
         const isChef = z.archetype === "food_chef";
-        if (n.LegL) n.LegL.rotation.x = stride * (isStalker ? 0.55 : 0.42);
-        if (n.LegR) n.LegR.rotation.x = -stride * (isStalker ? 0.55 : 0.42);
+
         let kPitch = 0;
         let kRoll = 0;
         if (z.knockAge < 0.42) {
@@ -1209,22 +1216,62 @@ export class ZombieSystem {
             kRoll = Math.sin(z.knockAge * 28) * 0.14 * (1 - u);
           }
         }
+
+        const rq = z.glbRestQuats;
+        if (n.LegL) {
+          if (rq?.LegL && Math.abs(rq.LegL.x) > 0.5) {
+            n.LegL.quaternion.copy(rq.LegL);
+            n.LegL.rotateX(stride * (isStalker ? 0.52 : 0.36));
+          } else {
+            n.LegL.rotation.set(stride * (isStalker ? 0.52 : 0.38), 0, 0.04 * asym);
+          }
+        }
+        if (n.LegR) {
+          if (rq?.LegR && Math.abs(rq.LegR.x) > 0.5) {
+            n.LegR.quaternion.copy(rq.LegR);
+            n.LegR.rotateX(-limpStride * (isStalker ? 0.48 : 0.28));
+          } else {
+            n.LegR.rotation.set(-limpStride * (isStalker ? 0.48 : 0.30), 0, -0.04 * asym);
+          }
+        }
+
+        const hunch = (isStalker ? 0.32 : z.isBoss ? 0.22 : 0.19 + seed * 0.12) + lunge * 0.22 + breath;
         if (n.Torso) {
-          n.Torso.rotation.x = (isStalker ? 0.24 : 0.08) + lunge * 0.24 + kPitch;
-          n.Torso.rotation.z = sway * 0.08 + kRoll;
+          n.Torso.rotation.set(
+            -hunch - kPitch,
+            asym * (0.08 + seed2 * 0.09) + sway * 0.06,
+            sway * 0.09 + asym * 0.05 + kRoll
+          );
         }
         if (n.Head) {
-          n.Head.rotation.z = -sway * 0.12 - kRoll * 0.85;
-          n.Head.rotation.x = Math.sin(z.walkPhase * 0.5) * 0.06 + kPitch * 0.5;
+          n.Head.rotation.set(
+            hunch * 0.48 + Math.sin(z.walkPhase * 0.5) * 0.06 + kPitch * 0.45,
+            -asym * (0.06 + seed * 0.08),
+            asym * (0.08 + seed2 * 0.06) - sway * 0.10 - kRoll * 0.8
+          );
         }
-        if (n.ArmL) {
-          const baseL = isStalker ? 1.08 : isChef ? 0.62 : 0.88;
-          n.ArmL.rotation.x = baseL - stride * 0.22 + lunge * 0.55;
+
+        if (z.glbHasPosedArms && rq?.ArmL && rq?.ArmR) {
+          // Premultiply in Torso parent space so Z lowers arms from T-pose & Y reaches forward cleanly!
+          if (n.ArmL) {
+            this._armEuler.set(0.10, 0.52 + lunge * 0.40 - stride * 0.14, -0.82 - seed * 0.16);
+            this._armQuat.setFromEuler(this._armEuler);
+            n.ArmL.quaternion.copy(this._armQuat).multiply(rq.ArmL);
+          }
+          if (n.ArmR) {
+            this._armEuler.set(-0.08, -0.78 - lunge * (isChef ? 0.62 : 0.48) + stride * 0.16, 0.72 + seed2 * 0.16);
+            this._armQuat.setFromEuler(this._armEuler);
+            n.ArmR.quaternion.copy(this._armQuat).multiply(rq.ArmR);
+          }
+        } else {
+          const dropL = isStalker ? -0.58 : z.isBoss ? -0.78 : -0.72 - seed * 0.28;
+          const dropR = isStalker ? -0.66 : z.isBoss ? -0.70 : -0.64 - seed2 * 0.30;
+          const reachL = (isStalker ? 0.92 : z.isBoss ? 0.62 : 0.52 + seed * 0.34) - stride * 0.18 + lunge * 0.42;
+          const reachR = (isStalker ? 0.82 : z.isBoss ? 0.84 : 0.68 + seed2 * 0.28) + stride * 0.20 + lunge * 0.55;
+          if (n.ArmL) n.ArmL.rotation.set(0.14 + breath * 1.5, reachL, dropL + sway * 0.06);
+          if (n.ArmR) n.ArmR.rotation.set(-0.12 - breath * 1.5, -reachR, -dropR - sway * 0.06);
         }
-        if (n.ArmR) {
-          const baseR = isStalker ? 1.08 : isChef ? 1.18 : 0.88;
-          n.ArmR.rotation.x = baseR + stride * 0.22 + lunge * (isChef ? 0.95 : 0.68);
-        }
+
         if (this.gmFunToys.danceWave) {
           const dance = Math.sin(this.elapsedTime * 7.5 + z.id);
           if (n.ArmL) n.ArmL.rotation.z = 0.6 + dance * 0.55;

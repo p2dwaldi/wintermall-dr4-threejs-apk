@@ -9,6 +9,8 @@ import type { GMChaosToysState,
   ZoneId,
 } from "./types";
 import { createMallProceduralHDRI } from "./render/ProceduralHDRI";
+import { ContactShadowPool } from "./render/contactShadowPool";
+import { MeleeMagnetism } from "./entities/meleeMagnetism";
 import { AAAPostPipeline } from "./render/AAAPostPipeline";
 import { CircularMallWorld, OG1_HEIGHT } from "./world/CircularMallWorld";
 import { WORKBENCH_POSITIONS } from "./world/Wave5WorldExpansion";
@@ -49,7 +51,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 0.96;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 appEl.appendChild(renderer.domElement);
 
@@ -65,6 +67,7 @@ renderer.domElement.addEventListener("webglcontextrestored", () => {
 
 const scene = new THREE.Scene();
 scene.environment = createMallProceduralHDRI(renderer).envMap;
+(scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 1.15;
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 260);
 
@@ -89,6 +92,8 @@ const gear = new ForbiddenGearManager();
 const sceneTransitions = new SceneTransitionSystem();
 sceneTransitions.attachAtmosphere(scene);
 const vehicles = new VehicleSystem(scene);
+const contactShadowPool = new ContactShadowPool(scene, 128);
+const meleeMagnet = new MeleeMagnetism();
 
 // Wave 19 Yara GM Chaos Toys (runtime-only, NEVER persisted in SaveSlotData!)
 const gmChaosToys: GMChaosToysState = {
@@ -1150,6 +1155,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       // Wave 13: Active Vehicle driving/pushing update
       let pRes: ReturnType<typeof player.update>;
       if (vehicles.activeVehicle) {
+        meleeMagnet.cancel();
         player.root.visible = false;
         const vRes = vehicles.update(simDt, state, world, camera, player.position, zombies, gore, cheats.oneHitKill);
         audio.setMowerEngineActive(vRes.kind === "lawnmower", vRes.speedKmh / 24);
@@ -1163,12 +1169,23 @@ function stepFrame(dtRaw: number, skipInput = false): void {
           progress.ppScore += vRes.ppBonus;
           progress.totalKills += vRes.kills;
           minigames.recordMowerKill(vRes.kills);
-          ui.spawnPopup(`+${vRes.ppBonus} PP (${vRes.kind === "snowplow" ? "PFLUG-RAMME" : "MAEHWERK"} ×${vRes.kills})`, "#ffd27d");
+          ui.spawnPopup(`+${vRes.ppBonus} PP (${vRes.kind === "snowplow" ? "PFLUG-RAMME" : vRes.kind === "security_cart" ? "SECURITY-RAMME" : "MAEHWERK"} ×${vRes.kills})`, "#ffd27d");
         }
         pRes = { attackTrigger: null, actionBlurBoost: vRes.speedKmh > 25 ? 0.35 : 0 };
       } else {
         audio.setMowerEngineActive(false, 0);
         player.root.visible = true;
+        const canMagnet = !wheelActive && player.dodgeTimer <= 0 && !minigames.activeId;
+        if (canMagnet && (effectiveInput.lightAttackPressed || effectiveInput.heavyAttackPressed)) {
+          const hasStick = Math.abs(effectiveInput.moveX) > 0.1 || Math.abs(effectiveInput.moveY) > 0.1;
+          const aimYaw = hasStick ? Math.atan2(effectiveInput.moveX, -effectiveInput.moveY) + player.cameraYaw : player.yaw;
+          meleeMagnet.tryAcquire("on_foot", player.position.x, player.position.z, aimYaw, zombies.entities);
+        }
+        if (!canMagnet) {
+          meleeMagnet.cancel();
+        } else {
+          meleeMagnet.step(simDt, "on_foot", player.position, () => player.yaw, (y) => { player.yaw = y; });
+        }
         pRes = player.update(simDt, effectiveInput, world, camera, activeWeapon, cheats.speedBoost || safehouse.warmedUpTimer > 0);
       }
       actionBlurBoost = pRes.actionBlurBoost;
@@ -1321,6 +1338,28 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   }
 
   world.update(elapsedSec, player.position);
+  // Wave 23 (Luna): Unified 1-DC Instanced Contact Shadow Pool
+  contactShadowPool.beginFrame();
+  if (player.root.visible) {
+    contactShadowPool.addDisc(player.position.x, player.position.y, player.position.z, 0.85, 0.85);
+  }
+  if (anaCompanion.root.visible) {
+    contactShadowPool.addDisc(anaCompanion.position.x, anaCompanion.position.y, anaCompanion.position.z, 0.82, 0.82);
+  }
+  for (let zi = 0; zi < zombies.entities.length; zi++) {
+    const z = zombies.entities[zi];
+    if (!z.alive || !z.mesh.visible) continue;
+    const r = z.isBoss ? 1.35 : 0.80;
+    contactShadowPool.addDisc(z.position.x, z.position.y, z.position.z, r, r);
+  }
+  for (let vi = 0; vi < vehicles.vehicles.length; vi++) {
+    const v = vehicles.vehicles[vi];
+    if (!v.group.visible) continue;
+    const rx = v.kind === "snowplow" ? 1.75 : v.kind === "security_cart" ? 1.15 : 0.72;
+    const rz = v.kind === "snowplow" ? 2.85 : v.kind === "security_cart" ? 1.85 : 0.85;
+    contactShadowPool.addDisc(v.pos.x, v.pos.y, v.pos.z, rx, rz, v.yaw);
+  }
+  contactShadowPool.endFrame();
   gore.update(simDt, camera.position, (detPos, detElem) => {
     const zoneNow = world.getZoneAt(detPos.x, detPos.z);
     const activeWeapon = COMBO_WEAPONS[weaponIndex];
@@ -2258,6 +2297,121 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       }
       showcaseCamLock = { pos: new THREE.Vector3(31.2, 2.15, 4.35), look: new THREE.Vector3(34.8, 1.15, 0.35) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w23_atrium_leap") {
+      // Wave 23 Panel 1: Atrium Graphics Leap — HDR-PMREM, Hero & Contact Shadows, Mila Gift Pyramids, Organic Hunched Zombies, Hank + Ana, Rich Mall Density!
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0; // Flammenschwert
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(6.8, 0, 9.6), -Math.PI * 0.72);
+      anaCompanion.applySaveState({ unlocked: true, active: true, questStage: 3 });
+      anaCompanion.position.set(8.6, 0, 9.2);
+      anaCompanion.yaw = -Math.PI * 0.78;
+      anaCompanion.root.position.copy(anaCompanion.position);
+      anaCompanion.root.visible = true;
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      // Place a lively organic crowd of 6 hunched zombies across the Atrium floor!
+      const crowdSpots: [number, number, number][] = [
+        [2.4, 7.2, 0.75], [4.2, 5.2, 0.55], [0.8, 8.8, 1.15],
+        [-2.2, 6.4, 0.92], [5.8, 3.8, 0.15], [-3.8, 9.4, 1.35],
+      ];
+      let placed = 0;
+      for (const z of zombies.entities) {
+        if (!z.alive || z.isBoss) continue;
+        if (placed >= crowdSpots.length) break;
+        const [cx, cz, cyaw] = crowdSpots[placed++];
+        z.zone = "atrium";
+        z.position.set(cx, 0, cz);
+        z.yaw = cyaw;
+        z.walkPhase = placed * 1.1;
+        z.mesh.position.copy(z.position);
+        z.mesh.rotation.y = z.yaw;
+        z.mesh.visible = true;
+      }
+      showcaseCamLock = { pos: new THREE.Vector3(10.6, 2.55, 14.2), look: new THREE.Vector3(2.4, 1.35, 3.8) };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w23_arch_security_cart") {
+      // Wave 23 Panel 2: Mila WINTERMALL BLACKEST FRIDAY Entrance Arch + Lena Drivable Security Cart!
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(-1.8, 0, 58.6), Math.PI - 0.12);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("parking_lot");
+      // Make sure Security Cart is visible and framed right in front of the Entrance Arch
+      const cart = vehicles.vehicles.find((v) => v.kind === "security_cart");
+      if (cart) {
+        cart.pos.set(2.4, 0, 55.6);
+        cart.yaw = Math.PI - 0.42;
+        cart.group.position.copy(cart.pos);
+        cart.group.rotation.y = cart.yaw;
+        cart.group.visible = true;
+      }
+      // Add 3 lively hunched zombies near the parking approach
+      const pSpots: [number, number, number][] = [[-4.2, 54.4, 0.3], [5.4, 54.8, -0.4], [-1.2, 50.2, 0.1]];
+      let pi = 0;
+      for (const z of zombies.entities) {
+        if (!z.alive || z.isBoss) continue;
+        if (pi >= pSpots.length) break;
+        const [px, pz, pyaw] = pSpots[pi++];
+        z.zone = "parking_lot";
+        z.position.set(px, 0, pz);
+        z.yaw = pyaw;
+        z.mesh.position.copy(z.position);
+        z.mesh.rotation.y = z.yaw;
+        z.mesh.visible = true;
+      }
+      showcaseCamLock = { pos: new THREE.Vector3(-1.2, 2.55, 62.6), look: new THREE.Vector3(0.4, 1.85, 51.8) };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w23_foodcourt_chef_gino") {
+      // Wave 23 Panel 3: Food Court Block-Kill (Brushed Steel Hoods, Woven Linen Tables, Brushed Steel Bin) + Finja AAA Chef Gino Boss!
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(-28.4, 0, 2.8), -Math.PI * 0.72);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("food_court");
+      let gino = zombies.entities.find((z) => z.alive && z.archetype === "food_chef" && z.isBoss);
+      if (!gino) gino = zombies.spawnZombie("food_chef", "food_court", new THREE.Vector3(-33.4, 0, -2.5), "Chefkoch «Flammen-Gino»") ?? undefined;
+      if (gino) {
+        gino.zone = "food_court";
+        gino.isBoss = true;
+        gino.position.set(-33.4, 0, -2.5);
+        gino.yaw = 0.28;
+        gino.mesh.position.copy(gino.position);
+        gino.mesh.rotation.y = gino.yaw;
+        gino.mesh.visible = true;
+      }
+      // 3 extra hunched zombies around the Food Court bistro tables
+      const fcSpots: [number, number, number][] = [[-36.5, -1.2, 1.2], [-30.4, -2.6, -0.5], [-38.2, 1.8, 0.8]];
+      let fi = 0;
+      for (const z of zombies.entities) {
+        if (!z.alive || z.isBoss) continue;
+        if (fi >= fcSpots.length) break;
+        const [fx, fz, fyaw] = fcSpots[fi++];
+        z.zone = "food_court";
+        z.position.set(fx, 0, fz);
+        z.yaw = fyaw;
+        z.mesh.position.copy(z.position);
+        z.mesh.rotation.y = z.yaw;
+        z.mesh.visible = true;
+      }
+      showcaseCamLock = { pos: new THREE.Vector3(-32.8, 2.10, 2.4), look: new THREE.Vector3(-33.6, 1.05, -4.4) };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w23_s23_pause_legend_150") {
+      // Wave 23 Panel 4: S23 Ultra 915x412 Pause Menu Brand-Free Controller Legend + 150% HUD Scale Proof!
+      ui.applyScale(150);
+      ui.setMode("playing");
+      player.teleport(new THREE.Vector3(-3.2, 0, 12.2), Math.PI * 0.95);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      showcaseCamLock = null;
+      for (let i = 0; i < 4; i++) stepFrame(0.016, true);
+      ui.setMode("pause");
+      for (let i = 0; i < 4; i++) stepFrame(0.016, true);
     } else if (angle === "w22_atrium_glow_vfx") {
       // Wave 22 Panel 1: Atrium & Storefront Glow + Mila Stone/Oak Planter Bench + Closed-Fist Hank + SlashFX & Ember Brand!
       ui.applyScale(100);

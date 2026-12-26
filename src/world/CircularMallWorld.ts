@@ -121,16 +121,16 @@ export class CircularMallWorld {
     this.dirLight = new THREE.DirectionalLight(0xffcf94, 1.38);
     this.dirLight.position.set(16, 32, 12);
     this.dirLight.castShadow = true;
-    const shadowRes = isMobile ? 512 : 1024;
+    const shadowRes = isMobile ? 1024 : 2048;
     this.dirLight.shadow.mapSize.set(shadowRes, shadowRes);
-    this.dirLight.shadow.camera.near = 4;
-    this.dirLight.shadow.camera.far = 68;
+    this.dirLight.shadow.camera.near = 2;
+    this.dirLight.shadow.camera.far = 85;
     const d = 24;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.0005;
+    this.dirLight.shadow.bias = -0.0003;
     this.dirLight.shadow.normalBias = 0.025;
     this.group.add(this.dirLight);
     this.group.add(this.dirLight.target);
@@ -658,32 +658,7 @@ export class CircularMallWorld {
     }
     this.group.add(this.fairyMesh);
 
-    // Scattered Holiday Gift Piles around the planter (InstancedMesh = 1 DrawCall)
-    const giftMat = this.makePBRMat("giftWrap", 1, 1, {
-      roughness: 0.45,
-      clearcoat: 0.25,
-      envMapIntensity: 1.1
-    });
-    const giftGeo = ensureUV2(new THREE.BoxGeometry(0.75, 0.58, 0.75));
-    const giftCount = 26;
-    const giftInst = new THREE.InstancedMesh(giftGeo, giftMat, giftCount);
-    for (let i = 0; i < giftCount; i++) {
-      const a = (i / giftCount) * Math.PI * 2 + (i % 3) * 0.15;
-      const r = 4.9 + (i % 4) * 0.55;
-      const sx = 0.7 + (i % 3) * 0.35;
-      const sy = 0.65 + ((i + 1) % 3) * 0.38;
-      const sz = 0.7 + ((i + 2) % 3) * 0.3;
-      const gx = Math.cos(a) * r;
-      const gz = Math.sin(a) * r;
-      dummy.position.set(gx, sy * 0.29, gz);
-      dummy.rotation.set(0, a * 1.7, 0);
-      dummy.scale.set(sx, sy, sz);
-      dummy.updateMatrix();
-      giftInst.setMatrixAt(i, dummy.matrix);
-      this.contactShadowInstances.push({ x: gx, y: 0.02, z: gz, sx: sx * 1.1, sz: sz * 1.1 });
-    }
-    giftInst.receiveShadow = true;
-    this.group.add(giftInst);
+    // Wave 23: Plain procedural gift cubes replaced by Mila's AAA prop_holiday_gift_display_pyramid.glb
   }
 
   private buildVolumetricLightShafts(): void {
@@ -1903,9 +1878,12 @@ export class CircularMallWorld {
   }
 
   public update(elapsed: number, playerPos: THREE.Vector3): void {
-    // Keep tight DirectionalLight shadow frustum centered on player for crisp shadows
-    this.dirLight.target.position.set(playerPos.x, 0, playerPos.z);
-    this.dirLight.position.set(playerPos.x + 14, 30, playerPos.z + 10);
+    // Wave 23 (Luna): Texel-snapped Hero-Following Shadow Frustum (+-24m, zero shadow swimming!)
+    const texelSize = 48 / this.dirLight.shadow.mapSize.x;
+    const sx = Math.round(playerPos.x / texelSize) * texelSize;
+    const sz = Math.round(playerPos.z / texelSize) * texelSize;
+    this.dirLight.target.position.set(sx, 0, sz);
+    this.dirLight.position.set(sx + 18, 34, sz + 14);
     this.dirLight.target.updateMatrixWorld();
 
     // Soft cold winter moonlight fill outdoors (Parking Lot / Film Backlot / Holiday Market) without extra lights

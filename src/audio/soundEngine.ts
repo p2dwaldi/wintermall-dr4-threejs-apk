@@ -821,7 +821,7 @@ export class SoundEngine {
   }
 
   /** Wave 14 (Damira): Zero-GC WebAudio Crunch (Sub-Thump 110->36Hz + Wet Crunch 900-2200Hz + Metal Scrape 2.8-4.5kHz). */
-  public playCrunchImpact(kind: "light" | "heavy" | "finisher" | "snowplow" | "lawnmower"): void {
+  public playCrunchImpact(kind: "light" | "heavy" | "finisher" | "snowplow" | "lawnmower" | "security_cart"): void {
     if (!this.ctx || !this.sfxBus || !this.noiseBuffer || this.muted) return;
     const nowMs = performance.now();
     if (nowMs - this.crunchLastMs < 45) return; // 45ms voice-steal gate
