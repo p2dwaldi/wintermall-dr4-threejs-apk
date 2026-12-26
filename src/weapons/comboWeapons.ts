@@ -327,7 +327,55 @@ export const COMBO_WEAPONS: WeaponDef[] = [
     accentColor: 0x7ae7ff,
     length: 1.42,
     description: "Schockgefrier-Vorschlaghammer gegen Bosse."
-  }
+  },
+  {
+    id: "grav_baton_area51",
+    name: "Grav-Schlagstock (Area 51)",
+    category: "elemental",
+    damage: 50,
+    heavyDamage: 92,
+    range: 2.9,
+    arcDeg: 130,
+    cooldown: 0.35,
+    maxDurability: 145,
+    element: "electric",
+    color: 0x3b8ec2,
+    accentColor: 0x5ce1ff,
+    length: 1.17,
+    description: "Sektor-51 Plasma-Schlagstock mit Hochspannungs-Spulen — elektrisiert Horden im Sekundentakt."
+  },
+  {
+    id: "quartz_saber",
+    name: "Quarzkristall-Saebel",
+    category: "elemental",
+    damage: 49,
+    heavyDamage: 90,
+    range: 3.1,
+    arcDeg: 135,
+    cooldown: 0.34,
+    maxDurability: 140,
+    element: "ice",
+    color: 0x8ac4f2,
+    accentColor: 0xb8e6ff,
+    length: 1.52,
+    description: "Geschliffener Kristall-Saebel aus dem Juwelier — schneidet eiskalt durch jede Festtags-Horde."
+  },
+  {
+    id: "goldbar_hammer",
+    name: "Goldbarren-Hammer",
+    category: "heavy",
+    damage: 64,
+    heavyDamage: 118,
+    range: 2.9,
+    arcDeg: 135,
+    cooldown: 0.42,
+    maxDurability: 160,
+    element: "none",
+    color: 0xd4af37,
+    accentColor: 0xffd27d,
+    length: 1.44,
+    description: "Massiver Tresor-Hammer aus gestapelten Goldbarren — brachialer Wucht-Schlag ohne Gnade."
+  },
 ];
 
 /**
@@ -355,6 +403,9 @@ const HERO_WEAPON_URLS: Record<string, string> = {
   butcher_cleaver: "./models/weapons/butcher_cleaver.glb",
   riot_baton_shock: "./models/weapons/riot_baton_shock.glb",
   rebar_maul: "./models/weapons/rebar_maul.glb",
+  grav_baton_area51: "./models/weapons/grav_baton_area51.glb",
+  quartz_saber: "./models/weapons/quartz_saber.glb",
+  goldbar_hammer: "./models/weapons/goldbar_hammer.glb",
 };
 
 const heroWeaponTemplates = new Map<string, THREE.Group>();

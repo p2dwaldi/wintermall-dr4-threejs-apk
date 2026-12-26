@@ -168,10 +168,30 @@ export function buildWave12Expansion(parent: THREE.Group): Wave12ExpansionHandle
   interface PlacementSpec {
     url: string;
     target: THREE.Group;
+    cullRadius?: number;
     instances: { pos: [number, number, number]; ry: number; scale?: number }[];
   }
 
   const placements: PlacementSpec[] = [
+    // Wave 14: Mila's 3 Forbidden-Shop Hero Displays (30m indoor distance culling!)
+    {
+      url: "./models/props/shop_area51_ufo_display.glb",
+      target: interiorGroup,
+      cullRadius: 30,
+      instances: [{ pos: [36.5, 0, -4.3], ry: 0, scale: 0.92 }],
+    },
+    {
+      url: "./models/props/shop_crystal_cave_showcase.glb",
+      target: interiorGroup,
+      cullRadius: 30,
+      instances: [{ pos: [4.3, 0, -37.5], ry: -Math.PI / 2, scale: 0.92 }],
+    },
+    {
+      url: "./models/props/shop_terracotta_warrior_stand.glb",
+      target: interiorGroup,
+      cullRadius: 30,
+      instances: [{ pos: [29.0, 0, -22.6], ry: -Math.PI / 4, scale: 0.92 }],
+    },
     // Mila's 4 Interior Hero Props (walkways 100% clear)
     {
       url: "./models/props/mall_santa_throne_display.glb",
@@ -256,7 +276,7 @@ export function buildWave12Expansion(parent: THREE.Group): Wave12ExpansionHandle
               clone.scale.set(sc, sc, sc);
               spec.target.add(clone);
               if (spec.target === interiorGroup) {
-                culledInteriorItems.push({ obj: clone, x: inst.pos[0], z: inst.pos[2], radius: 17 });
+                culledInteriorItems.push({ obj: clone, x: inst.pos[0], z: inst.pos[2], radius: spec.cullRadius ?? 17 });
               }
             }
             resolve(true);

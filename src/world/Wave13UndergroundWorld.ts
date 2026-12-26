@@ -255,13 +255,14 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
   const snowPbr = getPBRTextures("snowyAsphalt", 6, 6);
 
   const ugFloorMat = new THREE.MeshStandardMaterial({
-    color: 0x4b5159,
+    color: 0x6f7986,
     map: concretePbr.map,
     aoMap: concretePbr.aoMap,
     normalMap: concretePbr.normalMap,
     roughnessMap: concretePbr.roughnessMap,
-    roughness: 0.78,
-    metalness: 0.02,
+    roughness: 0.66,
+    metalness: 0.04,
+    envMapIntensity: 1.18,
   });
 
   const ugCeilingMat = new THREE.MeshStandardMaterial({
@@ -271,12 +272,13 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
   });
 
   const ugWallMat = new THREE.MeshStandardMaterial({
-    color: 0x3b414a,
+    color: 0x56606e,
     map: concretePbr.map,
     aoMap: concretePbr.aoMap,
     normalMap: concretePbr.normalMap,
-    roughness: 0.82,
-    metalness: 0.04,
+    roughness: 0.76,
+    metalness: 0.05,
+    envMapIntensity: 1.05,
   });
 
   const hazardMat = new THREE.MeshStandardMaterial({

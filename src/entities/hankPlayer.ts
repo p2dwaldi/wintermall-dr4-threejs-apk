@@ -42,6 +42,24 @@ export class HankPlayer {
   private dodgeDirX = 0;
   private dodgeDirZ = 1;
 
+  public get swingSide(): number {
+    return this.comboStep % 2 === 0 ? 1 : -1;
+  }
+
+  public isSwinging(): boolean {
+    return this.attackTimer > 0;
+  }
+
+  /** Zero-GC world-space weapon base & tip sampling for Wave 14 elemental ribbon trail. */
+  public getWeaponWorldSegment(outBase: THREE.Vector3, outTip: THREE.Vector3, weaponLen: number): boolean {
+    const src = this.currentWeaponMesh ?? this.weaponSocket;
+    if (!src) return false;
+    src.updateWorldMatrix(true, false);
+    outBase.set(0, 0.12, 0).applyMatrix4(src.matrixWorld);
+    outTip.set(0, Math.max(0.9, weaponLen), 0).applyMatrix4(src.matrixWorld);
+    return true;
+  }
+
   public addCameraPunch(strength: number): void {
     this.cameraPunch = Math.min(0.42, Math.max(this.cameraPunch, strength));
   }
@@ -557,12 +575,7 @@ export class HankPlayer {
     );
 
     world.resolveCollision(this._desiredCam, 0.55);
-    if (this.cameraPunch > 0.005) {
-      const px = Math.sin(this.elapsedTime * 55) * this.cameraPunch * 0.35;
-      const py = Math.cos(this.elapsedTime * 48) * this.cameraPunch * 0.25;
-      this._desiredCam.x += px;
-      this._desiredCam.y += py;
-    }
+    // Wave 14: Directional 2nd-order spring camera punch runs AFTER player.update on baseDt in main.ts (zero vibration!)
     camera.position.copy(this._desiredCam);
     camera.lookAt(this._targetLook.x, this._targetLook.y + 0.15, this._targetLook.z);
 

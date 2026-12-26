@@ -19,7 +19,7 @@ import { ATRIUM_RADIUS, MALL_SHOPS, STAIR_RAMPS, WINGS } from "../world/Circular
 import { WORKBENCH_POSITIONS } from "../world/Wave5WorldExpansion";
 import { ARMOR_SETS, CONSUMABLE_ITEMS, ForbiddenGearManager } from "../gameplay/forbiddenGearSystem";
 
-export type UIMode = "start" | "playing" | "pause" | "map" | "raids" | "gm" | "workbench";
+export type UIMode = "start" | "playing" | "pause" | "map" | "raids" | "gm" | "workbench" | "defeated";
 
 export interface MallUICallbacks {
   onStartNew: () => void;
@@ -46,6 +46,7 @@ export interface MallUICallbacks {
   onBuyConsumable: (id: ConsumableItemId) => void;
   onUseConsumable: (id: ConsumableItemId) => void;
   onGMFunToyAction: (action: string) => void;
+  onRespawnShelter: () => void;
 }
 
 const GM_AUTHORIZED_PLAYER = "sandro_walder";
@@ -704,6 +705,12 @@ export class MallUI {
       if (input.raidTogglePressed || input.menuBackPressed || input.pauseTogglePressed) { this.setMode("playing"); return true; }
       return true;
     }
+    if (this.mode === "defeated") {
+      if (input.menuConfirmPressed) {
+        this.cb.onRespawnShelter();
+      }
+      return true;
+    }
 
     const len = this.getMenuLength();
     if (input.menuUpPressed) { this.menuIndex = (this.menuIndex - 1 + len) % len; this.lastOverlaySignature = ""; }
@@ -1066,12 +1073,22 @@ export class MallUI {
       this.overlayEl.innerHTML = `
         <div class="wm-panel">
           <div class="wm-title">Wintermall: Blackest Friday</div>
-          <div class="wm-subtitle">3-Ebenen-Megaplex · UG + EG + OG1 · 20 Kombiwaffen · 100% Controller-Only · Zero-Touch</div>
+          <div class="wm-subtitle">3-Ebenen-Megaplex · UG + EG + OG1 · 23 Kombiwaffen · 100% Controller-Only · Zero-Touch</div>
           <div class="wm-menu-list">
             ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "[Bestätigen]" : ""}</span></div>`).join("")}
           </div>
           <div class="wm-hint">
             ${BRAND_FREE_CONTROLS.map(c => `<span><strong style="color:#ffd27d">${c.key}</strong> ${c.action}</span>`).join("")}
+          </div>
+        </div>
+      `;
+    } else if (this.mode === "defeated") {
+      this.overlayEl.innerHTML = `
+        <div class="wm-panel" style="border-color:rgba(217,38,56,0.75);max-width:460px;">
+          <div class="wm-title" style="color:#ff6b78;">AUSSER GEFECHT</div>
+          <div class="wm-subtitle">Die Horde hat dich überrannt — dein Rüstungsset &amp; deine Vorräte warten im Sicherheits-Schutzraum.</div>
+          <div class="wm-menu-list">
+            <div class="wm-item active"><span>Neustart im Schutzraum (100% HP)</span><span>[Bestätigen]</span></div>
           </div>
         </div>
       `;

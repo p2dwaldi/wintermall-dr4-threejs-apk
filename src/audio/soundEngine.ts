@@ -9,6 +9,10 @@ export class SoundEngine {
   private hordeGain: GainNode | null = null;
   private hordeOsc: OscillatorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private crunchLastMs = 0;
+  private mowerOsc: OscillatorNode | null = null;
+  private mowerGain: GainNode | null = null;
+  private mowerBaseFreq = 78;
   private muted = false;
   private ambientTimer: number | null = null;
   private paTimer: number | null = null;
@@ -67,6 +71,7 @@ export class SoundEngine {
 
         this.startAmbient();
         this.initHordeDrone();
+        this.initMowerEngine();
       }
       if (this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => {});
@@ -424,5 +429,94 @@ export class SoundEngine {
     if (this.ambientTimer !== null) clearInterval(this.ambientTimer);
     if (this.paTimer !== null) clearInterval(this.paTimer);
     this.ctx?.close().catch(() => {});
+  }
+
+  private initMowerEngine(): void {
+    if (!this.ctx || !this.sfxBus) return;
+    const osc = this.ctx.createOscillator();
+    const filt = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.value = this.mowerBaseFreq;
+    filt.type = "bandpass";
+    filt.frequency.value = 260;
+    filt.Q.value = 1.6;
+    gain.gain.value = 0.0001;
+    osc.connect(filt).connect(gain).connect(this.sfxBus);
+    osc.start();
+    this.mowerOsc = osc;
+    this.mowerGain = gain;
+  }
+
+  public setMowerEngineActive(active: boolean, speedRatio = 0.5): void {
+    if (!this.ctx || !this.mowerGain || !this.mowerOsc || this.muted) return;
+    const now = this.ctx.currentTime;
+    const targetGain = active ? 0.075 : 0.0001;
+    this.mowerGain.gain.setTargetAtTime(targetGain, now, 0.08);
+    if (active) {
+      const targetFreq = this.mowerBaseFreq * (0.9 + Math.min(1, speedRatio) * 0.35);
+      this.mowerOsc.frequency.setTargetAtTime(targetFreq, now, 0.09);
+    }
+  }
+
+  /** Wave 14 (Damira): Lawnmower -18% RPM pitch dip on zombie contact with 0.35s recovery. */
+  public triggerMowerRpmDip(): void {
+    if (!this.ctx || !this.mowerOsc || this.muted) return;
+    const now = this.ctx.currentTime;
+    const cur = this.mowerOsc.frequency.value || this.mowerBaseFreq;
+    this.mowerOsc.frequency.cancelScheduledValues(now);
+    this.mowerOsc.frequency.setValueAtTime(cur * 0.82, now);
+    this.mowerOsc.frequency.exponentialRampToValueAtTime(Math.max(40, cur), now + 0.35);
+  }
+
+  /** Wave 14 (Damira): Zero-GC WebAudio Crunch (Sub-Thump 110->36Hz + Wet Crunch 900-2200Hz + Metal Scrape 2.8-4.5kHz). */
+  public playCrunchImpact(kind: "light" | "heavy" | "finisher" | "snowplow" | "lawnmower"): void {
+    if (!this.ctx || !this.sfxBus || !this.noiseBuffer || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.crunchLastMs < 45) return; // 45ms voice-steal gate
+    this.crunchLastMs = nowMs;
+    const now = this.ctx.currentTime;
+
+    const gainScale = kind === "finisher" ? 1.0 : kind === "snowplow" ? 0.95 : kind === "heavy" ? 0.85 : kind === "lawnmower" ? 0.72 : 0.55;
+
+    // 1. Sub-Thump (110 -> 36 Hz, 85 ms)
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(kind === "light" ? 96 : 110, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.085);
+    subG.gain.setValueAtTime(0.32 * gainScale, now);
+    subG.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+    sub.connect(subG).connect(this.sfxBus);
+    sub.start(now);
+    sub.stop(now + 0.10);
+
+    // 2. Wet Crunch (Bandpass 900-2200 Hz, Q 2.5) reusing shared 2s noiseBuffer
+    const wet = this.ctx.createBufferSource();
+    wet.buffer = this.noiseBuffer;
+    const wetBp = this.ctx.createBiquadFilter();
+    wetBp.type = "bandpass";
+    wetBp.frequency.setValueAtTime(kind === "lawnmower" ? 1850 : 1350, now);
+    wetBp.Q.value = 2.5;
+    const wetG = this.ctx.createGain();
+    wetG.gain.setValueAtTime(0.26 * gainScale, now);
+    wetG.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    wet.connect(wetBp).connect(wetG).connect(this.sfxBus);
+    wet.start(now, Math.random() * 1.2, 0.12);
+
+    // 3. Metal Scrape (2.8-4.5 kHz) for heavy / finisher / vehicle
+    if (kind !== "light") {
+      const met = this.ctx.createBufferSource();
+      met.buffer = this.noiseBuffer;
+      const metBp = this.ctx.createBiquadFilter();
+      metBp.type = "bandpass";
+      metBp.frequency.setValueAtTime(kind === "snowplow" ? 3100 : 3900, now);
+      metBp.Q.value = 3.2;
+      const metG = this.ctx.createGain();
+      metG.gain.setValueAtTime(0.16 * gainScale, now);
+      metG.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+      met.connect(metBp).connect(metG).connect(this.sfxBus);
+      met.start(now, Math.random() * 1.2, 0.14);
+    }
   }
 }

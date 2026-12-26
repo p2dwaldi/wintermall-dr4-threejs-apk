@@ -69,7 +69,9 @@ export type ZombieArchetype =
   | "zombie_warehouse_boss"
   | "zombie_vault_guard"
   | "boss_santa"
-  | "boss_black_knight";
+  | "boss_black_knight"
+  | "boss_bio_bauer"
+  | "boss_goldzahn_grigor";
 
 export type ArmorSetId =
   | "set_area51"

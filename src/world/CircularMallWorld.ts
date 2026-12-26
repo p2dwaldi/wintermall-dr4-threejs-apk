@@ -239,10 +239,10 @@ export class CircularMallWorld {
   private buildAtriumAndBalcony(): void {
     const terrazzoMat = this.makePBRMat("terrazzo", 10, 10, {
       metalness: 0.1,
-      roughness: 0.85,
-      clearcoat: 0.38,
-      clearcoatRoughness: 0.22,
-      envMapIntensity: 1.35
+      roughness: 0.60,
+      clearcoat: 0.52,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 1.25
     });
     const plasterMat = this.makePBRMat("snowPlaster", 8, 2, {
       color: 0xeae2d4,

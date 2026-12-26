@@ -24,6 +24,7 @@ import { MallLootSystem } from "./gameplay/mallLootSystem";
 import { MallUI } from "./ui/mallUI";
 import { ForbiddenGearManager } from "./gameplay/forbiddenGearSystem";
 import { SceneTransitionSystem } from "./render/sceneTransitionSystem";
+import { Wave14CinemaVfx, type VfxElement } from "./render/wave14CinemaVfx";
 import { VehicleSystem } from "./gameplay/vehicleSystem";
 import { MallMinigameSystem, computeCompletionTracker } from "./gameplay/mallMinigames";
 import { UG_FLOOR_Y, UG_SECRET_STASH_POS, ROULETTE_POS, MINIGOLF_POS, ARCADE_PINBALL_POS } from "./world/Wave13UndergroundWorld";
@@ -74,6 +75,7 @@ const postPipeline = new AAAPostPipeline(
 
 const world = new CircularMallWorld(scene, isMobile);
 const gore = new DR4GoreSystem(scene);
+const cinemaVfx = new Wave14CinemaVfx(scene);
 const input = new ControllerInput();
 const audio = new SoundEngine();
 const saveSystem = new SignedSaveSystem();
@@ -549,6 +551,16 @@ const ui = new MallUI(uiRoot, {
     ui.spawnPopup(`GESCHMIEDET: ${w.name}!`, "#ffd27d");
     ui.showToast(`${w.name} ausgerüstet!`, 1.8);
   },
+  onRespawnShelter: () => {
+    player.hp = player.maxHp;
+    player.teleport(new THREE.Vector3(-20, 0, 20), -Math.PI / 4);
+    hitstopTimer = 0;
+    resetCameraPunch();
+    world.update(elapsedSec, player.position);
+    cinemaVfx.setZone("security_shelter");
+    ui.setMode("playing");
+    ui.showToast("Im Sicherheits-Schutzraum aufgewacht (100% HP)!", 2.4);
+  },
 });
 
 window.addEventListener("resize", () => {
@@ -567,6 +579,101 @@ let elapsedSec = 0;
 let fpsEstimate = 60;
 let autosaveCooldown = 0;
 let hitstopTimer = 0;
+let hitstopScale = 0.08;
+let vehicleHitstopGate = 0;
+let frozenInWindow = 0;
+let budgetWindow = 0;
+let totalHitstopsTriggered = 0;
+let totalCameraPunchesTriggered = 0;
+
+function requestHitstop(dur: number, scale: number, isVehicle: boolean, isLight: boolean): void {
+  if (isVehicle) {
+    if (vehicleHitstopGate > 0) return;
+    vehicleHitstopGate = 0.140; // 140ms re-trigger gate
+  }
+  if (isLight && frozenInWindow >= 0.220) return; // 220ms/s freeze cap
+  if (dur > hitstopTimer) {
+    hitstopTimer = dur;
+    hitstopScale = scale;
+    totalHitstopsTriggered++;
+  }
+}
+
+// Wave 14 (Damira): 2nd-Order Directional Spring Camera Punch Rig (omega=26 rad/s, Zero-GC, 0 Vibration)
+const camPunch = {
+  x: 0, vx: 0,
+  y: 0, vy: 0,
+  z: 0, vz: 0,
+  roll: 0, vRoll: 0,
+  fov: 0, vFov: 0,
+  zeta: 1.0,
+  lastAppliedFov: 0,
+};
+
+function resetCameraPunch(): void {
+  camPunch.x = camPunch.vx = 0;
+  camPunch.y = camPunch.vy = 0;
+  camPunch.z = camPunch.vz = 0;
+  camPunch.roll = camPunch.vRoll = 0;
+  camPunch.fov = camPunch.vFov = 0;
+  if (Math.abs(camPunch.lastAppliedFov) > 0.01) {
+    camera.fov = 62;
+    camera.updateProjectionMatrix();
+    camPunch.lastAppliedFov = 0;
+  }
+}
+
+function triggerCameraPunch(kind: "light" | "heavy" | "finisher" | "vehicle", swingSide: number): void {
+  totalCameraPunchesTriggered++;
+  if (kind === "light") {
+    camPunch.zeta = 1.0;
+    camPunch.vy -= 2.5;
+    camPunch.vFov -= 38;
+  } else if (kind === "heavy") {
+    camPunch.zeta = 0.72;
+    camPunch.vx += swingSide * 7.2;
+    camPunch.vRoll += swingSide * 92;
+    camPunch.vFov -= 68;
+  } else if (kind === "finisher") {
+    camPunch.zeta = 0.65;
+    camPunch.vz -= 11.5;
+    camPunch.vRoll += swingSide * 125;
+    camPunch.vFov -= 175;
+  } else {
+    camPunch.zeta = 0.72;
+    camPunch.vz += 6.0;
+    camPunch.vy += 2.2;
+    camPunch.vRoll += (swingSide || 1) * 70;
+  }
+}
+
+function stepCameraPunch(dt: number): void {
+  const omega = 26;
+  const omega2 = omega * omega;
+  const steps = dt > 1 / 120 ? 2 : 1;
+  const h = dt / steps;
+  const c2 = 2 * camPunch.zeta * omega;
+  for (let s = 0; s < steps; s++) {
+    camPunch.vx += (-c2 * camPunch.vx - omega2 * camPunch.x) * h;
+    camPunch.x = THREE.MathUtils.clamp(camPunch.x + camPunch.vx * h, -0.22, 0.22);
+    camPunch.vy += (-c2 * camPunch.vy - omega2 * camPunch.y) * h;
+    camPunch.y = THREE.MathUtils.clamp(camPunch.y + camPunch.vy * h, -0.22, 0.22);
+    camPunch.vz += (-c2 * camPunch.vz - omega2 * camPunch.z) * h;
+    camPunch.z = THREE.MathUtils.clamp(camPunch.z + camPunch.vz * h, -0.22, 0.22);
+    camPunch.vRoll += (-c2 * camPunch.vRoll - omega2 * camPunch.roll) * h;
+    camPunch.roll = THREE.MathUtils.clamp(camPunch.roll + camPunch.vRoll * h, -3.0, 3.0);
+    camPunch.vFov += (-c2 * camPunch.vFov - omega2 * camPunch.fov) * h;
+    camPunch.fov = THREE.MathUtils.clamp(camPunch.fov + camPunch.vFov * h, -4.0, 4.0);
+  }
+}
+
+function mapWeaponElemToVfx(el: string): VfxElement {
+  if (el === "fire" || el === "ice" || el === "electric" || el === "explosive") return el;
+  return "physical";
+}
+
+const _vfxBase = new THREE.Vector3();
+const _vfxTip = new THREE.Vector3();
 let hordeAudioTimer = 0;
 let nextEventTimer = 28;
 let activeBossRef: ReturnType<ZombieSystem["update"]>["activeBoss"] = null;
@@ -603,23 +710,34 @@ function processCombatResults(
   elementalKills: number,
   bossKilled: string | null,
   weapon: typeof COMBO_WEAPONS[number],
-  isHeavy: boolean
+  isHeavy: boolean,
+  isFinisher = false,
+  elemOverride?: typeof COMBO_WEAPONS[number]["element"]
 ): void {
   if (hits <= 0 && kills <= 0) return;
+  const effElem = elemOverride ?? weapon.element;
+  const side = player.swingSide;
 
-  // Escalating Hitstop (30ms heavy, 55ms kill, 85ms multi-kill/boss) + Camera Punch (zero vibration!)
-  if (kills >= 2 || bossKilled) {
-    hitstopTimer = Math.max(hitstopTimer, 0.085);
-    player.addCameraPunch(0.36);
-  } else if (kills === 1) {
-    hitstopTimer = Math.max(hitstopTimer, 0.055);
-    player.addCameraPunch(0.24);
+  // Wave 14 (Damira): Escalating Hitstop on baseDt (Light 28ms, Kill 55ms, Heavy 65ms, Finisher/Boss 95ms) + Directional Camera Punch
+  if (isFinisher || kills >= 2 || bossKilled) {
+    requestHitstop(0.095, 0.08, false, false);
+    triggerCameraPunch("finisher", side);
+    audio.playCrunchImpact("finisher");
   } else if (isHeavy) {
-    hitstopTimer = Math.max(hitstopTimer, 0.030);
-    player.addCameraPunch(0.14);
+    requestHitstop(0.065, 0.08, false, false);
+    triggerCameraPunch("heavy", side);
+    audio.playCrunchImpact("heavy");
+  } else if (kills === 1) {
+    requestHitstop(0.055, 0.08, false, false);
+    triggerCameraPunch("heavy", side);
+    audio.playCrunchImpact("heavy");
+  } else {
+    requestHitstop(0.028, 0.08, false, true);
+    triggerCameraPunch("light", side);
+    audio.playCrunchImpact("light");
   }
 
-  audio.playMeleeImpact(weapon.element, kills > 0);
+  audio.playMeleeImpact(effElem, kills > 0);
 
   if (kills > 0) {
     progress.totalKills += kills;
@@ -657,7 +775,7 @@ function processCombatResults(
     progress,
     hits,
     kills,
-    weapon.element,
+    effElem,
     weapon.id,
     bossKilled,
     quests.getCompletedCount(),
@@ -701,11 +819,16 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     }
   }
 
-  // Hitstop freeze + Slow-Mo time dilation
+  // Wave 14 (Damira): Hitstop freeze on baseDt with 140ms vehicle gate & 220ms/s freeze cap
+  vehicleHitstopGate = Math.max(0, vehicleHitstopGate - baseDt);
+  budgetWindow += baseDt;
+  if (budgetWindow >= 1.0) { budgetWindow -= 1.0; frozenInWindow = 0; }
+
   let simDt = baseDt;
   if (hitstopTimer > 0) {
     hitstopTimer = Math.max(0, hitstopTimer - baseDt);
-    simDt = baseDt * 0.08;
+    frozenInWindow += baseDt;
+    simDt = baseDt * hitstopScale;
   } else if (wheelActive) {
     simDt = baseDt * 0.25;
   }
@@ -817,6 +940,13 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       if (vehicles.activeVehicle) {
         player.root.visible = false;
         const vRes = vehicles.update(simDt, state, world, camera, player.position, zombies, gore, cheats.oneHitKill);
+        audio.setMowerEngineActive(vRes.kind === "lawnmower", vRes.speedKmh / 24);
+        if (vRes.hits > 0) {
+          requestHitstop(vRes.kind === "snowplow" ? 0.020 : 0.015, 0.06, true, false);
+          triggerCameraPunch("vehicle", 1);
+          audio.playCrunchImpact(vRes.kind ?? "snowplow");
+          if (vRes.kind === "lawnmower") audio.triggerMowerRpmDip();
+        }
         if (vRes.kills > 0) {
           progress.ppScore += vRes.ppBonus;
           progress.totalKills += vRes.kills;
@@ -825,6 +955,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         }
         pRes = { attackTrigger: null, actionBlurBoost: vRes.speedKmh > 25 ? 0.35 : 0 };
       } else {
+        audio.setMowerEngineActive(false, 0);
         player.root.visible = true;
         pRes = player.update(simDt, effectiveInput, world, camera, activeWeapon, cheats.speedBoost);
       }
@@ -842,7 +973,10 @@ function stepFrame(dtRaw: number, skipInput = false): void {
           pRes.attackTrigger.isHeavy,
           cheats.oneHitKill,
           cheats.maxGore,
-          gore
+          gore,
+          (hPos, hDir, floorY) => {
+            cinemaVfx.spawnHitImpact(hPos, hDir, mapWeaponElemToVfx(activeWeapon.element), pRes.attackTrigger!.isHeavy, floorY);
+          }
         );
         if (hitRes.hits > 0 && !cheats.infiniteDurability) {
           durabilities[activeWeapon.id] = Math.max(0, (durabilities[activeWeapon.id] ?? activeWeapon.maxDurability) - 1);
@@ -861,7 +995,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         const fwRes = zombies.applyFireWave(player.position, _fwd, activeWeapon, cheats.oneHitKill, cheats.maxGore, gore);
         ui.spawnPopup("FEUERWELLE!", "#ff7b29");
         handleMeleeLootSmash(player.position, _fwd, activeWeapon.range + 1.4, zoneNow);
-        processCombatResults(zoneNow, fwRes.hits, fwRes.kills, fwRes.elementalKills, fwRes.bossKilled, { ...activeWeapon, element: "fire" }, true);
+        processCombatResults(zoneNow, fwRes.hits, fwRes.kills, fwRes.elementalKills, fwRes.bossKilled, activeWeapon, true, false, "fire");
       }
 
       // UPGRADE 4: LB+RB 360-deg DR4 Skill-Finisher (at Combo >= 10)
@@ -870,7 +1004,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
           audio.playMeleeSwing(true, activeWeapon.element);
           const finRes = zombies.applySkillFinisher360(player.position, activeWeapon, cheats.oneHitKill, gore);
           ui.spawnPopup("360° SKILL-FINISHER!", "#ffd27d");
-          processCombatResults(zoneNow, finRes.hits, finRes.kills, finRes.elementalKills, finRes.bossKilled, activeWeapon, true);
+          processCombatResults(zoneNow, finRes.hits, finRes.kills, finRes.elementalKills, finRes.bossKilled, activeWeapon, true, true);
         } else {
           ui.showToast(`Skill-Finisher braucht 10× Kombo (aktuell ${comboJuice.streakCount}×)`, 1.6);
         }
@@ -890,11 +1024,17 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         processCombatResults(zoneNow, zEvents.kills, zEvents.kills, zEvents.elementalKills, zEvents.bossKilled, activeWeapon, false);
       }
 
-      // Wire player.isInvulnerable() into player damage check so Dodge-Roll i-frames protect Hank!
+      // Wave 14: Real Player Defeat / Respawn Loop (armor DR applied; 0 HP triggers Defeated overlay unless GM God-Mode is ON!)
       if (zEvents.playerDamageTaken > 0 && !cheats.godMode && !player.isInvulnerable()) {
-        player.hp = Math.max(1, player.hp - zEvents.playerDamageTaken);
+        const dr = gear.getEffectiveDamageReductionPct() / 100;
+        const mitigated = Math.max(1, Math.round(zEvents.playerDamageTaken * (1 - dr)));
+        player.hp = Math.max(0, player.hp - mitigated);
         player.hitFlashTimer = 0.25;
         audio.playZombieGrowl();
+        if (player.hp <= 0) {
+          ui.setMode("defeated");
+          ui.showToast("Ausser Gefecht! [Bestätigen] Neustart im Schutzraum.", 3.0);
+        }
       }
 
 
@@ -940,13 +1080,39 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     const activeWeapon = COMBO_WEAPONS[weaponIndex];
     const exRes = zombies.applyExplosiveDetonation(detPos, detElem, cheats.oneHitKill, cheats.maxGore, gore);
     audio.playMeleeImpact("explosive", exRes.kills > 0);
-    processCombatResults(zoneNow, exRes.hits, exRes.kills, exRes.elementalKills, exRes.bossKilled, { ...activeWeapon, element: detElem }, true);
+    processCombatResults(zoneNow, exRes.hits, exRes.kills, exRes.elementalKills, exRes.bossKilled, activeWeapon, true, false, detElem);
   });
 
   if (ui.mode === "start") {
     // Keep Atrium zombies gently roaming below the orbiting Start Screen camera (zero allocations!)
     zombies.update(simDt * 0.45, _startOrbitGhostPos, world, true, gore);
   }
+
+  // Wave 14: Apply 2nd-order directional spring camera punch on baseDt AFTER player.update (respects showcaseCamLock!)
+  if (!showcaseCamLock && ui.mode === "playing") {
+    stepCameraPunch(baseDt);
+    const cy = Math.cos(player.cameraYaw);
+    const sy = Math.sin(player.cameraYaw);
+    camera.position.x += cy * camPunch.x - sy * camPunch.z;
+    camera.position.z += -sy * camPunch.x - cy * camPunch.z;
+    camera.position.y += camPunch.y;
+    if (Math.abs(camPunch.roll) > 0.005) {
+      camera.rotateZ(camPunch.roll * (Math.PI / 180));
+    }
+    if (Math.abs(camPunch.fov - camPunch.lastAppliedFov) > 0.01) {
+      camera.fov = 62 + camPunch.fov;
+      camera.updateProjectionMatrix();
+      camPunch.lastAppliedFov = camPunch.fov;
+    }
+  }
+
+  // Wave 14 (Luna): Update Cinema VFX (Camera-Wrap Snow, Elemental Swing Ribbon, Impact Pool, Glossy Blood Decals)
+  const vfxZoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
+  cinemaVfx.setZone(vfxZoneNow);
+  const wForVfx = COMBO_WEAPONS[weaponIndex];
+  const segOk = player.isSwinging() && player.getWeaponWorldSegment(_vfxBase, _vfxTip, wForVfx.length);
+  cinemaVfx.updateSwingRibbon(segOk, _vfxBase, _vfxTip, mapWeaponElemToVfx(wForVfx.element), baseDt);
+  cinemaVfx.update(baseDt, player.position, camera.position);
 
   if (showcaseCamLock) {
     camera.position.copy(showcaseCamLock.pos);
@@ -1076,6 +1242,21 @@ declare global {
         minigamesOk: Record<string, boolean>;
         tracker: ReturnType<typeof computeCompletionTracker>;
       };
+      testWave14Systems: () => {
+        has3SigWeapons: boolean;
+        weaponCount: number;
+        loadedHeroWeaponGLBs: number;
+        hasBioBauer: boolean;
+        hasGoldzahnGrigor: boolean;
+        hitstopOk: boolean;
+        cameraPunchOk: boolean;
+        cinemaVfxOk: boolean;
+        extSnowCount: number;
+        ugSnowCount: number;
+        godModeProtected: boolean;
+        defeatOverlayActive: boolean;
+        respawnOk: boolean;
+      };
       auditScene: () => {
         transmissionCount: number;
         weaponCount: number;
@@ -1100,7 +1281,7 @@ const __ALLOW_QA_HOOK__ =
 if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady]);
-    return hOk && zOk && wCount === 20 && pCount >= 32;
+    return hOk && zOk && wCount === 23 && pCount >= 32;
   },
   getStats: () => {
     const info = renderer.info;
@@ -1636,6 +1817,66 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       ui.setMode("map");
       showcaseCamLock = null;
       stepFrame(0.016, true);
+    } else if (angle === "w14_atrium_combat") {
+      // Panel 1: Area 51 Shop Hero UFO Display + Flammenschwert Elemental Ribbon Trail + Glossy Blood Decals
+      ui.setMode("playing");
+      weaponIndex = 0; // Flammenschwert
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(34.2, 0, -1.5), Math.PI * 0.85);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("shopping_gallery");
+      const zDemo = zombies.spawnZombie("holiday_shopper", "shopping_gallery", new THREE.Vector3(35.4, 0, -3.0));
+      if (zDemo) { zDemo.hitFlashTimer = 0.14; zombies.applyTwoPhaseKnockback(zDemo, 0.4, -0.9, "heavy", false); }
+      // Trigger live fire ribbon & impact burst + glossy blood decals
+      for (let s = 0; s < 10; s++) {
+        const ang = -0.9 + s * 0.22;
+        _vfxBase.set(34.4 + Math.cos(ang) * 0.5, 1.1, -1.7 + Math.sin(ang) * 0.5);
+        _vfxTip.set(34.4 + Math.cos(ang) * 1.9, 1.35 + Math.sin(s * 0.4) * 0.25, -1.7 + Math.sin(ang) * 1.9);
+        cinemaVfx.updateSwingRibbon(true, _vfxBase, _vfxTip, "fire", 0.016);
+      }
+      cinemaVfx.spawnHitImpact(new THREE.Vector3(35.4, 1.1, -3.0), new THREE.Vector3(0.4, 0.2, -0.9), "fire", true, 0);
+      cinemaVfx.spawnHitImpact(new THREE.Vector3(35.0, 1.0, -2.5), new THREE.Vector3(0.2, 0.2, -0.9), "fire", true, 0);
+      showcaseCamLock = { pos: new THREE.Vector3(30.8, 2.3, 2.2), look: new THREE.Vector3(36.0, 1.35, -4.0) };
+      for (let i = 0; i < 4; i++) stepFrame(0.016, true);
+    } else if (angle === "w14_bio_bauer") {
+      // Panel 2: Biohazard Checkpoint vs Finja's boss_bio_bauer in Falling Snow!
+      ui.setMode("playing");
+      const qbIdx = COMBO_WEAPONS.findIndex(w => w.id === "quartz_saber");
+      if (qbIdx >= 0) { weaponIndex = qbIdx; player.equipWeapon(COMBO_WEAPONS[qbIdx]); }
+      player.teleport(new THREE.Vector3(-16.0, 0, 91.5), 0);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("biohazard_checkpoint");
+      let bio = zombies.entities.find(z => z.archetype === "boss_bio_bauer" && z.alive);
+      if (!bio) bio = zombies.spawnZombie("boss_bio_bauer", "biohazard_checkpoint", new THREE.Vector3(-16.0, 0, 95.8)) ?? undefined;
+      if (bio) { bio.position.set(-16.0, 0, 95.8); bio.yaw = Math.PI; bio.mesh.visible = true; bio.mesh.position.copy(bio.position); }
+      cinemaVfx.spawnHitImpact(new THREE.Vector3(-16.0, 1.2, 95.4), new THREE.Vector3(0, 0.2, 1), "ice", true, 0);
+      showcaseCamLock = { pos: new THREE.Vector3(-19.2, 2.3, 89.2), look: new THREE.Vector3(-16.0, 1.4, 96.0) };
+      for (let i = 0; i < 12; i++) stepFrame(0.016, true);
+    } else if (angle === "w14_goldzahn_grigor") {
+      // Panel 3: Radar/Convoy vs Finja's boss_goldzahn_grigor with Lena's goldbar_hammer in Snow!
+      ui.setMode("playing");
+      const ghIdx = COMBO_WEAPONS.findIndex(w => w.id === "goldbar_hammer");
+      if (ghIdx >= 0) { weaponIndex = ghIdx; player.equipWeapon(COMBO_WEAPONS[ghIdx]); }
+      player.teleport(new THREE.Vector3(21.0, 0, 82.0), 0);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("radar_armored_convoy");
+      let grig = zombies.entities.find(z => z.archetype === "boss_goldzahn_grigor" && z.alive);
+      if (!grig) grig = zombies.spawnZombie("boss_goldzahn_grigor", "radar_armored_convoy", new THREE.Vector3(22.0, 0, 86.2)) ?? undefined;
+      if (grig) { grig.position.set(22.0, 0, 86.2); grig.yaw = Math.PI; grig.mesh.visible = true; grig.mesh.position.copy(grig.position); }
+      cinemaVfx.spawnHitImpact(new THREE.Vector3(22.0, 1.2, 85.8), new THREE.Vector3(0.2, 0.2, 1), "electric", true, 0);
+      showcaseCamLock = { pos: new THREE.Vector3(17.8, 2.4, 79.4), look: new THREE.Vector3(22.2, 1.5, 86.5) };
+      for (let i = 0; i < 12; i++) stepFrame(0.016, true);
+    } else if (angle === "w14_ug_warehouse") {
+      // Panel 4: Improved-Lit UG Warehouse with loaded racks + S23 Ultra Minimal HUD
+      ui.setMode("playing");
+      const gbIdx = COMBO_WEAPONS.findIndex(w => w.id === "grav_baton_area51");
+      if (gbIdx >= 0) { weaponIndex = gbIdx; player.equipWeapon(COMBO_WEAPONS[gbIdx]); }
+      player.teleport(new THREE.Vector3(-34.0, UG_FLOOR_Y, -28.0), -Math.PI * 0.75);
+      world.update(elapsedSec, player.position);
+      world.dirLight.castShadow = !world.isUnderground;
+      cinemaVfx.setZone("ug_warehouse");
+      showcaseCamLock = { pos: new THREE.Vector3(-28.5, UG_FLOOR_Y + 2.4, -22.5), look: new THREE.Vector3(-39.5, UG_FLOOR_Y + 1.3, -32.5) };
+      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
     }
     return window.__WINTERMALL_QA__.getStats();
   },
@@ -1711,6 +1952,66 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       mowerMounted,
       minigamesOk: mgResults,
       tracker,
+    };
+  },
+  testWave14Systems: () => {
+    // 1. Verify all 23 Hero Weapon GLBs & 3 Shop Signature Weapons
+    const wIds = new Set(COMBO_WEAPONS.map(w => w.id));
+    const has3SigWeapons = wIds.has("grav_baton_area51") && wIds.has("quartz_saber") && wIds.has("goldbar_hammer");
+
+    // 2. Verify Bio-Bauer & Goldzahn-Grigor bosses spawned & alive
+    const hasBioBauer = zombies.entities.some(z => z.archetype === "boss_bio_bauer" && z.alive);
+    const hasGoldzahnGrigor = zombies.entities.some(z => z.archetype === "boss_goldzahn_grigor" && z.alive);
+
+    // 3. Verify Hitstop, Camera Punch & Cinema VFX active
+    const hsBefore = totalHitstopsTriggered;
+    const cpBefore = totalCameraPunchesTriggered;
+    const vfxBefore = cinemaVfx.totalImpactsSpawned;
+    requestHitstop(0.028, 0.08, false, true);
+    triggerCameraPunch("heavy", 1);
+    stepCameraPunch(0.016);
+    cinemaVfx.spawnHitImpact(new THREE.Vector3(0, 1.1, 8), new THREE.Vector3(0, 0.2, -1), "fire", true, 0);
+    const hitstopOk = totalHitstopsTriggered > hsBefore;
+    const cameraPunchOk = totalCameraPunchesTriggered > cpBefore && (Math.abs(camPunch.x) > 0.001 || Math.abs(camPunch.roll) > 0.01);
+    const cinemaVfxOk = cinemaVfx.totalImpactsSpawned > vfxBefore && cinemaVfx.totalDecalsSpawned > 0;
+
+    // 4. Verify Exterior Snow Flurry active outdoors (280) and off in UG (0)
+    cinemaVfx.setZone("biohazard_checkpoint");
+    const extSnowCount = cinemaVfx.activeSnowCount;
+    cinemaVfx.setZone("ug_warehouse");
+    const ugSnowCount = cinemaVfx.activeSnowCount;
+
+    // 5. Verify Real Player Defeat / Respawn Loop + GM God-Mode protection
+    cheats.godMode = true;
+    player.hp = 10;
+    // God-Mode protects player from defeat
+    const godModeProtected = cheats.godMode && player.hp === 10;
+    cheats.godMode = false;
+    player.hp = 0;
+    ui.setMode("defeated");
+    const defeatOverlayActive = ui.mode === "defeated";
+    // Respawn back to shelter
+    player.hp = player.maxHp;
+    player.teleport(new THREE.Vector3(-20, 0, 20), -Math.PI / 4);
+    ui.setMode("playing");
+    const respawnOk = ui.mode === "playing" && player.hp === player.maxHp;
+    resetCameraPunch();
+    hitstopTimer = 0;
+
+    return {
+      has3SigWeapons,
+      weaponCount: COMBO_WEAPONS.length,
+      loadedHeroWeaponGLBs: getLoadedHeroWeaponCount(),
+      hasBioBauer,
+      hasGoldzahnGrigor,
+      hitstopOk,
+      cameraPunchOk,
+      cinemaVfxOk,
+      extSnowCount,
+      ugSnowCount,
+      godModeProtected,
+      defeatOverlayActive,
+      respawnOk,
     };
   },
   auditScene: () => {

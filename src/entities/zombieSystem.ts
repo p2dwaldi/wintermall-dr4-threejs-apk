@@ -31,8 +31,16 @@ export interface ZombieEntity {
   burnTimer: number;
   freezeTimer: number;
   shockTimer: number;
+  hitMaterials: THREE.MeshStandardMaterial[];
   knockVx: number;
   knockVz: number;
+  knockAge: number;
+  knockV0: number;
+  knockDrag: number;
+  knockDirX: number;
+  knockDirZ: number;
+  knockPitch: number;
+  knockRoll: number;
   vy: number;
   airborne: boolean;
   alive: boolean;
@@ -71,7 +79,9 @@ const ARCHETYPE_SPECS: Record<ZombieArchetype, ArchetypeSpec> = {
   zombie_warehouse_boss: { name: "Lager-Vorarbeiter", hp: 240, speed: 2.35, damage: 17, scale: 1.16, shirtColor: 0xd4a024, pantsColor: 0x242830, skinColor: 0x778675, hatColor: 0xe6b800 },
   zombie_vault_guard: { name: "Tresor-Wache", hp: 195, speed: 2.55, damage: 16, scale: 1.12, shirtColor: 0x1a2638, pantsColor: 0x141a24, skinColor: 0x7b8979, hatColor: 0x1f2d42 },
   boss_santa: { name: "SANTA MANIAC", hp: 780, speed: 2.85, damage: 19, scale: 1.48, shirtColor: 0xb81d2a, pantsColor: 0x961722, skinColor: 0xc79b88, hatColor: 0xc9202e, isBoss: true },
-  boss_black_knight: { name: "BLACK KNIGHT MANIAC", hp: 860, speed: 2.65, damage: 22, scale: 1.52, shirtColor: 0x1e2129, pantsColor: 0x15171d, skinColor: 0x30333b, hatColor: 0x262a33, isBoss: true }
+  boss_black_knight: { name: "BLACK KNIGHT MANIAC", hp: 860, speed: 2.65, damage: 22, scale: 1.52, shirtColor: 0x1e2129, pantsColor: 0x15171d, skinColor: 0x30333b, hatColor: 0x262a33, isBoss: true },
+  boss_bio_bauer: { name: "Bio-Bauer (Dekon-Boss)", hp: 460, speed: 2.35, damage: 22, scale: 1.0, shirtColor: 0xd9a520, pantsColor: 0x23262d, skinColor: 0x6d826e, hatColor: 0xd9a520, isBoss: true },
+  boss_goldzahn_grigor: { name: "Goldzahn-Grigor (Tresor-Boss)", hp: 510, speed: 2.4, damage: 24, scale: 1.0, shirtColor: 0x1c2533, pantsColor: 0x151922, skinColor: 0x778578, hatColor: 0xc9a66b, isBoss: true },
 };
 
 export interface CombatEvents {
@@ -88,8 +98,8 @@ export class ZombieSystem {
   private nextId = 1;
   private readonly group = new THREE.Group();
   private readonly contactShadows: THREE.InstancedMesh;
-  private readonly maxEntities = 64;
-  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard", THREE.Group>> = {};
+  private readonly maxEntities = 68;
+  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor", THREE.Group>> = {};
   public gmFunToys: GMFunToysState = {
     spawnDensity: "normal",
     respawnMode: "normal",
@@ -146,7 +156,7 @@ export class ZombieSystem {
     this.spawnInitialMallPopulation();
 
     const loader = new GLTFLoader();
-    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard", url: string) =>
+    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor", url: string) =>
       new Promise<boolean>((resolve) => {
         loader.load(
           url,
@@ -180,6 +190,8 @@ export class ZombieSystem {
       loadOne("zombie_hazmat_bio", "./models/characters/zombie_hazmat_bio.glb"),
       loadOne("zombie_warehouse_boss", "./models/characters/zombie_warehouse_boss.glb"),
       loadOne("zombie_vault_guard", "./models/characters/zombie_vault_guard.glb"),
+      loadOne("boss_bio_bauer", "./models/characters/boss_bio_bauer.glb"),
+      loadOne("boss_goldzahn_grigor", "./models/characters/boss_goldzahn_grigor.glb"),
     ]).then((results) => {
       // Upgrade already-spawned zombies seamlessly to sculpted Blender GLBs
       for (const z of this.entities) {
@@ -190,8 +202,10 @@ export class ZombieSystem {
     });
   }
 
-  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" {
+  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" | "boss_bio_bauer" | "boss_goldzahn_grigor" {
     if (archetype === "boss_black_knight") return "black_knight";
+    if (archetype === "boss_bio_bauer") return "boss_bio_bauer";
+    if (archetype === "boss_goldzahn_grigor") return "boss_goldzahn_grigor";
     if (archetype === "food_chef" && isBoss) return "boss_chef_gino";
     if (archetype === "retail_clerk" && isBoss) return "boss_rabatt_rainer";
     if (archetype === "santa_elf" && isBoss) return "boss_tueftler_tobi";
@@ -227,6 +241,7 @@ export class ZombieSystem {
     const clone = SkeletonUtils.clone(tpl);
     clone.rotation.y = Math.PI; // Blender +Y -> glTF -Z -> rotate PI so zombie faces +Z forward
     const nodes: NonNullable<ZombieEntity["glbNodes"]> = {};
+    z.hitMaterials = [];
 
     clone.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -242,6 +257,7 @@ export class ZombieSystem {
             if (sm.isMeshStandardMaterial) {
               sm.envMapIntensity = 1.4;
               applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.68 : 0.44, 2.4);
+              z.hitMaterials.push(sm);
             }
             if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
               sm.color.setHex(spec.shirtColor);
@@ -254,6 +270,7 @@ export class ZombieSystem {
           if (sm.isMeshStandardMaterial) {
             sm.envMapIntensity = 1.4;
             applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.68 : 0.44, 2.4);
+            z.hitMaterials.push(sm);
           }
           if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
             sm.color.setHex(spec.shirtColor);
@@ -443,10 +460,10 @@ export class ZombieSystem {
       mesh,
       position: pos.clone(),
       yaw: Math.random() * Math.PI * 2,
-      hp: overrideName ? Math.round(spec.hp * 2.8) : spec.hp,
-      maxHp: overrideName ? Math.round(spec.hp * 2.8) : spec.hp,
+      hp: overrideName && !spec.isBoss ? Math.round(spec.hp * 2.8) : spec.hp,
+      maxHp: overrideName && !spec.isBoss ? Math.round(spec.hp * 2.8) : spec.hp,
       speed: spec.speed,
-      damage: overrideName ? Math.round(spec.damage * 1.4) : spec.damage,
+      damage: overrideName && !spec.isBoss ? Math.round(spec.damage * 1.4) : spec.damage,
       radius: 0.45 * spec.scale,
       attackCooldown: 0,
       staggerTimer: 0,
@@ -454,8 +471,16 @@ export class ZombieSystem {
       burnTimer: 0,
       freezeTimer: 0,
       shockTimer: 0,
+      hitMaterials: [],
       knockVx: 0,
       knockVz: 0,
+      knockAge: 99,
+      knockV0: 0,
+      knockDrag: 4.0,
+      knockDirX: 0,
+      knockDirZ: 1,
+      knockPitch: 0,
+      knockRoll: 0,
       vy: 0,
       airborne: false,
       alive: true,
@@ -465,6 +490,12 @@ export class ZombieSystem {
     };
     this.zoneHadZombies.add(zone);
     this.clearedZones.delete(zone);
+    mesh.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+        if (m && m.isMeshStandardMaterial) entity.hitMaterials.push(m);
+      }
+    });
     this.attachSculptedModelToEntity(entity);
     if (reuseIdx >= 0) {
       this.entities[reuseIdx] = entity;
@@ -475,6 +506,9 @@ export class ZombieSystem {
   }
 
   private spawnInitialMallPopulation(): void {
+    // 0. Wave 14: Guaranteed Exterior Event Mini-Bosses (Finja AAA GLBs)
+    this.spawnZombie("boss_bio_bauer", "biohazard_checkpoint", new THREE.Vector3(-16.0, 0, 96.0));
+    this.spawnZombie("boss_goldzahn_grigor", "radar_armored_convoy", new THREE.Vector3(22.0, 0, 86.0));
     // 0. Wave 12: 5 Forbidden-Places 1:1 Shop Staff + Mall-Santa & Hazmat Bio-Zombies!
     for (const shop of FORBIDDEN_SHOPS) {
       const arch: ZombieArchetype = shop.id === "fs_prepper" ? "zombie_hazmat_bio" : shop.id === "fs_bank_vault" ? "zombie_vault_guard" : "retail_clerk";
@@ -562,11 +596,74 @@ export class ZombieSystem {
     this.spawnZombie("zombie_warehouse_boss", "ug_warehouse", new THREE.Vector3(-42.0, -5.5, -26.0));
     this.spawnZombie("zombie_warehouse_boss", "loading_dock", new THREE.Vector3(-62.0, 0, 28.0));
     this.spawnZombie("retail_clerk", "backhouse_corridor", new THREE.Vector3(-57.0, 0, -6.0));
+
   }
 
   public spawnBossNear(zone: ZoneId, pos: THREE.Vector3): ZombieEntity | null {
-    const bossType: ZombieArchetype = zone === "medieval_wing" ? "boss_black_knight" : "boss_santa";
+    const bossType: ZombieArchetype =
+      zone === "medieval_wing" ? "boss_black_knight"
+      : zone === "biohazard_checkpoint" ? "boss_bio_bauer"
+      : zone === "radar_armored_convoy" ? "boss_goldzahn_grigor"
+      : "boss_santa";
     return this.spawnZombie(bossType, zone, pos.clone().add(new THREE.Vector3(0, 0, -4.5)));
+  }
+
+  /** Wave 14 (Damira): 2-Phase Punchy Knockback (Impact-Snap 0-90ms -> Stagger Decay 90-420ms) + Horde Bowling. */
+  public applyTwoPhaseKnockback(
+    z: ZombieEntity,
+    dirX: number,
+    dirZ: number,
+    kind: "light" | "heavy" | "finisher" | "boss" | "snowplow" | "lawnmower",
+    doBowling = false
+  ): void {
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const nx = dirX / len;
+    const nz = dirZ / len;
+    let v0 = 6.0, drag = 4.6, vy = 0, pitch = 0.24, roll = 0.14;
+    if (z.isBoss && kind !== "snowplow") {
+      v0 = 3.5; drag = 5.0; vy = 0; pitch = 0.14; roll = 0.08;
+    } else if (kind === "heavy") {
+      v0 = 8.5; drag = 3.8; vy = 1.6; pitch = 0.36; roll = 0.24;
+    } else if (kind === "finisher") {
+      v0 = 10.5; drag = 3.1; vy = 3.2; pitch = 0.48; roll = 0.32;
+    } else if (kind === "snowplow") {
+      v0 = 11.0; drag = 3.0; vy = 4.2; pitch = 0.52; roll = 0.35;
+    } else if (kind === "lawnmower") {
+      v0 = 6.5; drag = 4.2; vy = 0.8; pitch = 0.30; roll = 0.22;
+    }
+    z.knockAge = 0;
+    z.knockV0 = v0;
+    z.knockDrag = drag;
+    z.knockDirX = nx;
+    z.knockDirZ = nz;
+    z.knockVx = nx * v0;
+    z.knockVz = nz * v0;
+    z.knockPitch = pitch;
+    z.knockRoll = (z.id % 2 === 0 ? 1 : -1) * roll;
+    if (vy > 0) {
+      z.vy = Math.max(z.vy, vy);
+      z.airborne = true;
+    }
+    z.staggerTimer = Math.max(z.staggerTimer, z.isBoss ? 0.22 : 0.42);
+
+    // Horde-Bowling: nudge up to 2 alive neighbors within 1.45m behind struck zombie (0 damage)
+    if (doBowling) {
+      let bowled = 0;
+      for (let i = 0; i < this.entities.length && bowled < 2; i++) {
+        const nb = this.entities[i];
+        if (!nb.alive || nb.id === z.id) continue;
+        const bx = nb.position.x - z.position.x;
+        const bz = nb.position.z - z.position.z;
+        const dSq = bx * bx + bz * bz;
+        if (dSq > 0.01 && dSq <= 1.45 * 1.45) {
+          this.applyTwoPhaseKnockback(nb, nx, nz, "light", false);
+          nb.knockV0 *= 0.55;
+          nb.knockVx *= 0.55;
+          nb.knockVz *= 0.55;
+          bowled++;
+        }
+      }
+    }
   }
 
   public applyPlayerAttack(
@@ -576,7 +673,8 @@ export class ZombieSystem {
     isHeavy: boolean,
     oneHitKill: boolean,
     maxGore: boolean,
-    gore: DR4GoreSystem
+    gore: DR4GoreSystem,
+    onHit?: (pos: THREE.Vector3, dir: THREE.Vector3, floorY: number) => void
   ): { hits: number; kills: number; bossKilled: string | null; elementalKills: number } {
     let hits = 0;
     let kills = 0;
@@ -628,9 +726,12 @@ export class ZombieSystem {
       z.hitFlashTimer = 0.16;
       z.staggerTimer = z.isBoss ? 0.18 : 0.36;
 
-      const kb = z.isBoss ? 3.5 : isHeavy ? 8.5 : 5.5;
-      z.knockVx = dxN * kb;
-      z.knockVz = dzN * kb;
+      this.applyTwoPhaseKnockback(z, dxN, dzN, z.isBoss ? "boss" : isHeavy ? "heavy" : "light", isHeavy);
+      if (onHit) {
+        this._hitPos.set(z.position.x, z.position.y + 1.15, z.position.z);
+        this._impactDir.set(dxN, 0.25, dzN).normalize();
+        onHit(this._hitPos, this._impactDir, z.position.y);
+      }
 
       if (weapon.element === "fire") z.burnTimer = 4.0;
       if (weapon.element === "ice") z.freezeTimer = 3.5;
@@ -985,12 +1086,26 @@ export class ZombieSystem {
         continue;
       }
 
-      // Knockback decay
-      if (Math.abs(z.knockVx) > 0.05 || Math.abs(z.knockVz) > 0.05) {
+      // Wave 14 (Damira): 2-Phase Punchy Knockback (Phase A 0-90ms Snap -> Phase B 90-420ms Decay)
+      if (z.knockAge < 0.42 && z.knockV0 > 0.01) {
+        z.knockAge += dt;
+        let speedNow = 0;
+        if (z.knockAge <= 0.09) {
+          speedNow = z.knockV0;
+        } else if (z.knockAge < 0.42) {
+          const tB = z.knockAge - 0.09;
+          const u = tB / 0.33;
+          speedNow = z.knockV0 * Math.exp(-z.knockDrag * tB) * Math.pow(1 - u, 1.5);
+        }
+        z.knockVx = z.knockDirX * speedNow;
+        z.knockVz = z.knockDirZ * speedNow;
         z.position.x += z.knockVx * dt;
         z.position.z += z.knockVz * dt;
-        z.knockVx *= Math.pow(0.08, dt);
-        z.knockVz *= Math.pow(0.08, dt);
+      } else if (Math.abs(z.knockVx) > 0.05 || Math.abs(z.knockVz) > 0.05) {
+        z.position.x += z.knockVx * dt;
+        z.position.z += z.knockVz * dt;
+        z.knockVx *= Math.pow(0.04, dt);
+        z.knockVz *= Math.pow(0.04, dt);
       }
 
       if (z.staggerTimer > 0) z.staggerTimer -= dt;
@@ -1022,7 +1137,7 @@ export class ZombieSystem {
 
       z.mesh.visible = dist < 36.0;
       z.mesh.position.copy(z.position);
-      const cullDist = z.isBoss ? 34 : 24;
+      const cullDist = z.isBoss ? 32 : 19;
       const dSqCull = (z.position.x - playerPos.x) ** 2 + (z.position.z - playerPos.z) ** 2;
       z.mesh.visible = dSqCull <= cullDist * cullDist;
       z.mesh.rotation.y = z.yaw;
@@ -1038,13 +1153,26 @@ export class ZombieSystem {
         const isChef = z.archetype === "food_chef";
         if (n.LegL) n.LegL.rotation.x = stride * (isStalker ? 0.55 : 0.42);
         if (n.LegR) n.LegR.rotation.x = -stride * (isStalker ? 0.55 : 0.42);
+        let kPitch = 0;
+        let kRoll = 0;
+        if (z.knockAge < 0.42) {
+          if (z.knockAge <= 0.09) {
+            const pA = z.knockAge / 0.09;
+            kPitch = -z.knockPitch * pA;
+            kRoll = z.knockRoll * pA;
+          } else {
+            const u = (z.knockAge - 0.09) / 0.33;
+            kPitch = -z.knockPitch * (1 - u);
+            kRoll = Math.sin(z.knockAge * 28) * 0.14 * (1 - u);
+          }
+        }
         if (n.Torso) {
-          n.Torso.rotation.x = (isStalker ? 0.24 : 0.08) + lunge * 0.24;
-          n.Torso.rotation.z = sway * 0.08;
+          n.Torso.rotation.x = (isStalker ? 0.24 : 0.08) + lunge * 0.24 + kPitch;
+          n.Torso.rotation.z = sway * 0.08 + kRoll;
         }
         if (n.Head) {
-          n.Head.rotation.z = -sway * 0.12;
-          n.Head.rotation.x = Math.sin(z.walkPhase * 0.5) * 0.06;
+          n.Head.rotation.z = -sway * 0.12 - kRoll * 0.85;
+          n.Head.rotation.x = Math.sin(z.walkPhase * 0.5) * 0.06 + kPitch * 0.5;
         }
         if (n.ArmL) {
           const baseL = isStalker ? 1.08 : isChef ? 0.62 : 0.88;
@@ -1062,26 +1190,34 @@ export class ZombieSystem {
         }
       }
 
-      // Hit-flash / elemental emissive feedback on torso
-      const torso = z.mesh.children[0] as THREE.Mesh;
-      const mat = torso.material as THREE.MeshStandardMaterial;
-      if (mat && mat.emissive) {
-      if (z.hitFlashTimer > 0) {
-        mat.emissive.setHex(0x991111);
-        mat.emissiveIntensity = 1.4;
-      } else if (z.burnTimer > 0) {
-        mat.emissive.setHex(0xff5511);
-        mat.emissiveIntensity = 0.85;
-      } else if (z.freezeTimer > 0) {
-        mat.emissive.setHex(0x44b8ff);
-        mat.emissiveIntensity = 0.7;
-      } else if (z.shockTimer > 0) {
-        mat.emissive.setHex(0xffe044);
-        mat.emissiveIntensity = 0.8;
-      } else {
-        mat.emissive.setHex(0x000000);
-        mat.emissiveIntensity = 0;
-      }
+      // Wave 14 (Damira): Real GLB Mesh Hit-Flash & Elemental Emissive Feedback (Zero-GC!)
+      const hm = z.hitMaterials;
+      if (hm && hm.length > 0) {
+        let emHex = 0x000000;
+        let emInt = 0;
+        if (z.hitFlashTimer > 0.07) {
+          emHex = 0xffd2a8; // Crisp 90ms bright impact flash
+          emInt = 1.35;
+        } else if (z.hitFlashTimer > 0) {
+          emHex = 0x991111; // 70ms crimson follow-through
+          emInt = 1.15;
+        } else if (z.burnTimer > 0) {
+          emHex = 0xff5511;
+          emInt = 0.78;
+        } else if (z.freezeTimer > 0) {
+          emHex = 0x44b8ff;
+          emInt = 0.65;
+        } else if (z.shockTimer > 0) {
+          emHex = 0xffe044;
+          emInt = 0.75;
+        }
+        for (let mIdx = 0; mIdx < hm.length; mIdx++) {
+          const mat = hm[mIdx];
+          if (mat.emissive) {
+            mat.emissive.setHex(emHex);
+            mat.emissiveIntensity = emInt;
+          }
+        }
       }
 
       // Grounded Contact Shadow instance
@@ -1250,7 +1386,8 @@ export class ZombieSystem {
     const specs: [ZombieArchetype, string][] = [
       ["boss_santa", "SANTA MANIAC"],
       ["boss_black_knight", "SCHWARZER RITTER"],
-      ["zombie_hazmat_bio", "DEKON-KOMMANDANT"],
+      ["boss_bio_bauer", "BIO-BAUER (DEKON-BOSS)"],
+      ["boss_goldzahn_grigor", "GOLDZAHN-GRIGOR (TRESOR-BOSS)"],
     ];
     let spawned = 0;
     specs.forEach(([arch, name], idx) => {

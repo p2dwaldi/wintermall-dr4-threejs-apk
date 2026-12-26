@@ -72,6 +72,8 @@ export class VehicleSystem {
   private readonly _fwd = new THREE.Vector3();
   private readonly _camTarget = new THREE.Vector3();
   private readonly _camPos = new THREE.Vector3();
+  private readonly _hitPos = new THREE.Vector3();
+  private chassisJolt = 0;
   private hitCooldownMap = new Map<number, number>();
   private mountedElapsed = 0;
 
@@ -329,9 +331,12 @@ export class VehicleSystem {
 
     v.group.position.copy(v.pos);
     v.group.rotation.y = v.yaw;
-    // Subtle overdrive / engine chassis vibration (visual only, 0 controller vibration!)
-    if (v.overdriveTimer > 0 || Math.abs(v.speed) > 2) {
-      v.group.rotation.z = Math.sin(this.mountedElapsed * 36) * (v.overdriveTimer > 0 ? 0.025 : 0.008);
+    // Wave 14 (Damira): Visual-only chassis dip / plow shield pitch jolt / mower ±1.5 deg jitter (0 controller vibration!)
+    this.chassisJolt = Math.max(0, this.chassisJolt - dt * 4.5);
+    v.group.rotation.x = -this.chassisJolt * (v.kind === "snowplow" ? 0.065 : 0.04);
+    if (v.overdriveTimer > 0 || Math.abs(v.speed) > 2 || this.chassisJolt > 0.01) {
+      const amp = v.kind === "lawnmower" ? 0.026 : (v.overdriveTimer > 0 ? 0.022 : 0.008);
+      v.group.rotation.z = Math.sin(this.mountedElapsed * 42) * amp * (1 + this.chassisJolt * 0.8);
     } else {
       v.group.rotation.z = 0;
     }
@@ -364,11 +369,12 @@ export class VehicleSystem {
         (oneHitKill ? 9999 : v.baseDamage) *
         (v.turboTimer > 0 ? 1.6 : 1.0) *
         (v.overdriveTimer > 0 ? 1.4 : 1.0);
-      const hitPos = new THREE.Vector3(
+      this._hitPos.set(
         v.pos.x + this._fwd.x * (v.kind === "snowplow" ? 2.1 : 0.8),
         v.pos.y + 0.8,
         v.pos.z + this._fwd.z * (v.kind === "snowplow" ? 2.1 : 0.8)
       );
+      const hitPos = this._hitPos;
       let idx = 0;
       for (const z of zombies.entities) {
         idx++;
@@ -380,10 +386,9 @@ export class VehicleSystem {
           this.hitCooldownMap.set(idx, 0.35);
           z.hp -= dmg;
           z.hitFlashTimer = 0.22;
-          // Weighty knockback away from plow/mower
-          const push = v.kind === "snowplow" ? 9.5 : 5.5;
-          z.knockVx = this._fwd.x * push;
-          z.knockVz = this._fwd.z * push;
+          // Wave 14 (Damira): 2-Phase vehicle knockback + Horde-Bowling + Chassis Jolt
+          zombies.applyTwoPhaseKnockback(z, this._fwd.x, this._fwd.z, v.kind, true);
+          this.chassisJolt = 1.0;
           gore.spawnHitBurst(z.position, this._fwd, v.kind === "snowplow" ? "explosive" : "none", true, true);
           res.hits++;
           if (z.hp <= 0) {
