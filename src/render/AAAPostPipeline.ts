@@ -186,9 +186,10 @@ export class AAAPostPipeline {
     this.prevYaw = yaw;
     this.prevPitch = pitch;
 
-    const angX = THREE.MathUtils.clamp((dYaw / dt) * 0.0042, -0.016, 0.016);
-    const angY = THREE.MathUtils.clamp((dPitch / dt) * 0.0035, -0.012, 0.012);
-    const boost = THREE.MathUtils.clamp((linSpeed > 6.0 ? (linSpeed - 6.0) * 0.0012 : 0) + actionBoost * 0.008, 0, 0.014);
+    // Wave 39: Reduced camera-turn motion blur
+    const angX = THREE.MathUtils.clamp((dYaw / dt) * 0.00055, -0.0022, 0.0022);
+    const angY = THREE.MathUtils.clamp((dPitch / dt) * 0.00040, -0.0016, 0.0016);
+    const boost = THREE.MathUtils.clamp((linSpeed > 8.0 ? (linSpeed - 8.0) * 0.00035 : 0) + actionBoost * 0.0020, 0, 0.0028);
 
     let vx = angX + (Math.abs(angX) > 0.0008 ? Math.sign(angX) * boost : boost * 0.45);
     let vy = angY;

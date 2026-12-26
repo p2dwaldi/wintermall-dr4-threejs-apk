@@ -47,13 +47,12 @@ export const CinemaGradeShader = {
       float speed = length(uVelocity);
       vec3 col;
 
-      if (speed > 0.0005) {
+      if (speed > 0.0015) {
+        // Wave 39: Ultra-subtle directional micro-blur (keeps turning razor-sharp on S23 Ultra!)
         vec2 dir = uVelocity;
-        col = texture2D(tDiffuse, vUv).rgb * 0.30;
-        col += texture2D(tDiffuse, clamp(vUv + dir * 0.32, 0.001, 0.999)).rgb * 0.22;
-        col += texture2D(tDiffuse, clamp(vUv - dir * 0.32, 0.001, 0.999)).rgb * 0.22;
-        col += texture2D(tDiffuse, clamp(vUv + dir * 0.70, 0.001, 0.999)).rgb * 0.13;
-        col += texture2D(tDiffuse, clamp(vUv - dir * 0.70, 0.001, 0.999)).rgb * 0.13;
+        col = texture2D(tDiffuse, vUv).rgb * 0.62;
+        col += texture2D(tDiffuse, clamp(vUv + dir * 0.30, 0.001, 0.999)).rgb * 0.19;
+        col += texture2D(tDiffuse, clamp(vUv - dir * 0.30, 0.001, 0.999)).rgb * 0.19;
       } else {
         // Microscopic edge chromatic dispersion (strictly 0 in center, <= 0.0012 at far corners)
         float edgeMask = pow(clamp(radial, 0.0, 1.42) / 1.42, 2.6);
@@ -207,19 +206,20 @@ export class PostProcessPipeline {
     this.prevYaw = yaw;
     this.prevPitch = pitch;
 
-    const angX = THREE.MathUtils.clamp((dYaw / dt) * 0.0038, -0.014, 0.014);
-    const angY = THREE.MathUtils.clamp((dPitch / dt) * 0.0030, -0.010, 0.010);
+    // Wave 39 (Sandro): Significantly reduced turning smear — razor-sharp camera rotation on S23 Ultra
+    const angX = THREE.MathUtils.clamp((dYaw / dt) * 0.00055, -0.0022, 0.0022);
+    const angY = THREE.MathUtils.clamp((dPitch / dt) * 0.00040, -0.0016, 0.0016);
     const boost = THREE.MathUtils.clamp(
-      (linSpeed > 6.5 ? (linSpeed - 6.5) * 0.0011 : 0) + actionBoost * 0.0075,
+      (linSpeed > 8.0 ? (linSpeed - 8.0) * 0.00035 : 0) + actionBoost * 0.0020,
       0,
-      0.013
+      0.0028
     );
 
-    let vx = angX + (Math.abs(angX) > 0.0008 ? Math.sign(angX) * boost : boost * 0.4);
+    let vx = angX + (Math.abs(angX) > 0.0006 ? Math.sign(angX) * boost * 0.5 : boost * 0.25);
     let vy = angY;
 
     const mag = Math.hypot(vx, vy);
-    if (mag < 0.0014) {
+    if (mag < 0.0015) {
       vx = 0;
       vy = 0;
       this.motionBlurMag = 0;

@@ -75,6 +75,19 @@ export const STAIR_RAMPS: RampDef[] = [
   { angle: -(3 * Math.PI) / 4, rMin: 18.2, rMax: 23.8, arcHalf: 0.34, dirSign: 1 } // North-West (-135 deg)
 ];
 
+export interface EscalatorRampDef {
+  angle: number; // radial angle from Atrium center outward to OG1
+  rStart: number; // bottom on EG (y = 0)
+  rEnd: number; // top on OG1 (y = OG1_HEIGHT)
+  halfWidth: number; // half lateral width in meters
+}
+
+// Wave 39: 2 Walkable Twin Atrium Escalators (NE -45 deg & SW +135 deg) connecting EG <-> OG1 landings seamlessly
+export const ESCALATOR_RAMPS: EscalatorRampDef[] = [
+  { angle: -Math.PI / 4, rStart: 7.8, rEnd: 17.5, halfWidth: 2.1 },
+  { angle: (3 * Math.PI) / 4, rStart: 7.8, rEnd: 17.5, halfWidth: 2.1 },
+];
+
 export class CircularMallWorld {
   public readonly group = new THREE.Group();
   public readonly dirLight: THREE.DirectionalLight;
@@ -321,13 +334,33 @@ export class CircularMallWorld {
     inlay.receiveShadow = true;
     this.group.add(inlay);
 
-    // OG1 Curved Gallery Balcony (Ring from r=16.5 to r=26.5 at y=5.5)
+    // OG1 Curved Gallery Balcony (Ring from r=16.5 to r=26.5 at y=5.5) with Wave-39 REAL OPEN STAIRWELL WELLS above STAIR_RAMPS!
     // Normalize ExtrudeGeometry world-meter UVs to match EG terrazzo texel density (1 UV = 55m with repeat 10x10)
     const balconyShape = new THREE.Shape();
     balconyShape.absarc(0, 0, ATRIUM_RADIUS + 0.6, 0, Math.PI * 2, false);
     const hole = new THREE.Path();
     hole.absarc(0, 0, BALCONY_INNER_RADIUS, 0, Math.PI * 2, true);
     balconyShape.holes.push(hole);
+    for (const ramp of STAIR_RAMPS) {
+      // Cut open stairwell well right over the ascending wooden stairs so top opens cleanly onto OG1 terrazzo!
+      const a0 = ramp.angle - ramp.arcHalf - 0.04;
+      const a1 = ramp.angle + ramp.arcHalf - 0.05;
+      const rIn = ramp.rMin - 0.25;
+      const rOut = ramp.rMax + 0.25;
+      const well = new THREE.Path();
+      const segs = 12;
+      well.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+      for (let k = 1; k <= segs; k++) {
+        const a = a0 + (a1 - a0) * (k / segs);
+        well.lineTo(Math.cos(a) * rIn, Math.sin(a) * rIn);
+      }
+      for (let k = segs; k >= 0; k--) {
+        const a = a0 + (a1 - a0) * (k / segs);
+        well.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut);
+      }
+      well.closePath();
+      balconyShape.holes.push(well);
+    }
     const balconyGeo = new THREE.ExtrudeGeometry(balconyShape, { depth: 0.45, bevelEnabled: false, curveSegments: 40 });
     balconyGeo.rotateX(Math.PI / 2);
     balconyGeo.computeVertexNormals();
@@ -363,8 +396,10 @@ export class CircularMallWorld {
       roughness: 0.94,
       envMapIntensity: 0.42
     });
-    const soffitGeo = ensureUV2(new THREE.RingGeometry(BALCONY_INNER_RADIUS, ATRIUM_RADIUS + 0.55, 32));
-    soffitGeo.rotateX(Math.PI / 2); // faces -Y downward
+    // Wave 39: Soffit uses the exact same balconyShape so stairwell wells are 100% open underneath too!
+    const soffitGeo = ensureUV2(new THREE.ShapeGeometry(balconyShape, 40));
+    soffitGeo.rotateX(Math.PI / 2);
+    soffitMat.side = THREE.DoubleSide;
     const soffit = new THREE.Mesh(soffitGeo, soffitMat);
     soffit.position.y = OG1_HEIGHT - 0.46;
     this.group.add(soffit);
@@ -391,19 +426,58 @@ export class CircularMallWorld {
     og1OuterSkirt.position.y = OG1_HEIGHT + 0.11;
     this.group.add(og1OuterSkirt);
 
-    // Balcony inner chrome rail & alpha-blended glass balustrade
-    const railGlassGeo = ensureUV2(
-      new THREE.CylinderGeometry(BALCONY_INNER_RADIUS + 0.15, BALCONY_INNER_RADIUS + 0.15, 1.1, 28, 1, true)
-    );
-    const railGlass = new THREE.Mesh(railGlassGeo, glassMat);
-    railGlass.position.y = OG1_HEIGHT + 0.55;
-    this.group.add(railGlass);
+    // Wave 39: Segmented OG1 glass balustrade & chrome handrail leaving wide open doorways at both Escalator Landings (NE -45° & SW +135°)!
+    const gapHalf = 0.15; // ~5m clear doorway opening per escalator pair
+    const arcSpans: [number, number][] = [
+      [-Math.PI / 4 + gapHalf, (3 * Math.PI) / 4 - gapHalf],
+      [(3 * Math.PI) / 4 + gapHalf, (7 * Math.PI) / 4 - gapHalf],
+    ];
+    for (const [startA, endA] of arcSpans) {
+      const len = endA - startA;
+      // Note: CylinderGeometry theta=0 is +Z, theta increases toward +X -> world angle atan2(z, x) = PI/2 - theta
+      const cylStart = Math.PI / 2 - endA;
+      const railGlassGeo = ensureUV2(
+        new THREE.CylinderGeometry(BALCONY_INNER_RADIUS + 0.15, BALCONY_INNER_RADIUS + 0.15, 1.1, 20, 1, true, cylStart, len)
+      );
+      const railGlass = new THREE.Mesh(railGlassGeo, glassMat);
+      railGlass.position.y = OG1_HEIGHT + 0.55;
+      this.group.add(railGlass);
 
-    const railTopGeo = ensureUV2(new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.15, 0.075, 4, 24));
-    railTopGeo.rotateX(Math.PI / 2);
-    const railTop = new THREE.Mesh(railTopGeo, chromeMat);
-    railTop.position.y = OG1_HEIGHT + 1.12;
-    this.group.add(railTop);
+      const railTopGeo = ensureUV2(new THREE.TorusGeometry(BALCONY_INNER_RADIUS + 0.15, 0.075, 4, 20, len));
+      railTopGeo.rotateX(Math.PI / 2);
+      const railTop = new THREE.Mesh(railTopGeo, chromeMat);
+      railTop.rotation.y = -startA;
+      railTop.position.y = OG1_HEIGHT + 1.12;
+      this.group.add(railTop);
+    }
+
+    // Wave 39: Well-lit OG1 Escalator Landing Bridges seamlessly merging top of both Twin Escalators into OG1 gallery
+    const landingTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xe8b864,
+      emissive: 0xe8a84a,
+      emissiveIntensity: 0.65,
+      roughness: 0.28,
+      metalness: 0.72,
+    });
+    for (const esc of ESCALATOR_RAMPS) {
+      const landingGroup = new THREE.Group();
+      const lr = BALCONY_INNER_RADIUS + 0.35;
+      landingGroup.position.set(Math.cos(esc.angle) * lr, OG1_HEIGHT - 0.14, Math.sin(esc.angle) * lr);
+      landingGroup.rotation.y = -esc.angle + Math.PI / 2;
+      const bridgeSlab = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(4.4, 0.32, 3.6)), terrazzoMat);
+      bridgeSlab.receiveShadow = true;
+      landingGroup.add(bridgeSlab);
+      const goldThreshold = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.05, 0.22), landingTrimMat);
+      goldThreshold.position.set(0, 0.17, 1.55);
+      landingGroup.add(goldThreshold);
+      // Warm portal side posts framing the open OG1 escalator arrival
+      for (const side of [-2.05, 2.05]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 1.18, 8), chromeMat);
+        post.position.set(side, 0.74, 1.45);
+        landingGroup.add(post);
+      }
+      this.group.add(landingGroup);
+    }
 
     // Outer circular wall segments (leaving wide open arches for the 5 radial wings)
     const wingAngles = WINGS.filter(w => w.id !== "atrium").map(w => w.angleRad);
@@ -1274,30 +1348,15 @@ export class CircularMallWorld {
     }
     this.group.add(stepEdgeInst);
 
-    // Wave 32 (Nora Fix #3): Lit architectural service/shutter wall backing behind EG escalators (+1 DC instanced, closes dark holes!)
-    {
-      const backWallMat = new THREE.MeshStandardMaterial({
-        color: 0x343c48,
-        roughness: 0.72,
-        metalness: 0.32,
-        emissive: 0x242018,
-        emissiveIntensity: 0.34,
-      });
-      const backWallGeo = ensureUV2(new THREE.BoxGeometry(8.6, 5.2, 0.34));
-      const backWallInst = new THREE.InstancedMesh(backWallGeo, backWallMat, STAIR_RAMPS.length);
-      backWallInst.name = "wave32_escalator_lit_backing";
-      STAIR_RAMPS.forEach((ramp, i) => {
-        const a = ramp.angle;
-        const br = ramp.rMax + 0.35;
-        dummy.position.set(Math.cos(a) * br, 2.3, Math.sin(a) * br);
-        dummy.rotation.set(0, -a + Math.PI / 2, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        backWallInst.setMatrixAt(i, dummy.matrix);
-      });
-      backWallInst.instanceMatrix.needsUpdate = true;
-      backWallInst.receiveShadow = true;
-      this.group.add(backWallInst);
+    // Wave 39: Removed blocking grey backWallInst behind wooden staircases!
+    // Add glowing OG1 arrival threshold & open chrome side posts at the top of each wooden staircase
+    for (const ramp of STAIR_RAMPS) {
+      const topA = ramp.angle + ramp.arcHalf;
+      const midR = (ramp.rMin + ramp.rMax) * 0.5;
+      const topThreshold = new THREE.Mesh(new THREE.BoxGeometry(ramp.rMax - ramp.rMin, 0.07, 0.24), goldEdgeMat);
+      topThreshold.position.set(Math.cos(topA) * midR, OG1_HEIGHT + 0.04, Math.sin(topA) * midR);
+      topThreshold.rotation.set(0, -topA, 0);
+      this.group.add(topThreshold);
     }
 
     // Raise & slim the 8 Hanging Black Friday Sale Banners (y=9.4, 2.2x2.8m) so OG1 balcony sightline is 100% unobstructed
@@ -2846,14 +2905,29 @@ export class CircularMallWorld {
     const r = Math.hypot(x, z);
     const angle = Math.atan2(z, x);
 
-    // Check grand staircases first
+    // Wave 39: Check Atrium Twin Escalators (radial EG r=7.8 -> OG1 r=17.5)
+    for (const esc of ESCALATOR_RAMPS) {
+      const cosA = Math.cos(esc.angle);
+      const sinA = Math.sin(esc.angle);
+      const along = x * cosA + z * sinA;
+      const perp = -x * sinA + z * cosA;
+      if (along >= esc.rStart - 0.7 && along <= esc.rEnd + 0.9 && Math.abs(perp) <= esc.halfWidth) {
+        const t = THREE.MathUtils.clamp((along - esc.rStart) / (esc.rEnd - esc.rStart), 0, 1);
+        const escY = t * OG1_HEIGHT;
+        if (Math.abs(currentY - escY) < 2.6) {
+          return escY;
+        }
+      }
+    }
+
+    // Check grand wooden staircases (SE +45° & NW -135°)
     for (const ramp of STAIR_RAMPS) {
-      if (r >= ramp.rMin - 0.6 && r <= ramp.rMax + 0.6) {
-        let diff = Math.atan2(Math.sin(angle - ramp.angle), Math.cos(angle - ramp.angle));
-        if (Math.abs(diff) <= ramp.arcHalf + 0.06) {
+      if (r >= ramp.rMin - 0.7 && r <= ramp.rMax + 0.7) {
+        const diff = Math.atan2(Math.sin(angle - ramp.angle), Math.cos(angle - ramp.angle));
+        if (Math.abs(diff) <= ramp.arcHalf + 0.09) {
           const t = THREE.MathUtils.clamp((diff + ramp.arcHalf) / (ramp.arcHalf * 2), 0, 1);
           const rampY = t * OG1_HEIGHT;
-          if (Math.abs(currentY - rampY) < 2.2) {
+          if (Math.abs(currentY - rampY) < 2.6) {
             return rampY;
           }
         }
@@ -2904,8 +2978,20 @@ export class CircularMallWorld {
     // Wave 31: Open doorway & interior wall collision for the 6 Walkable DR4 Shops
     if (resolveWalkableShopCollision(pos, radius)) return;
 
-    // On OG1 balcony, clamp between inner railing and outer atrium wall
+    // On OG1 balcony, clamp between inner railing and outer atrium wall — EXCEPT through open Escalator Landing Doorways!
     if (pos.y >= OG1_HEIGHT - 1.2) {
+      for (const esc of ESCALATOR_RAMPS) {
+        const cosA = Math.cos(esc.angle);
+        const sinA = Math.sin(esc.angle);
+        const along = pos.x * cosA + pos.z * sinA;
+        const perp = -pos.x * sinA + pos.z * cosA;
+        if (along >= esc.rStart - 0.6 && along <= esc.rEnd + 1.4 && Math.abs(perp) <= esc.halfWidth) {
+          const clampedPerp = THREE.MathUtils.clamp(perp, -(esc.halfWidth - radius), esc.halfWidth - radius);
+          pos.x = cosA * along - sinA * clampedPerp;
+          pos.z = sinA * along + cosA * clampedPerp;
+          return;
+        }
+      }
       const minR = BALCONY_INNER_RADIUS + 0.45 + radius;
       const maxR = ATRIUM_RADIUS - 0.8 - radius;
       if (r < minR) {

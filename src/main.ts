@@ -803,6 +803,17 @@ const ui = new MallUI(uiRoot, {
       for (const w of COMBO_WEAPONS) durabilities[w.id] = w.maxDurability;
       ui.showToast("GM: Alle 20 Kombiwaffen & 5 Ruestungssets freigeschaltet!", 2.2);
     }
+    else if (action === "unlockAna") {
+      // Wave 39: Immediately unlock, activate, teleport Ana right beside Hank on Hank's floor/Y & confirm!
+      anaCompanion.gmUnlockAna(player.position, player.yaw);
+      world.resolveCollision(anaCompanion.position, 0.45);
+      anaCompanion.root.position.copy(anaCompanion.position);
+      anaCompanion.root.visible = true;
+      audio.playMenuClick(true);
+      ui.setMode("playing");
+      ui.showToast("Ana-Begleiter gerufen!", 2.5);
+      saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
+    }
     else if (action === "spawnSnowplow") {
       vehicles.spawnVehicleNear("snowplow", player.position, player.yaw);
       ui.setMode("playing");
@@ -1189,6 +1200,8 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       state.dpadLeftPressed ||
       state.dpadRightPressed ||
       state.useQuickItemPressed ||
+      state.healPressed ||
+      state.cameraModePressed ||
       state.floorTogglePressed ||
       Math.abs(state.moveX) > 0.25 ||
       Math.abs(state.moveY) > 0.25;
@@ -1248,8 +1261,22 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         const it = gear.cycleQuickslot(1);
         ui.showToast(`Schnellslot: ${it.shortName}`, 1.0);
       }
-      if (!wheelActive && state.useQuickItemPressed) {
-        executeUseConsumable(gear.getSelectedQuickItem().id);
+      // Wave 39: Dedicated Heilen button (D-Pad ↑ / KeyH) -> uses Thermos first, fallback to Adrenalin
+      if (!wheelActive && state.healPressed) {
+        if ((gear.consumableCounts.item_gluehwein_thermos ?? 0) > 0) {
+          executeUseConsumable("item_gluehwein_thermos");
+        } else if ((gear.consumableCounts.item_adrenalin ?? 0) > 0) {
+          executeUseConsumable("item_adrenalin");
+        } else {
+          ui.showToast("Keine Heil-Items mehr — finde Kisten oder Automaten!", 1.8);
+        }
+      }
+      // Wave 39: Dedicated Camera Perspective Switch (D-Pad ↓ / KeyV) -> cycles Nah / Mittel / Fern / Ego-Perspektive
+      if (!wheelActive && state.cameraModePressed) {
+        const nextCam = cameraRig.cyclePerspective();
+        player.root.visible = !cameraRig.isFirstPerson();
+        audio.playMenuClick(true);
+        ui.showToast(`Kamera: ${nextCam.label}`, 1.8);
       }
       const nearWbNow = getNearWorkbenchLabel(player.position.x, player.position.y, player.position.z);
       if (nearWbNow && !wheelActive && state.menuConfirmPressed) {
@@ -1530,7 +1557,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         processCombatResults(zoneNow, fwRes.hits, fwRes.kills, fwRes.elementalKills, fwRes.bossKilled, activeWeapon, true, false, "fire");
       }
 
-      // UPGRADE 4: LB+RB 360-deg DR4 Skill-Finisher (at Combo >= 10)
+      // Wave 39: LB+RB -> 360° Skill-Finisher at Combo >= 10, otherwise immediately triggers Adrenalin-Injektor!
       if (!wheelActive && state.specialPressed) {
         if (comboJuice.streakCount >= 10 || cheats.oneHitKill) {
           audio.playMeleeSwing(true, activeWeapon.element);
@@ -1538,7 +1565,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
           ui.spawnPopup("360° SKILL-FINISHER!", "#ffd27d");
           processCombatResults(zoneNow, finRes.hits, finRes.kills, finRes.elementalKills, finRes.bossKilled, activeWeapon, true, true);
         } else {
-          ui.showToast(`Skill-Finisher braucht 10× Kombo (aktuell ${comboJuice.streakCount}×)`, 1.6);
+          executeUseConsumable("item_adrenalin");
         }
       }
 
@@ -1676,6 +1703,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   // Wave 28: AAA Over-the-Shoulder Camera Rig (spring-arm, wall pull-in, sprint FOV, stride sway, combat punch)
   if (!showcaseCamLock && ui.mode === "playing") {
     stepCameraPunch(baseDt);
+    player.root.visible = !cameraRig.isFirstPerson() || Boolean(vehicles.activeVehicle);
     cameraRig.update(baseDt, camera, {
       playerPos: player.position,
       cameraYaw: player.cameraYaw,
@@ -1949,6 +1977,106 @@ declare global {
   }
 }
 
+// Wave 39 QA verification hooks
+(window as unknown as Record<string, unknown>).__DR4_WAVE39_QA__ = {
+  getState: () => ({
+    mode: ui.mode,
+    playerPos: [Number(player.position.x.toFixed(2)), Number(player.position.y.toFixed(2)), Number(player.position.z.toFixed(2))],
+    floor: world.getFloorAt(player.position.y),
+    hp: player.hp,
+    maxHp: player.maxHp,
+    adrenalinCount: gear.consumableCounts.item_adrenalin ?? 0,
+    healCount: gear.consumableCounts.item_gluehwein_thermos ?? 0,
+    anaActive: anaCompanion.active,
+    anaUnlocked: anaCompanion.unlocked,
+    anaVisible: anaCompanion.root.visible,
+    anaPos: [Number(anaCompanion.position.x.toFixed(2)), Number(anaCompanion.position.y.toFixed(2)), Number(anaCompanion.position.z.toFixed(2))],
+    anaDist: Number(anaCompanion.position.distanceTo(player.position).toFixed(2)),
+    cameraMode: cameraRig.getPerspectiveMode(),
+    cameraLabel: cameraRig.getPerspectiveLabel(),
+    motionBlurMag: Number(postPipeline.motionBlurMag.toFixed(5)),
+  }),
+  startPlaying: () => {
+    ui.setMode("playing");
+    player.teleport(new THREE.Vector3(0, 0, 12.5), Math.PI);
+    world.update(elapsedSec, player.position);
+  },
+  triggerGMUnlockAnaViaUI: () => {
+    ui.tryOpenGM();
+    (ui as unknown as { cb: { onGMFunToyAction: (a: string) => void } }).cb.onGMFunToyAction("unlockAna");
+  },
+  walkRampTest: (kind: "escalator" | "stair") => {
+    ui.setMode("playing");
+    const samples: number[] = [];
+    if (kind === "escalator") {
+      const ang = -Math.PI / 4;
+      player.teleport(new THREE.Vector3(Math.cos(ang) * 7.5, 0, Math.sin(ang) * 7.5), Math.atan2(Math.cos(ang), Math.sin(ang)));
+      for (let i = 0; i < 65; i++) {
+        const r = 7.5 + (i / 64) * 11.0;
+        const target = new THREE.Vector3(Math.cos(ang) * r, player.position.y, Math.sin(ang) * r);
+        world.resolveCollision(target, 0.45);
+        const fy = world.getFloorHeight(target.x, target.z, target.y);
+        target.y = fy;
+        player.position.copy(target);
+        if (i % 16 === 0 || i === 64) samples.push(Number(player.position.y.toFixed(2)));
+      }
+    } else {
+      const baseA = Math.PI / 4;
+      const midR = 21.0;
+      const startA = baseA - 0.34;
+      const endA = baseA + 0.40;
+      player.teleport(new THREE.Vector3(Math.cos(startA) * midR, 0, Math.sin(startA) * midR), 0);
+      for (let i = 0; i < 65; i++) {
+        const a = startA + (i / 64) * (endA - startA);
+        const target = new THREE.Vector3(Math.cos(a) * midR, player.position.y, Math.sin(a) * midR);
+        world.resolveCollision(target, 0.45);
+        const fy = world.getFloorHeight(target.x, target.z, target.y);
+        target.y = fy;
+        player.position.copy(target);
+        if (i % 16 === 0 || i === 64) samples.push(Number(player.position.y.toFixed(2)));
+      }
+    }
+    player.root.position.copy(player.position);
+    world.update(elapsedSec, player.position);
+    return { finalY: Number(player.position.y.toFixed(2)), floor: world.getFloorAt(player.position.y), samples };
+  },
+  damagePlayer: (amt: number) => {
+    player.hp = Math.max(10, player.hp - amt);
+    return player.hp;
+  },
+  triggerHeal: () => {
+    if ((gear.consumableCounts.item_gluehwein_thermos ?? 0) > 0) executeUseConsumable("item_gluehwein_thermos");
+    else executeUseConsumable("item_adrenalin");
+    return { hp: player.hp, healCount: gear.consumableCounts.item_gluehwein_thermos ?? 0 };
+  },
+  triggerAdrenalin: () => {
+    gear.globalItemCooldown = 0;
+    gear.itemCooldowns.item_adrenalin = 0;
+    executeUseConsumable("item_adrenalin");
+    return { hp: player.hp, adrenalinCount: gear.consumableCounts.item_adrenalin ?? 0 };
+  },
+  cycleCamera: () => {
+    const res = cameraRig.cyclePerspective();
+    player.root.visible = !cameraRig.isFirstPerson();
+    ui.showToast(`Kamera: ${res.label}`, 1.8);
+    return res;
+  },
+  testTurnBlur: () => {
+    postPipeline.updateVelocity(camera.position, 0, 0.1, 0.016, 0);
+    postPipeline.updateVelocity(camera.position, 0.06, 0.1, 0.016, 0);
+    return Number(postPipeline.motionBlurMag.toFixed(5));
+  },
+  lookAtEscalatorAndStairs: () => {
+    ui.setMode("playing");
+    const ang = -Math.PI / 4;
+    player.teleport(new THREE.Vector3(Math.cos(ang) * 5.2, 0, Math.sin(ang) * 5.2), Math.atan2(Math.cos(ang), Math.sin(ang)));
+    player.cameraYaw = Math.atan2(Math.cos(ang), Math.sin(ang));
+    player.cameraPitch = 0.05;
+    cameraRig.setPerspectiveMode("medium");
+    cameraRig.reset();
+    world.update(elapsedSec, player.position);
+  },
+};
 window.__WINTERMALL__ = {
   get audioState() { return audio.getAudioState(); },
   get audioUnlocked() { return audio.isUnlocked(); },
@@ -1981,7 +2109,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       quickThrowPressed: false, specialPressed: false, pausePressed: false, mapTogglePressed: false,
       raidTogglePressed: false, gmTogglePressed: false, menuUpPressed: false, menuDownPressed: false,
       menuLeftPressed: false, menuRightPressed: false, menuConfirmPressed: false, menuBackPressed: false,
-      dpadLeftPressed: false, dpadRightPressed: false, useQuickItemPressed: false,
+      dpadLeftPressed: false, dpadRightPressed: false, useQuickItemPressed: false, healPressed: false, cameraModePressed: false,
       pauseTogglePressed: false, floorTogglePressed: false, prevWeaponPressed: false,
       gamepadConnected: true, shoulderCount: 0,
     };

@@ -223,6 +223,8 @@ export interface InputState {
   dpadLeftPressed: boolean;
   dpadRightPressed: boolean;
   useQuickItemPressed: boolean;
+  healPressed: boolean;
+  cameraModePressed: boolean;
   gamepadConnected: boolean;
   shoulderCount: number;
 }

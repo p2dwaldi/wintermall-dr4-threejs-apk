@@ -220,11 +220,7 @@ export function buildWave12Expansion(parent: THREE.Group): Wave12ExpansionHandle
       target: interiorGroup,
       instances: [{ pos: [0, 0, -14.2], ry: 0, scale: 1.0 }],
     },
-    {
-      url: "./models/props/mall_escalator_bank.glb",
-      target: interiorGroup,
-      instances: [{ pos: [14.8, 0, -14.8], ry: -Math.PI * 0.25, scale: 1.0 }],
-    },
+    // Wave 39: Removed overlapping duplicate mall_escalator_bank.glb (Wave5 twin escalators now cleanly connect EG <-> OG1 landings)
     {
       url: "./models/props/mall_arcade_cabinet_row.glb",
       target: interiorGroup,

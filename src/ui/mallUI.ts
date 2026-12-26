@@ -68,16 +68,16 @@ const HERO_WORKBENCH_IDS = [
 
 // Wave 23 (Livia): Brand-Free 2-Column Controller Legend for Pause Menu (915x412 100-150% safe, 0 Touch, 0 Vibration)
 export const PAUSE_CONTROL_LEGEND = [
-  { key: "[Bewegen]", action: "Laufen / L3 Sprint" },
-  { key: "[Kamera]", action: "Umschauen / Rad-Wahl" },
-  { key: "[Leicht]", action: "Kombo-Schlag / Schnellslot" },
-  { key: "[Schwer]", action: "Wuchtschlag / Fahrzeug" },
-  { key: "[Ausweichen]", action: "Rolle (i-Frames) / Zurück" },
-  { key: "[Bestätigen]", action: "Sprung / Nutzen / Ramme" },
-  { key: "[Karte]", action: "2F-Karte / Raids (↓)" },
-  { key: "[Quickslot L/R]", action: "Item nutzen / wechseln" },
-  { key: "[Bumper L/R]", action: "Waffenrad / Nächste Waffe" },
-  { key: "[Menü]", action: "Pause & Rüstung / Items" },
+  { key: "A / B", action: "Springen / Ausweichen" },
+  { key: "X / Y", action: "Leicht / Schwer (Halten)" },
+  { key: "LB / RB", action: "Waffenrad / Nächste Waffe" },
+  { key: "LT / RT", action: "Zielen / Schnellwurf" },
+  { key: "LB + RB", action: "Adrenalin / 360° Finisher" },
+  { key: "✚ ↑", action: "Heilen (Thermos)" },
+  { key: "✚ ↓", action: "Kamera-Perspektive" },
+  { key: "✚ ← / →", action: "Schnellslot wechseln" },
+  { key: "L3 / R3", action: "Sprint / Ziel-Lock-On" },
+  { key: "Start / View", action: "Pause / 3-Ebenen-Karte" },
 ] as const;
 
 export class MallUI {
@@ -211,7 +211,7 @@ export class MallUI {
       .wm-tl { transform-origin: top left; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
       .wm-tc { transform-origin: top center; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
       .wm-tr { transform-origin: top right; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
-      .wm-bl { transform-origin: bottom left; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
+      .wm-bl { transform-origin: bottom left; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); width: auto; min-width: 228px; max-width: 286px; }
       .wm-bc { transform-origin: bottom center; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
       .wm-br { transform-origin: bottom right; transform: scale(var(--wm-hud-eff-scale, var(--wm-hud-scale, 1))); }
       .wm-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; width: 100%; }
@@ -415,6 +415,14 @@ export class MallUI {
       .wm-pill-x { background: #3498db; color: #ffffff; }
       .wm-pill-y { background: #f1c40f; color: #141925; }
       .wm-pill-g { background: rgba(255,210,125,0.22); border: 1px solid #ffd27d; color: #ffd27d; }
+      .wm-pill-s { background: rgba(154,212,255,0.18); border: 1px solid rgba(154,212,255,0.75); color: #cde9ff; font-size: 9px; padding: 0 5px; }
+      .wm-pill-d { background: rgba(180,196,220,0.16); border: 1px solid rgba(210,224,244,0.62); color: #eef4ff; font-size: 9px; padding: 0 5px; }
+      .wm-ctrl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 7px; margin-top: 4px; }
+      .wm-ctrl-row { display: flex; align-items: center; gap: 5px; padding: 2.5px 5px; border-radius: 6px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07); font-size: 9.5px; color: #e8eef9; white-space: nowrap; overflow: hidden; }
+      .wm-ctrl-row span:last-child { overflow: hidden; text-overflow: ellipsis; }
+      .wm-hud-actions { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-top: 3px; font-size: 9px; font-weight: 700; }
+      .wm-hud-chip { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; color: #e8eef9; }
+      .wm-hud-chip .wm-pill { min-width: 15px; height: 15px; font-size: 8.5px; padding: 0 4px; margin-right: 0; }
       .wm-aim-reticle {
         position: fixed; left: 50%; top: 50%; width: 34px; height: 34px;
         transform: translate(-50%, -50%); pointer-events: none; z-index: 28; display: none;
@@ -632,9 +640,12 @@ export class MallUI {
             <span id="wm-wpn-elem" class="wm-badge" style="font-size:9px;">FIRE</span>
           </div>
           <div class="wm-bar"><div id="wm-dur-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#1d5e3a,#ffd27d);"></div></div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:9.5px;color:#cfd6e4;margin-top:2px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:9px;color:#cfd6e4;margin-top:2px;">
             <span id="wm-dur-txt" style="white-space:nowrap;">100%</span>
-            <span id="wm-qs-pill" style="color:#9ad4ff;font-weight:700;font-size:9.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[L/R] Adrenalin ×1</span>
+            <span id="wm-qs-pill" class="wm-hud-actions" style="margin-top:0;">
+              <span class="wm-hud-chip"><span class="wm-pill wm-pill-g">LB+RB</span><span style="color:#ffd27d;">Adrenalin ×2</span></span>
+              <span class="wm-hud-chip"><span class="wm-pill wm-pill-a">✚↑</span><span style="color:#6ef0a4;">Heilen ×3</span></span>
+            </span>
           </div>
           <div id="wm-charge-wrap" class="wm-bar" style="display:none;">
             <div id="wm-charge-fill" class="wm-bar-fill" style="background:#ff7b29;"></div>
@@ -1257,10 +1268,15 @@ export class MallUI {
       const eqArmor = params.gear.getEquippedArmor();
       const armorStr = eqArmor ? `${eqArmor.shortName} (${eqArmor.damageReductionPct}% DR)` : "Ohne Set";
       if (armorStr !== this.prevArmorStr) { this.hudArmorBadge.textContent = armorStr; this.prevArmorStr = armorStr; }
-      const qItem = params.gear.getSelectedQuickItem();
-      const qCnt = params.gear.consumableCounts[qItem.id] ?? 0;
-      const qsStr = `[L/R] ${qItem.shortName} ×${qCnt}`;
-      if (qsStr !== this.prevQuickslotStr) { this.hudQuickslotText.textContent = qsStr; this.prevQuickslotStr = qsStr; }
+      const adrCnt = params.gear.consumableCounts.item_adrenalin ?? 0;
+      const healCnt = params.gear.consumableCounts.item_gluehwein_thermos ?? 0;
+      const qsKey = `${adrCnt}|${healCnt}`;
+      if (qsKey !== this.prevQuickslotStr) {
+        this.hudQuickslotText.innerHTML =
+          '<span class="wm-hud-chip"><span class="wm-pill wm-pill-g">LB+RB</span><span style="color:#ffd27d;">Adrenalin ×' + adrCnt + '</span></span>' +
+          '<span class="wm-hud-chip"><span class="wm-pill wm-pill-a">✚↑</span><span style="color:#6ef0a4;">Heilen ×' + healCnt + '</span></span>';
+        this.prevQuickslotStr = qsKey;
+      }
 
       // Weapon & Charge bar
       if (params.weapon.name !== this.prevWeaponName) { this.hudWeaponName.textContent = params.weapon.name; this.prevWeaponName = params.weapon.name; }
@@ -1414,7 +1430,7 @@ export class MallUI {
         "UI-Skalierung: " + this.uiScale + "%",
         "Audio: " + (params.muted ? "Stumm" : "Aktiv (Mall-PA & Foley)")
       );
-      const controllerSchemaSvg = [
+      const _legacyControllerSchemaSvg = [
         '<svg id="wm-controller-schema" class="wm-pad-svg" viewBox="-72 0 564 236" role="img" aria-label="Controller-Schema">',
         '  <defs><linearGradient id="wmPadBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2a3245"/><stop offset="100%" stop-color="#141925"/></linearGradient></defs>',
         '  <rect x="114" y="36" width="46" height="13" rx="5" fill="#1e2636" stroke="#ffd27d" stroke-width="1.3"/>',
@@ -1466,6 +1482,7 @@ export class MallUI {
         '  <text x="250" y="213" text-anchor="middle" fill="#ffd27d" font-size="8.6" font-weight="900">R-Stick: Kamera / R3: Lock-On</text>',
         '</svg>',
       ].join("\n");
+      void _legacyControllerSchemaSvg;
       const startBtnsHtml = items.map((lbl, i) =>
         '<button type="button" class="wm-item ' + (i === this.menuIndex ? "active" : "") + '" data-menu-idx="' + i + '" data-menu-kind="start"><span>' + lbl + '</span><span>' + (i === this.menuIndex ? '<span class="wm-pill wm-pill-a">A</span>' : "") + '</span></button>'
       ).join("");
@@ -1481,8 +1498,23 @@ export class MallUI {
         '    <span><span class="wm-pill wm-pill-g">Start</span> Los</span>',
         '  </div>',
         '</div><div class="wm-pad-box">',
-        '  <div class="wm-pad-title"><span>Controller-Schema</span><span style="color:#9ad4ff;font-size:9px;">LT Zielen · LB+RB Finisher</span></div>',
-        controllerSchemaSvg,
+        '  <div class="wm-pad-title"><span>Controller-Steuerung</span><span style="color:#9ad4ff;font-size:9px;">100% Gamepad</span></div>',
+        '  <div class="wm-ctrl-grid" id="wm-start-ctrl-legend">',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-a">A</span><span>Springen / Bestätigen</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-b">B</span><span>Ausweichen / Zurück</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-x">X</span><span>Leicht / Kombo</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-y">Y</span><span>Schwer / Halten: Welle</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-s">LB</span><span>Waffenrad (Halten)</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-s">RB</span><span>Nächste Waffe</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-s">LT</span><span>Zielen (Fadenkreuz)</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-s">RT</span><span>Schnellwurf</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-g">LB+RB</span><span>Adrenalin / Finisher</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-a">✚ ↑</span><span>Heilen (Thermos)</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-d">✚ ↓</span><span>Kamera-Perspektive</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-d">✚ ←→</span><span>Schnellslot wechseln</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-d">L3 / R3</span><span>Sprint / Lock-On</span></div>',
+        '    <div class="wm-ctrl-row"><span class="wm-pill wm-pill-g">Start</span><span>Pause &amp; 3D-Karte</span></div>',
+        '  </div>',
         '</div></div></div>',
       ].join("");
       this.overlayEl.querySelectorAll<HTMLButtonElement>("button[data-menu-kind='start']").forEach((btnEl) => {

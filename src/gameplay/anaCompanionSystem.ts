@@ -395,14 +395,16 @@ export class AnaCompanionSystem {
     const rightZ = -Math.sin(playerYaw);
     const fwdX = Math.sin(playerYaw);
     const fwdZ = Math.cos(playerYaw);
+    // Wave 39: Place Ana ~1.8 m right beside Hank on Hank's exact floor/Y & force visible
     this.position.set(
-      playerPos.x - fwdX * 1.9 + rightX * 1.35,
+      playerPos.x + rightX * 1.65 - fwdX * 0.65,
       playerPos.y,
-      playerPos.z - fwdZ * 1.9 + rightZ * 1.35
+      playerPos.z + rightZ * 1.65 - fwdZ * 0.65
     );
     this.yaw = playerYaw;
     this.root.position.copy(this.position);
     this.bodyGroup.rotation.set(0, this.yaw, 0);
+    this.root.visible = true;
   }
 
   public getProximityPrompt(playerPos: THREE.Vector3): string | null {

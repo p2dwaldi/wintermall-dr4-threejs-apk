@@ -46,6 +46,7 @@ export class ControllerInput {
   private keysDown = new Set<string>();
   private prevKeys = new Set<string>();
   private prevButtons: boolean[] = [];
+  private prevHat = { up: false, down: false, left: false, right: false };
   private navHeld: Record<NavDir, boolean> = { up: false, down: false, left: false, right: false };
   private navRepeatTimer: Record<NavDir, number> = { up: 0, down: 0, left: 0, right: 0 };
   private gmHoldTimer = 0;
@@ -227,6 +228,12 @@ export class ControllerInput {
       }
     }
 
+    const hatUpPressed = hatUp && !this.prevHat.up;
+    const hatDownPressed = hatDown && !this.prevHat.down;
+    const hatLeftPressed = hatLeft && !this.prevHat.left;
+    const hatRightPressed = hatRight && !this.prevHat.right;
+    this.prevHat = { up: hatUp, down: hatDown, left: hatLeft, right: hatRight };
+
     const navUpDown = btn(12) || hatUp || rawStickY < -MENU_STICK_DEADZONE || key("ArrowUp") || key("KeyW");
     const navDownDown = btn(13) || hatDown || rawStickY > MENU_STICK_DEADZONE || key("ArrowDown") || key("KeyS");
     const navLeftDown = btn(14) || hatLeft || rawStickX < -MENU_STICK_DEADZONE || key("ArrowLeft") || key("KeyA");
@@ -309,9 +316,9 @@ export class ControllerInput {
       jumpPressed: btnPressed(0) || keyPressed("Space"),
       weaponWheelHeld: (!suppressSingleShoulder && lb) || key("Tab"),
       quickThrowPressed: (!suppressSingleShoulder && rtPressed) || keyPressed("KeyF"),
-      specialPressed: (lb && btnPressed(5) && !lt && !rt) || keyPressed("KeyR"),
-      mapTogglePressed: btnPressed(12) || keyPressed("KeyM"),
-      raidTogglePressed: btnPressed(13) || keyPressed("KeyQ"),
+      specialPressed: (((lb && btnPressed(5)) || (rb && btnPressed(4))) && !lt && !rt) || keyPressed("KeyR"),
+      mapTogglePressed: btnPressed(8) || keyPressed("KeyM"),
+      raidTogglePressed: keyPressed("KeyQ"),
       pauseTogglePressed: btnPressed(9) || keyPressed("Escape"),
       gmTogglePressed,
       menuUpPressed,
@@ -323,9 +330,11 @@ export class ControllerInput {
       floorTogglePressed: btnPressed(3) || keyPressed("KeyG"),
       nextWeaponPressed: (!lb && btnPressed(5)) || keyPressed("BracketRight") || keyPressed("KeyE"),
       prevWeaponPressed: (!rb && btnPressed(4)) || keyPressed("BracketLeft"),
-      dpadLeftPressed: btnPressed(14) || keyPressed("Digit1"),
-      dpadRightPressed: btnPressed(15) || keyPressed("Digit2"),
+      dpadLeftPressed: btnPressed(14) || hatLeftPressed || keyPressed("Digit1"),
+      dpadRightPressed: btnPressed(15) || hatRightPressed || keyPressed("Digit2"),
       useQuickItemPressed: keyPressed("KeyH"),
+      healPressed: btnPressed(12) || hatUpPressed || keyPressed("KeyH"),
+      cameraModePressed: btnPressed(13) || hatDownPressed || keyPressed("KeyV"),
       gamepadConnected: this.gamepadConnected,
       shoulderCount,
     };

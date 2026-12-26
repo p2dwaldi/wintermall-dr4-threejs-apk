@@ -20,6 +20,14 @@ export interface AAACameraInput {
 }
 
 export type CameraPunchKind = "light" | "heavy" | "finisher" | "vehicle" | "damage";
+export type CameraPerspectiveMode = "medium" | "close" | "far" | "first_person";
+const PERSPECTIVE_ORDER: readonly CameraPerspectiveMode[] = ["medium", "close", "far", "first_person"];
+const PERSPECTIVE_LABELS: Record<CameraPerspectiveMode, string> = {
+  medium: "Verfolger Mittel",
+  close: "Verfolger Nah",
+  far: "Verfolger Fern",
+  first_person: "Ego-Perspektive",
+};
 
 export interface AAACameraTelemetry {
   fov: number;
@@ -50,10 +58,34 @@ function shortestAngleDelta(from: number, to: number): number {
  * - Subtle grounded stride sway & snappy, non-jarring combat hit-punch
  */
 export class AAACameraRig {
-  public static readonly MIN_DIST = 3.6;
+  public static readonly MIN_DIST = 2.6;
   public static readonly TARGET_DIST = 4.8;
-  public static readonly MAX_DIST = 5.4;
+  public static readonly MAX_DIST = 6.6;
   public static readonly BASE_FOV = 58.0;
+
+  private perspectiveMode: CameraPerspectiveMode = "medium";
+
+  public cyclePerspective(): { mode: CameraPerspectiveMode; label: string } {
+    const idx = PERSPECTIVE_ORDER.indexOf(this.perspectiveMode);
+    this.perspectiveMode = PERSPECTIVE_ORDER[(idx + 1) % PERSPECTIVE_ORDER.length];
+    return { mode: this.perspectiveMode, label: PERSPECTIVE_LABELS[this.perspectiveMode] };
+  }
+
+  public setPerspectiveMode(mode: CameraPerspectiveMode): void {
+    this.perspectiveMode = mode;
+  }
+
+  public getPerspectiveMode(): CameraPerspectiveMode {
+    return this.perspectiveMode;
+  }
+
+  public getPerspectiveLabel(): string {
+    return PERSPECTIVE_LABELS[this.perspectiveMode];
+  }
+
+  public isFirstPerson(): boolean {
+    return this.perspectiveMode === "first_person";
+  }
 
   private readonly currentPos = new THREE.Vector3();
   private readonly posVel = new THREE.Vector3();
@@ -215,8 +247,42 @@ export class AAACameraRig {
     const pitch = THREE.MathUtils.clamp(inp.inVehicle ? 0.24 : inp.cameraPitch, -0.12, 0.72);
     const anchor = inp.inVehicle && inp.vehiclePos ? inp.vehiclePos : inp.playerPos;
 
+    // Wave 39: First-Person (Ego-Perspektive) eye-level camera mode
+    if (this.perspectiveMode === "first_person" && !inp.inVehicle) {
+      const sinY = Math.sin(yaw);
+      const cosY = Math.cos(yaw);
+      const cosP = Math.cos(pitch);
+      const sinP = Math.sin(pitch);
+      this._fwd.set(sinY, 0, cosY);
+      this._right.set(-cosY, 0, sinY);
+      const fpEyeY = anchor.y + 1.62;
+      this.currentPos.set(anchor.x + sinY * 0.16, fpEyeY, anchor.z + cosY * 0.16);
+      this.currentLook.set(
+        this.currentPos.x + sinY * cosP * 8.0,
+        this.currentPos.y - sinP * 8.0,
+        this.currentPos.z + cosY * cosP * 8.0
+      );
+      this.currentArmLength = 0.16;
+      this.lastCollisionPullIn = 0;
+      this.initialized = true;
+      camera.position.set(
+        this.currentPos.x + this._right.x * this.punch.x * 0.35,
+        this.currentPos.y + this.punch.y * 0.35,
+        this.currentPos.z + this._right.z * this.punch.x * 0.35
+      );
+      camera.lookAt(this.currentLook);
+      const fpTargetFov = inp.isAiming ? 60.0 : 70.0;
+      this.currentFov = snap ? fpTargetFov : THREE.MathUtils.lerp(this.currentFov, fpTargetFov, 1 - Math.exp(-10 * safeDt));
+      if (Math.abs(camera.fov - this.currentFov) > 0.02) {
+        camera.fov = this.currentFov;
+        camera.updateProjectionMatrix();
+      }
+      return;
+    }
+
     // Right-shoulder offset: +0.48m on foot, 0.0m in vehicles
-    const targetShoulder = inp.inVehicle ? 0.0 : (inp.isAiming ? 0.56 : 0.48);
+    const modeShoulder = this.perspectiveMode === "close" ? 0.42 : this.perspectiveMode === "far" ? 0.34 : 0.48;
+    const targetShoulder = inp.inVehicle ? 0.0 : (inp.isAiming ? 0.56 : modeShoulder);
     this.currentShoulder = snap
       ? targetShoulder
       : THREE.MathUtils.lerp(this.currentShoulder, targetShoulder, 1 - Math.exp(-10 * safeDt));
@@ -235,9 +301,10 @@ export class AAACameraRig {
       anchor.z + this._right.z * this.currentShoulder
     );
 
-    // Wave 36: Strictly clamped follow distance (min 3.6 m, target 4.8 m, max 5.4 m)
+    // Wave 39: 3 Third-Person distance presets (Nah 3.1m / Mittel 4.8m / Fern 6.4m)
+    const modeTargetDist = this.perspectiveMode === "close" ? 3.1 : this.perspectiveMode === "far" ? 6.4 : AAACameraRig.TARGET_DIST;
     const desiredDist = THREE.MathUtils.clamp(
-      inp.inVehicle ? 5.3 : (inp.isAiming ? 3.85 : AAACameraRig.TARGET_DIST),
+      inp.inVehicle ? 5.4 : (inp.isAiming ? Math.min(3.55, modeTargetDist) : modeTargetDist),
       AAACameraRig.MIN_DIST,
       AAACameraRig.MAX_DIST
     );
@@ -379,13 +446,14 @@ export class AAACameraRig {
     }
 
     // Wave 36: Calm, stable FOV (58 deg base, max +3.5 deg gentle sprint/vehicle bump, zero sudden combat zoom-out!)
+    const modeBaseFov = this.perspectiveMode === "close" ? 56.0 : this.perspectiveMode === "far" ? 62.0 : AAACameraRig.BASE_FOV;
     const targetBaseFov = inp.inVehicle
       ? ((inp.vehicleSpeedKmh ?? 0) > 22 ? 61.5 : 59.5)
       : inp.isAiming
         ? 54.0
         : inp.isSprinting && speed > 0.25
-          ? 61.2
-          : AAACameraRig.BASE_FOV;
+          ? modeBaseFov + 3.0
+          : modeBaseFov;
     this.currentFov = snap
       ? targetBaseFov
       : THREE.MathUtils.lerp(this.currentFov, targetBaseFov, 1 - Math.exp(-6.5 * safeDt));

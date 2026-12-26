@@ -1504,11 +1504,11 @@ function loadCC0Props(
       ],
     },
     {
-      // Wave 25 (Nora Veto #3): Mila Twin Shopping-Center Escalator Pairs connecting EG<->OG1 in Atrium (5 Prims, 1,260 Tris, 5/5 AO)
+      // Wave 39: Mila Twin Shopping-Center Escalator Pairs aligned 1:1 with walkable ESCALATOR_RAMPS (NE -45° & SW +135°, scale 1.275 -> exact y=5.5m OG1 landing!)
       url: "./models/props/prop_mall_escalator_pair.glb",
       placements: [
-        { target: atriumParent, pos: [-15.2, 0, -11.4], ry: 0.68, scale: 1.05 },
-        { target: atriumParent, pos: [15.2, 0, -11.4], ry: -0.68, scale: 1.05 },
+        { target: atriumParent, pos: [Math.cos(-Math.PI / 4) * 12.65, 0, Math.sin(-Math.PI / 4) * 12.65], ry: -Math.PI / 4, scale: 1.275 },
+        { target: atriumParent, pos: [Math.cos((3 * Math.PI) / 4) * 12.65, 0, Math.sin((3 * Math.PI) / 4) * 12.65], ry: (3 * Math.PI) / 4, scale: 1.275 },
       ],
     },
     {

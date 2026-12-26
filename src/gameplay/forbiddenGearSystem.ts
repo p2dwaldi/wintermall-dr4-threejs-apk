@@ -311,10 +311,10 @@ export class ForbiddenGearManager {
   public ownedArmorSets = new Set<ArmorSetId>();
   public equippedArmorSet: ArmorSetId | null = null;
   public consumableCounts: Record<ConsumableItemId, number> = {
-    item_adrenalin: 1,
+    item_adrenalin: 2,
     item_cryo_spray: 1,
     item_volt_cell: 0,
-    item_gluehwein_thermos: 2,
+    item_gluehwein_thermos: 3,
     item_repair_kit: 1,
   };
   public selectedQuickslotIdx = 0;
