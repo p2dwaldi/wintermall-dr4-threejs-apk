@@ -2,7 +2,7 @@ import * as THREE from "three";
 
 export type VfxElement = "fire" | "ice" | "electric" | "explosive" | "physical";
 
-const SNOW_MAX = 280;
+const SNOW_MAX = 320;
 const ATRIUM_SNOW_COUNT = 45;
 const RIBBON_SEGS = 12;
 const IMPACT_MAX = 120;
@@ -12,6 +12,10 @@ const BLOOD_DECAL_MAX = 64;
 
 const EXTERIOR_ZONES = new Set<string>([
   "snow_parking",
+  "parking_lot",
+  "holiday_market",
+  "film_backlot",
+  "ferris_wheel_ruin",
   "biohazard_checkpoint",
   "doomsday_bunker",
   "radar_armored_convoy",
@@ -79,6 +83,10 @@ export class Wave14CinemaVfx {
   private snowUniforms: { uOpacity: { value: number }; uCamPos: { value: THREE.Vector3 } };
   private snowMode: "exterior" | "atrium" | "off" = "atrium";
   private snowTime = 0;
+  private weatherExtSnow = 180;
+  private weatherAtrSnow = 35;
+  private weatherWindVx = -2.0;
+  private weatherWindVy = -3.0;
 
   // 2. 12-Segment Elemental Weapon Ribbon Trail
   private ribbonMesh: THREE.Mesh;
@@ -323,17 +331,31 @@ export class Wave14CinemaVfx {
     this.group.add(this.bloodDecalMesh);
   }
 
+  public setWeather(extCount: number, atrCount: number, windVx: number, windVy: number): void {
+    this.weatherExtSnow = Math.max(0, Math.min(SNOW_MAX, Math.round(extCount)));
+    this.weatherAtrSnow = Math.max(0, Math.min(SNOW_MAX, Math.round(atrCount)));
+    this.weatherWindVx = windVx;
+    this.weatherWindVy = windVy;
+    if (this.snowMode === "exterior") {
+      this.snowPoints.geometry.setDrawRange(0, this.weatherExtSnow);
+      this.activeSnowCount = this.weatherExtSnow;
+    } else if (this.snowMode === "atrium") {
+      this.snowPoints.geometry.setDrawRange(0, this.weatherAtrSnow);
+      this.activeSnowCount = this.weatherAtrSnow;
+    }
+  }
+
   public setZone(zoneId: string): void {
     if (EXTERIOR_ZONES.has(zoneId)) {
       this.snowMode = "exterior";
       this.snowPoints.visible = true;
-      this.snowPoints.geometry.setDrawRange(0, SNOW_MAX);
-      this.activeSnowCount = SNOW_MAX;
+      this.snowPoints.geometry.setDrawRange(0, this.weatherExtSnow);
+      this.activeSnowCount = this.weatherExtSnow;
     } else if (zoneId === "atrium") {
       this.snowMode = "atrium";
       this.snowPoints.visible = true;
-      this.snowPoints.geometry.setDrawRange(0, ATRIUM_SNOW_COUNT);
-      this.activeSnowCount = ATRIUM_SNOW_COUNT;
+      this.snowPoints.geometry.setDrawRange(0, this.weatherAtrSnow);
+      this.activeSnowCount = this.weatherAtrSnow;
     } else {
       this.snowMode = "off";
       this.snowPoints.visible = false;

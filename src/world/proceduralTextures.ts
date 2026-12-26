@@ -357,14 +357,27 @@ export function getPBRTextures(
         ao = 0.58 + n * 0.38;
         h = 0.25 + needle * 0.55 + n * 0.2;
       } else if (preset === "giftWrap") {
-        const stripe = ((Math.floor(nx * 8) + Math.floor(ny * 8)) % 2) === 0;
-        const n = fbm(nx * 18, ny * 18, seed, 3);
-        if (stripe) {
-          r = 175 + n * 24; g = 34 + n * 16; b = 38 + n * 16;
+        const n = fbm(nx * 20, ny * 20, seed, 3);
+        const weave = 0.5 + 0.5 * Math.sin(nx * 96) * Math.sin(ny * 96);
+        const onRibbonX = Math.abs(nx - 0.5) < 0.085;
+        const onRibbonY = Math.abs(ny - 0.5) < 0.085;
+        const onTrim = (!onRibbonX && Math.abs(nx - 0.5) < 0.105) || (!onRibbonY && Math.abs(ny - 0.5) < 0.105);
+        if (onRibbonX || onRibbonY) {
+          // Metallic satin gold cross-ribbon
+          r = 214 + n * 22; g = 172 + n * 18; b = 78 + n * 14;
+          rough = 0.26 + n * 0.12;
+        } else if (onTrim) {
+          // Dark crimson stitched ribbon edge
+          r = 112 + n * 14; g = 24 + n * 10; b = 26 + n * 10;
+          rough = 0.44 + n * 0.14;
         } else {
-          r = 212 + n * 20; g = 176 + n * 20; b = 96 + n * 16;
+          // Deep festive matte paper with subtle diagonal pin-stripes (zero checkerboard!)
+          const pin = Math.sin((nx + ny) * 38) > 0.78 ? 14 : 0;
+          r = 152 + n * 22 + weave * 8 + pin;
+          g = 32 + n * 14 + weave * 5 + pin * 0.4;
+          b = 36 + n * 14 + weave * 5 + pin * 0.4;
+          rough = 0.54 + n * 0.18;
         }
-        rough = 0.34 + n * 0.22;
         ao = 0.85 + n * 0.14;
         h = 0.5 + n * 0.15;
       } else if (preset === "festiveBanner") {

@@ -509,9 +509,16 @@ export class ZombieSystem {
     // 0. Wave 14: Guaranteed Exterior Event Mini-Bosses (Finja AAA GLBs)
     this.spawnZombie("boss_bio_bauer", "biohazard_checkpoint", new THREE.Vector3(-16.0, 0, 96.0));
     this.spawnZombie("boss_goldzahn_grigor", "radar_armored_convoy", new THREE.Vector3(22.0, 0, 86.0));
-    // 0. Wave 12: 5 Forbidden-Places 1:1 Shop Staff + Mall-Santa & Hazmat Bio-Zombies!
+    // 0. Wave 12/15B: 5 Forbidden-Places Strict 1:1 Named Shop Staff + Mall-Santa & Hazmat Bio-Zombies!
+    const forbiddenStaffMap: Record<string, ZombieArchetype> = {
+      emp_area51: "retail_clerk",
+      emp_crystal_cave: "retail_clerk",
+      emp_bank_vault: "zombie_vault_guard",
+      emp_terracotta: "medieval_reenactor",
+      emp_prepper: "zombie_hazmat_bio",
+    };
     for (const shop of FORBIDDEN_SHOPS) {
-      const arch: ZombieArchetype = shop.id === "fs_prepper" ? "zombie_hazmat_bio" : shop.id === "fs_bank_vault" ? "zombie_vault_guard" : "retail_clerk";
+      const arch: ZombieArchetype = forbiddenStaffMap[shop.employeeId] ?? "retail_clerk";
       this.spawnZombie(arch, shop.zone, new THREE.Vector3(shop.pos[0], 0, shop.pos[2] + (shop.pos[2] >= 0 ? -2.2 : 2.2)));
     }
     // Mall-Santas in Atrium (near Santa Throne) & Shopping Gallery
@@ -554,21 +561,21 @@ export class ZombieSystem {
       });
     };
 
-    // 2. North: Santa's Winter Plaza (Santa Elves, Shoppers + SANTA MANIAC BOSS)
-    spawnInWing("santa_plaza", ["santa_elf", "santa_elf", "holiday_shopper", "fresh", "boss_santa"]);
+    // 2. North: Santa's Winter Plaza (STRICTLY 1:1 Santa Plaza Elves, Mall-Santa + SANTA MANIAC BOSS)
+    spawnInWing("santa_plaza", ["santa_elf", "santa_elf", "zombie_santa_mall", "boss_santa"]);
 
-    // 3. West: Festive Food Court (STRICTLY Shop-Matched Food Court Chefs & Baristas!)
+    // 3. West: Festive Food Court (STRICTLY 1:1 Food Court Chefs & Baristas!)
     spawnInWing("food_court", ["food_chef", "food_chef", "food_barista", "food_barista", "food_chef", "food_barista"]);
     this.spawnZombie("food_chef", "food_court", new THREE.Vector3(-37.5, 0, 0.2), "Chefkoch «Flammen-Gino»");
 
-    // 4. North-East: Medieval Christmas Wing (Medieval Reenactors + BLACK KNIGHT MANIAC BOSS)
-    spawnInWing("medieval_wing", ["medieval_reenactor", "medieval_reenactor", "evo", "brute", "boss_black_knight"]);
+    // 4. North-East: Medieval Christmas Wing + WINTER HARDWARE (STRICTLY 1:1 Medieval Reenactors, Hardware Clerk + BLACK KNIGHT BOSS)
+    spawnInWing("medieval_wing", ["medieval_reenactor", "medieval_reenactor", "medieval_reenactor", "retail_clerk", "boss_black_knight"]);
 
-    // 5. South-West: Security & Shelter Hub (Mall Security Guards)
-    spawnInWing("security_shelter", ["security_guard", "security_guard", "security_guard", "normal"]);
+    // 5. South-West: Security & Shelter Hub + TECHZONE + HOLIDAY PHARMACY (STRICTLY 1:1 Security Guards & Tech/Pharmacy Clerks)
+    spawnInWing("security_shelter", ["security_guard", "security_guard", "retail_clerk", "retail_clerk"]);
 
-    // 6. East: Shopping & Arcade Gallery (Retail Clerks & Holiday Shoppers)
-    spawnInWing("shopping_gallery", ["retail_clerk", "retail_clerk", "holiday_shopper", "fresh", "evo"]);
+    // 6. East: Shopping & Arcade Gallery (STRICTLY 1:1 Retail Clerks & Boutique Mall-Santa)
+    spawnInWing("shopping_gallery", ["retail_clerk", "retail_clerk", "retail_clerk", "zombie_santa_mall"]);
 
     // 7. South/West Exterior: Snowy Black-Friday Parking Lot Zombies
     this.spawnZombie("holiday_shopper", "parking_lot", new THREE.Vector3(-20, 0, 64));

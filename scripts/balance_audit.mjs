@@ -167,12 +167,54 @@ const SHOP_STAFF_MAP = {
 };
 const zSrc = fs.readFileSync(path.join(ROOT, "src/entities/zombieSystem.ts"), "utf8");
 const shopStaffViolations = [];
-for (const [wing, staffList] of Object.entries(SHOP_STAFF_MAP)) {
-  for (const s of staffList) {
-    if (!specs[s]) shopStaffViolations.push(`Missing archetype ${s} for wing ${wing}`);
-    const re = new RegExp(`spawnInWing\\("${wing}"[^\n]*${s}`);
-    if (!re.test(zSrc)) shopStaffViolations.push(`${s} not spawned in matching wing ${wing}`);
+const STRICT_WING_STAFF_RULES = {
+  santa_plaza: {
+    required: ["santa_elf", "boss_santa"],
+    allowed: ["santa_elf", "zombie_santa_mall", "boss_santa"],
+  },
+  food_court: {
+    required: ["food_chef", "food_barista"],
+    allowed: ["food_chef", "food_barista"],
+  },
+  medieval_wing: {
+    required: ["medieval_reenactor", "retail_clerk", "boss_black_knight"],
+    allowed: ["medieval_reenactor", "retail_clerk", "boss_black_knight"],
+  },
+  security_shelter: {
+    required: ["security_guard", "retail_clerk"],
+    allowed: ["security_guard", "retail_clerk"],
+  },
+  shopping_gallery: {
+    required: ["retail_clerk"],
+    allowed: ["retail_clerk", "zombie_santa_mall"],
+  },
+};
+
+for (const [zone, rule] of Object.entries(STRICT_WING_STAFF_RULES)) {
+  const rx = new RegExp('spawnInWing\\("' + zone + '",\\s*\\[([^\\]]+)\\]');
+  const m = zSrc.match(rx);
+  if (!m) {
+    shopStaffViolations.push({ zone, error: "spawnInWing not found" });
+    continue;
   }
+  const spawned = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  for (const req of rule.required) {
+    if (!spawned.includes(req)) {
+      shopStaffViolations.push({ zone, error: "missing required staff: " + req });
+    }
+  }
+  for (const s of spawned) {
+    if (!rule.allowed.includes(s)) {
+      shopStaffViolations.push({ zone, error: "foreign/mismatched staff: " + s });
+    }
+  }
+}
+if (!zSrc.includes("forbiddenStaffMap") || !zSrc.includes("emp_area51") || !zSrc.includes("emp_prepper")) {
+  shopStaffViolations.push({ zone: "forbidden_shops", error: "missing 1:1 forbiddenStaffMap in zombieSystem.ts" });
+}
+if (shopStaffViolations.length > 0) {
+  console.error("STRICT 1:1 SHOP-STAFF VIOLATIONS:", shopStaffViolations);
+  process.exit(1);
 }
 
 console.log(JSON.stringify({

@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import * as THREE from "three";
 import type {
   FloorId,
@@ -24,7 +25,8 @@ import { AnaCompanionSystem, ANA_VIP_LOUNGE_POS, ANA_SAFEHOUSE_POS } from "./gam
 import { MallLootSystem } from "./gameplay/mallLootSystem";
 import { MallUI } from "./ui/mallUI";
 import { ForbiddenGearManager } from "./gameplay/forbiddenGearSystem";
-import { SceneTransitionSystem } from "./render/sceneTransitionSystem";
+import { SceneTransitionSystem, type WeatherTimePresetId } from "./render/sceneTransitionSystem";
+import { SafehouseSystem, SAFEHOUSE_STATIONS } from "./gameplay/safehouseSystem";
 import { Wave14CinemaVfx, type VfxElement } from "./render/wave14CinemaVfx";
 import { VehicleSystem } from "./gameplay/vehicleSystem";
 import { MallMinigameSystem, computeCompletionTracker } from "./gameplay/mallMinigames";
@@ -87,6 +89,8 @@ const gear = new ForbiddenGearManager();
 const sceneTransitions = new SceneTransitionSystem();
 const vehicles = new VehicleSystem(scene);
 const anaCompanion = new AnaCompanionSystem(scene);
+const safehouse = new SafehouseSystem();
+world.attachSafehouse(safehouse.shelterGroup, safehouse.easterEggGroup);
 const minigames = new MallMinigameSystem(uiRoot);
 
 let weaponIndex = 0;
@@ -182,6 +186,8 @@ function getNearMinigame(px: number, py: number, pz: number): { id: "roulette" |
 function getNearWorkbenchLabel(px: number, py: number, pz: number): string | null {
   const anaPrompt = anaCompanion.getProximityPrompt(player.position);
   if (anaPrompt) return anaPrompt;
+  const shPrompt = safehouse.getProximityPrompt(player.position);
+  if (shPrompt) return shPrompt;
   if (vehicles.activeVehicle) {
     return vehicles.activeVehicle.name + " · [Schwer] Aussteigen · [Bestätigen] Turbo · [Leicht] Overdrive";
   }
@@ -194,7 +200,7 @@ function getNearWorkbenchLabel(px: number, py: number, pz: number): string | nul
     const wb = WORKBENCH_POSITIONS[i];
     const dx = px - wb.pos[0];
     const dz = pz - wb.pos[2];
-    if (dx * dx + dz * dz <= 2.5 * 2.5) return wb.label;
+    if (dx * dx + dz * dz <= 2.5 * 2.5) return `[Bestätigen] ${wb.label}: Waffe reparieren & schmieden`;
   }
   return null;
 }
@@ -878,8 +884,43 @@ function stepFrame(dtRaw: number, skipInput = false): void {
           if (anaInter.paTicker) ui.showPaTicker(anaInter.paTicker, 5.2);
           saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
         } else {
-          ui.setMode("workbench");
-          audio.playMenuClick(true);
+          const shInter = safehouse.tryInteract(player.position);
+          if (shInter.handled) {
+            audio.playMenuClick(true);
+            if (shInter.fullHeal) player.hp = player.maxHp;
+            if (shInter.healDelta) player.hp = Math.min(player.maxHp, player.hp + shInter.healDelta);
+            if (shInter.cycleWeather) {
+              const wp = sceneTransitions.cycleWeatherPreset();
+              cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
+              ui.showToast(`Gerastet! 100% HP · Wetter: ${wp.label} · Autosave`, 3.2);
+            } else if (shInter.violetWhisper) {
+              ui.showVioletWhisper(shInter.violetWhisper, 4.6);
+              if (shInter.toast) ui.showPaTicker(shInter.toast, 5.4);
+            } else if (shInter.toast) {
+              ui.showToast(shInter.toast, 2.8);
+            }
+            if (shInter.ppDelta) progress.ppScore += shInter.ppDelta;
+            if (shInter.medalId && !progress.medals.includes(shInter.medalId)) {
+              progress.medals.push(shInter.medalId);
+            }
+            if (shInter.openArmorTab) {
+              ui.openPauseTab("armor");
+            }
+            if (shInter.pingActiveEvent) {
+              const ev = quests.getActiveEvent();
+              const msg = ev && ev.active
+                ? `TAKTIK-FUNK: ${ev.title} (${ev.floor}) — Sektor aktiv!`
+                : "TAKTIK-FUNK: Alle Haupt-Events ruhig — Aussenbereich & OG1 weiter scannen!";
+              ui.showPaTicker(msg, 5.0);
+              ui.showToast(msg, 2.8);
+            }
+            if (shInter.triggerAutosave) {
+              saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
+            }
+          } else if (nearWbNow.includes("Werkbank")) {
+            ui.setMode("workbench");
+            audio.playMenuClick(true);
+          }
         }
       }
       // Weapon cycling (RB blocked automatically when LB held in ControllerInput)
@@ -981,7 +1022,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       } else {
         audio.setMowerEngineActive(false, 0);
         player.root.visible = true;
-        pRes = player.update(simDt, effectiveInput, world, camera, activeWeapon, cheats.speedBoost);
+        pRes = player.update(simDt, effectiveInput, world, camera, activeWeapon, cheats.speedBoost || safehouse.warmedUpTimer > 0);
       }
       actionBlurBoost = pRes.actionBlurBoost;
       const zoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
@@ -990,10 +1031,14 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       // Standard Light / Heavy Attack
       if (pRes.attackTrigger) {
         audio.playMeleeSwing(pRes.attackTrigger.isHeavy, activeWeapon.element);
+        const dmgMult = safehouse.getDamageMultiplier();
+        const buffedWeapon = dmgMult > 1.01
+          ? { ...activeWeapon, damage: Math.round(activeWeapon.damage * dmgMult), heavyDamage: Math.round(activeWeapon.heavyDamage * dmgMult) }
+          : activeWeapon;
         const hitRes = zombies.applyPlayerAttack(
           pRes.attackTrigger.origin,
           pRes.attackTrigger.forward,
-          activeWeapon,
+          buffedWeapon,
           pRes.attackTrigger.isHeavy,
           cheats.oneHitKill,
           cheats.maxGore,
@@ -1130,8 +1175,10 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     }
   }
 
-  // Wave 14 (Luna): Update Cinema VFX (Camera-Wrap Snow, Elemental Swing Ribbon, Impact Pool, Glossy Blood Decals)
+  // Wave 15B: Update Safehouse buffs & Luna SceneTransitions (Warm Shelter + 3 Weather/Time Presets + Atrium Skylight)
+  safehouse.update(baseDt);
   const vfxZoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
+  sceneTransitions.update(baseDt, elapsedSec, vfxZoneNow, scene, renderer, world.hemiLight, (t, s, a) => ui.showSceneBanner(t, s, a), world.dirLight);
   cinemaVfx.setZone(vfxZoneNow);
   const wForVfx = COMBO_WEAPONS[weaponIndex];
   const segOk = player.isSwinging() && player.getWeaponWorldSegment(_vfxBase, _vfxTip, wForVfx.length);
@@ -1302,6 +1349,22 @@ declare global {
         hasFlammenschwertFire: boolean;
         loadedHeroWeaponGLBs: number;
       };
+      testWave15BSystems: () => Promise<{
+        loadedProps: number;
+        restBedOk: boolean;
+        weatherAfterRest: WeatherTimePresetId;
+        gearLockerTabOk: boolean;
+        radioPingOk: boolean;
+        coffeeBuffOk: boolean;
+        finjaAltarOk: boolean;
+        finjaMedalUnlocked: boolean;
+        shadowSightActive: boolean;
+        nonWorkbenchPromptClean: boolean;
+      }>;
+      setWeatherPreset: (id: WeatherTimePresetId) => WeatherTimePresetId;
+      openFullMap: () => void;
+      setUiScale: (s: 100 | 125 | 150) => void;
+      showTestPaTicker: (msg: string) => void;
       checkZeroTouchAndVibration: () => {
         touchElementsCount: number;
         hasVibrationCalls: boolean;
@@ -1311,12 +1374,7 @@ declare global {
   }
 }
 
-const __ALLOW_QA_HOOK__ =
-  Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) ||
-  window.location.hostname === "127.0.0.1" ||
-  window.location.hostname === "localhost";
-
-if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
+if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount, aOk] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady, anaCompanion.readyPromise]);
     return hOk && zOk && aOk && wCount === 23 && pCount >= 32;
@@ -1990,6 +2048,42 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       ui.pauseTab = "main";
       showcaseCamLock = null;
       for (let i = 0; i < 4; i++) stepFrame(0.016, true);
+    } else if (angle === "safehouse_w15b") {
+      ui.setMode("playing");
+      zombies.clearZone("security_shelter");
+      anaCompanion.applySaveState({ unlocked: true, active: false, questStage: 3 });
+      player.teleport(new THREE.Vector3(-27.8, 0, 27.6), -Math.PI * 0.35);
+      anaCompanion.yaw = 1.45;
+      anaCompanion.root.position.copy(anaCompanion.position);
+      sceneTransitions.update(5.0, elapsedSec, "security_shelter", scene, renderer, world.hemiLight, undefined, world.dirLight);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = {
+        pos: new THREE.Vector3(-21.8, 2.85, 22.4),
+        look: new THREE.Vector3(-29.2, 1.05, 28.4),
+      };
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
+    } else if (angle === "finja_altar_w15b") {
+      ui.setMode("playing");
+      player.teleport(new THREE.Vector3(-49.1, UG_FLOOR_Y, 10.6), -Math.PI * 0.45);
+      world.update(elapsedSec, player.position);
+      world.dirLight.castShadow = false;
+      showcaseCamLock = {
+        pos: new THREE.Vector3(-48.6, UG_FLOOR_Y + 1.45, 12.9),
+        look: new THREE.Vector3(-50.4, UG_FLOOR_Y + 0.88, 11.2),
+      };
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
+    } else if (angle === "morgengrauen_w15b") {
+      ui.setMode("playing");
+      const wp = sceneTransitions.setWeatherPreset("morgengrauen");
+      cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
+      player.teleport(new THREE.Vector3(-14.0, 0, 66.0), 0.25);
+      sceneTransitions.update(5.0, elapsedSec, "parking_lot", scene, renderer, world.hemiLight, undefined, world.dirLight);
+      world.update(elapsedSec, player.position);
+      showcaseCamLock = {
+        pos: new THREE.Vector3(-19.5, 3.6, 72.5),
+        look: new THREE.Vector3(-8.0, 2.1, 56.0),
+      };
+      for (let k = 0; k < 4; k++) stepFrame(0.016, true);
     } else if (angle === "ana_safehouse_w15a") {
       ui.setMode("playing");
       zombies.clearZone("security_shelter");
@@ -2169,6 +2263,78 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       uniqueSpawnedArchetypes: uniqueTypes.size,
       hasFlammenschwertFire: COMBO_WEAPONS[0]?.id === "flammenschwert" && COMBO_WEAPONS[0]?.element === "fire",
       loadedHeroWeaponGLBs: getLoadedHeroWeaponCount(),
+    };
+  },
+  setWeatherPreset: (id) => {
+    const wp = sceneTransitions.setWeatherPreset(id);
+    cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
+    return wp.id;
+  },
+  openFullMap: () => {
+    ui.setMode("map");
+  },
+  setUiScale: (s) => {
+    ui.applyScale(s);
+  },
+  showTestPaTicker: (msg) => {
+    ui.showPaTicker(msg, 6.0);
+  },
+  testWave15BSystems: async () => {
+    await safehouse.ready;
+    ui.setMode("playing");
+    player.hp = 55;
+    const bed = SAFEHOUSE_STATIONS.find((s) => s.id === "rest_bed")!;
+    player.position.set(bed.pos[0], bed.pos[1], bed.pos[2] + 1.1);
+    const rBed = safehouse.tryInteract(player.position);
+    if (rBed.fullHeal) player.hp = player.maxHp;
+    const wp1 = rBed.cycleWeather ? sceneTransitions.cycleWeatherPreset() : sceneTransitions.getWeatherPreset();
+    cinemaVfx.setWeather(wp1.snowParkingCount, wp1.snowAtriumCount, wp1.windVx, wp1.windVy);
+    const restBedOk = Boolean(rBed.handled && player.hp === player.maxHp && wp1.id === "schneesturm");
+
+    const locker = SAFEHOUSE_STATIONS.find((s) => s.id === "gear_locker")!;
+    player.position.set(locker.pos[0], locker.pos[1], locker.pos[2] - 1.1);
+    const rLocker = safehouse.tryInteract(player.position);
+    if (rLocker.openArmorTab) ui.openPauseTab("armor");
+    const gearLockerTabOk = Boolean(rLocker.handled && ui.mode === "pause");
+    ui.setMode("playing");
+
+    const radio = SAFEHOUSE_STATIONS.find((s) => s.id === "radio_desk")!;
+    player.position.set(radio.pos[0], radio.pos[1], radio.pos[2] + 1.1);
+    const rRadio = safehouse.tryInteract(player.position);
+    const radioPingOk = Boolean(rRadio.handled && rRadio.pingActiveEvent);
+
+    player.hp = 70;
+    const coffee = SAFEHOUSE_STATIONS.find((s) => s.id === "coffee_lounge")!;
+    player.position.set(coffee.pos[0], coffee.pos[1], coffee.pos[2] + 1.1);
+    const rCoffee = safehouse.tryInteract(player.position);
+    if (rCoffee.healDelta) player.hp = Math.min(player.maxHp, player.hp + rCoffee.healDelta);
+    const coffeeBuffOk = Boolean(rCoffee.handled && safehouse.getSpeedMultiplier() > 1.1 && player.hp === 95);
+
+    const altar = SAFEHOUSE_STATIONS.find((s) => s.id === "finja_altar")!;
+    player.position.set(altar.pos[0] + 1.1, altar.pos[1], altar.pos[2] + 0.8);
+    const ppBefore = progress.ppScore;
+    const rAltar = safehouse.tryInteract(player.position);
+    if (rAltar.ppDelta) progress.ppScore += rAltar.ppDelta;
+    if (rAltar.medalId && !progress.medals.includes(rAltar.medalId)) progress.medals.push(rAltar.medalId);
+    if (rAltar.violetWhisper) ui.showVioletWhisper(rAltar.violetWhisper, 4.6);
+    const finjaAltarOk = Boolean(rAltar.handled && progress.ppScore >= ppBefore + 2500);
+
+    const pAltar = getNearWorkbenchLabel(player.position.x, player.position.y, player.position.z) ?? "";
+    const pMg = getNearWorkbenchLabel(ROULETTE_POS.x, 0, ROULETTE_POS.z) ?? "";
+    const nonWorkbenchPromptClean =
+      !pAltar.includes("Waffe reparieren") && !pMg.includes("Waffe reparieren");
+
+    return {
+      loadedProps: safehouse.loadedPropCount,
+      restBedOk,
+      weatherAfterRest: wp1.id,
+      gearLockerTabOk,
+      radioPingOk,
+      coffeeBuffOk,
+      finjaAltarOk,
+      finjaMedalUnlocked: progress.medals.includes("FINJA_TRUTH_SEEKER"),
+      shadowSightActive: safehouse.getDamageMultiplier() > 1.15,
+      nonWorkbenchPromptClean,
     };
   },
   checkZeroTouchAndVibration: () => {

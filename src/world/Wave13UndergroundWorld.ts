@@ -12,6 +12,7 @@ export const ARCADE_PINBALL_POS = new THREE.Vector3(32.5, 0, 3.8);
 
 export interface Wave13UndergroundHandle {
   ugGroup: THREE.Group;
+  ugUtilityGroup: THREE.Group;
   backhouseGroup: THREE.Group;
   loadingDockGroup: THREE.Group;
   rampEntryGroup: THREE.Group;
@@ -828,6 +829,7 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
 
   return {
     ugGroup,
+    ugUtilityGroup,
     backhouseGroup,
     loadingDockGroup,
     rampEntryGroup,

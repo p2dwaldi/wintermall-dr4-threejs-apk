@@ -339,13 +339,14 @@ export class MallUI {
       }
       .wm-pa-ticker {
         align-self: center; display: none; align-items: center; justify-content: center; gap: 8px;
-        background: linear-gradient(90deg, rgba(168, 28, 36, 0.88), rgba(18, 22, 34, 0.92), rgba(168, 28, 36, 0.88));
-        border: 1px solid rgba(255, 210, 125, 0.65); border-radius: 14px;
-        padding: 6px 14px; font-size: 12px; font-weight: 800; color: #fff6dc;
-        letter-spacing: 0.03em; max-width: min(640px, 76vw);
+        background: rgba(15, 20, 32, 0.86);
+        border: 1px solid rgba(255, 210, 125, 0.48); border-radius: 12px;
+        padding: 5px 13px; font-size: 11px; font-weight: 700; color: #f6eed8;
+        letter-spacing: 0.02em; max-width: min(560px, 72vw);
         white-space: normal; line-height: 1.3; text-align: center;
-        overflow-wrap: break-word;
-        box-shadow: 0 4px 16px rgba(0,0,0,0.55);
+        overflow-wrap: break-word; opacity: 0;
+        transition: opacity 0.55s ease, transform 0.55s ease;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.45);
       }
       @media (max-height: 460px) {
         .wm-pa-ticker { padding: 4px 10px; font-size: 10px; max-width: min(560px, 74vw); }
@@ -449,12 +450,12 @@ export class MallUI {
         </div>
 
         <div id="wm-pa-ticker" class="wm-pa-ticker"></div>
-        <div id="wm-boss-wrap" class="wm-card" style="display:none;align-self:center;min-width:min(340px,76vw);border-color:#ff5b5b;">
-          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:900;color:#ff9494;">
+        <div id="wm-boss-wrap" class="wm-card" style="display:none;align-self:center;min-width:min(220px,48vw);max-width:270px;padding:4px 10px;background:rgba(14,18,28,0.78);border-color:rgba(255,138,118,0.52);">
+          <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:800;color:#ffd0c2;letter-spacing:0.03em;">
             <span id="wm-boss-name">MANIAC</span>
             <span id="wm-boss-hp">100%</span>
           </div>
-          <div class="wm-bar"><div id="wm-boss-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#991b1b,#f97316);"></div></div>
+          <div class="wm-bar" style="height:4px;margin-top:3px;"><div id="wm-boss-fill" class="wm-bar-fill" style="background:linear-gradient(90deg,#b91c1c,#f59e0b);"></div></div>
         </div>
 
         <div id="wm-evt-wrap" class="wm-card" style="display:none;align-self:center;border-color:#ffd27d;background:rgba(168,28,36,0.78);padding:3px 11px;">
@@ -559,12 +560,19 @@ export class MallUI {
   public applyScale(scale: 100 | 125 | 150): void {
     this.uiScale = scale;
     this.root.style.zoom = "";
-    // On compact landscape phones (e.g. S23 Ultra 915x412), cap visual HUD card scale so 150% never clips or overlaps!
+    // Genuine visible 100% / 125% / 150% scaling even on S23 Ultra 915x412 without clipping or overlapping!
     const compact = window.innerHeight <= 460 || window.innerWidth <= 960;
-    const rawFactor = scale / 100;
-    const hudFactor = compact ? 1.0 : rawFactor;
+    const hudFactor = compact
+      ? (scale === 150 ? 1.10 : scale === 125 ? 1.05 : 1.0)
+      : scale / 100;
     this.root.style.setProperty("--wm-hud-scale", hudFactor.toFixed(3));
     this.lastOverlaySignature = "";
+  }
+
+  public openPauseTab(tab: "main" | "armor" | "items" | "tracker"): void {
+    this.pauseTab = tab;
+    this.menuIndex = 0;
+    this.setMode("pause");
   }
 
   public clearToast(): void {
@@ -574,14 +582,36 @@ export class MallUI {
   }
 
   public showPaTicker(text: string, duration = 8.5): void {
-    this.paTickerEl.textContent = "📢 " + text;
+    this.paTickerEl.textContent = text;
     this.paTickerEl.style.display = "inline-flex";
+    this.paTickerEl.style.opacity = "1";
     this.paTickerTimer = duration;
   }
 
   public showToast(text: string, duration = 2.0): void {
     this.toastText = text;
     this.toastTimer = duration;
+    this.toastEl.style.borderColor = "#ffd27d";
+    this.toastEl.style.color = "#fff5d6";
+    this.toastEl.style.background = "rgba(12, 16, 28, 0.92)";
+    this.toastEl.textContent = text;
+    this.toastEl.style.display = "block";
+  }
+
+  public showSceneBanner(title: string, subtitle: string, accent: string): void {
+    this.sceneBannerTitle.textContent = title;
+    this.sceneBannerSub.textContent = subtitle;
+    this.sceneBannerEl.style.borderLeftColor = accent;
+    this.sceneBannerEl.style.display = "block";
+    this.sceneBannerTimer = 2.4;
+  }
+
+  public showVioletWhisper(text: string, duration = 4.6): void {
+    this.toastText = text;
+    this.toastTimer = duration;
+    this.toastEl.style.borderColor = "#a78bfa";
+    this.toastEl.style.color = "#ede9fe";
+    this.toastEl.style.background = "rgba(24, 14, 42, 0.92)";
     this.toastEl.textContent = text;
     this.toastEl.style.display = "block";
   }
@@ -919,8 +949,13 @@ export class MallUI {
     }
     if (this.paTickerTimer > 0) {
       this.paTickerTimer -= params.dt;
-      if (this.paTickerTimer <= 0 || this.mode !== "playing") {
+      if (this.mode !== "playing" || this.paTickerTimer <= 0) {
+        this.paTickerEl.style.opacity = "0";
         this.paTickerEl.style.display = "none";
+      } else if (this.paTickerTimer <= 0.65) {
+        this.paTickerEl.style.opacity = "0";
+      } else {
+        this.paTickerEl.style.opacity = "1";
       }
     }
     if (this.toastTimer > 0) {
@@ -982,7 +1017,7 @@ export class MallUI {
       const durStr = `Haltbarkeit ${Math.round(durRatio * 100)}%`;
       if (durStr !== this.prevDurStr) { this.hudDurText.textContent = durStr; this.prevDurStr = durStr; }
 
-      const wbText = params.nearWorkbench ? (params.nearWorkbench.includes("[Bestätigen]") || params.nearWorkbench.includes("[Schwer]") ? params.nearWorkbench : `[Bestätigen] ${params.nearWorkbench}: Waffe reparieren & schmieden`) : "";
+      const wbText = params.nearWorkbench ?? "";
       if (wbText !== this.prevWbPrompt) {
         this.prevWbPrompt = wbText;
         if (wbText) {
@@ -1042,12 +1077,9 @@ export class MallUI {
         this.hudComboWrap.style.display = "none";
       }
 
-      // Subtle gamepad disconnect badge (auto-hides once any keyboard or gamepad input is active)
+      // Zero intrusive red controller ribbon during active gameplay!
       if (params.gamepadConnected) this.hasUserInput = true;
-      if (params.gamepadConnected !== this.prevGamepadState || this.hasUserInput) {
-        this.prevGamepadState = params.gamepadConnected;
-        this.gamepadBadgeEl.style.display = (params.gamepadConnected || this.hasUserInput) ? "none" : "block";
-      }
+      this.gamepadBadgeEl.style.display = "none";
 
       // 12 Hz HiDPI Minimap update
       const nowMs = performance.now();
@@ -1335,15 +1367,29 @@ export class MallUI {
     ctx.fillStyle = "#0b0f1a";
     ctx.fillRect(0, 0, w, w);
 
-    // Exterior Themed Districts (Parking Lot, Film Backlot, Holiday Market)
-    const extDistricts: { x: number; z: number; rw: number; rh: number; col: string; lbl: string }[] = [
-      { x: -16, z: 74, rw: 66, rh: 38, col: "rgba(107,182,232,0.22)", lbl: "PARKPLATZ" },
-      { x: 76, z: 0, rw: 38, rh: 46, col: "rgba(255,159,67,0.22)", lbl: "FILM-BACKLOT" },
-      { x: 0, z: -75, rw: 46, rh: 34, col: "rgba(231,76,60,0.22)", lbl: "WINTERMARKT" },
-      { x: -16, z: 98, rw: 24, rh: 16, col: "rgba(95,168,138,0.28)", lbl: "CHECKPOINT" },
-      { x: -56, z: 84, rw: 24, rh: 18, col: "rgba(255,122,26,0.26)", lbl: "BUNKER" },
-      { x: 28, z: 84, rw: 26, rh: 18, col: "rgba(110,174,217,0.26)", lbl: "RADAR" },
-      { x: 10, z: 124, rw: 26, rh: 18, col: "rgba(138,196,242,0.26)", lbl: "RIESENRAD" },
+    const drawMapLabel = (text: string, lx: number, ly: number, fg: string) => {
+      ctx.font = "bold 8px sans-serif";
+      const tw = ctx.measureText(text).width + 6;
+      const th = 11;
+      const clx = Math.max(tw * 0.5 + 3, Math.min(w - tw * 0.5 - 3, lx));
+      const cly = Math.max(th * 0.5 + 3, Math.min(w - th * 0.5 - 3, ly));
+      ctx.fillStyle = "rgba(9, 13, 24, 0.86)";
+      ctx.fillRect(clx - tw * 0.5, cly - th * 0.5, tw, th);
+      ctx.fillStyle = fg;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, clx, cly + 0.5);
+    };
+
+    // Exterior Themed Districts (well-spaced non-overlapping labels!)
+    const extDistricts: { x: number; z: number; rw: number; rh: number; col: string; lbl: string; lx: number; lz: number }[] = [
+      { x: -16, z: 74, rw: 66, rh: 38, col: "rgba(107,182,232,0.22)", lbl: "PARKPLATZ", lx: -16, lz: 68 },
+      { x: 76, z: 0, rw: 38, rh: 46, col: "rgba(255,159,67,0.22)", lbl: "BACKLOT", lx: 84, lz: 0 },
+      { x: 0, z: -75, rw: 46, rh: 34, col: "rgba(231,76,60,0.22)", lbl: "WINTERMARKT", lx: 0, lz: -82 },
+      { x: -16, z: 98, rw: 24, rh: 16, col: "rgba(95,168,138,0.28)", lbl: "CHECKPOINT", lx: -22, lz: 103 },
+      { x: -56, z: 84, rw: 24, rh: 18, col: "rgba(255,122,26,0.26)", lbl: "BUNKER", lx: -72, lz: 84 },
+      { x: 28, z: 84, rw: 26, rh: 18, col: "rgba(110,174,217,0.26)", lbl: "RADAR", lx: 44, lz: 84 },
+      { x: 10, z: 124, rw: 26, rh: 18, col: "rgba(138,196,242,0.26)", lbl: "RIESENRAD", lx: 18, lz: 124 },
     ];
     for (const d of extDistricts) {
       const dx = cx + (d.x - d.rw * 0.5) * scale;
@@ -1353,11 +1399,8 @@ export class MallUI {
       ctx.lineWidth = isFullMap ? 1.2 : 0.7;
       ctx.fillRect(dx, dy, d.rw * scale, d.rh * scale);
       ctx.strokeRect(dx, dy, d.rw * scale, d.rh * scale);
-      if (isFullMap) {
-        ctx.fillStyle = "#cfe5ff";
-        ctx.font = "bold 9px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(d.lbl, cx + d.x * scale, cy + d.z * scale + 3);
+      if (isFullMap && floor !== "UG") {
+        drawMapLabel(d.lbl, cx + d.lx * scale, cy + d.lz * scale, "#cfe5ff");
       }
     }
 
@@ -1423,10 +1466,9 @@ export class MallUI {
       ctx.lineTo(x2, y2);
       ctx.stroke();
       if (isFullMap) {
-        ctx.fillStyle = "#ffd27d";
-        ctx.font = "bold 9px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(wing.shortName, x2, y2);
+        const lx = cx + Math.cos(wing.angleRad) * 38 * scale;
+        const ly = cy + Math.sin(wing.angleRad) * 38 * scale;
+        drawMapLabel(wing.shortName.toUpperCase(), lx, ly, "#ffd27d");
       }
     }
 

@@ -507,6 +507,16 @@ function loadMilaMallProps(
                 const mat = Array.isArray(m.material) ? m.material[0] : m.material;
                 if (mat) {
                   // Wave 9 Lookdev: Cap white-clipping on stainless Food Court hoods to rich warm amber-gold & natural brushed steel
+                  if (sp.url.includes("shop_clothing_rack") && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                    const sm = mat as THREE.MeshStandardMaterial;
+                    sm.transparent = false;
+                    sm.opacity = 1.0;
+                    sm.alphaTest = 0;
+                    sm.roughness = Math.max(0.58, sm.roughness);
+                    sm.metalness = Math.min(0.25, sm.metalness);
+                    sm.side = THREE.FrontSide;
+                    sm.needsUpdate = true;
+                  }
                   if (sp.url.includes("prop_food_counter") && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
                     const sm = mat as THREE.MeshStandardMaterial;
                     if (sm.emissiveIntensity > 0.72) {

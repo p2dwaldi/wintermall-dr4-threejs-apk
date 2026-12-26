@@ -1807,6 +1807,17 @@ export class CircularMallWorld {
     this.group.add(inst);
   }
 
+  public attachSafehouse(shelterGroup: THREE.Group, easterEggGroup: THREE.Group): void {
+    this.group.add(shelterGroup);
+    this.exteriorChunks.push({
+      zone: "security_shelter",
+      group: shelterGroup,
+      center: new THREE.Vector3(-28.0, 0, 27.6),
+      cullRadius: 24.0,
+    });
+    this.wave13.ugUtilityGroup.add(easterEggGroup);
+  }
+
   public update(elapsed: number, playerPos: THREE.Vector3): void {
     // Keep tight DirectionalLight shadow frustum centered on player for crisp shadows
     this.dirLight.target.position.set(playerPos.x, 0, playerPos.z);
@@ -1884,6 +1895,11 @@ export class CircularMallWorld {
         ch.group.visible = false;
         continue;
       }
+      if (activeZone === "security_shelter" && ch.zone !== "security_shelter") {
+        // Tight indoor Safehouse culling: hide distant wings while inside Player Quarters!
+        ch.group.visible = false;
+        continue;
+      }
       const dist = playerPos.distanceTo(ch.center);
       ch.group.visible = ch.cullRadius < 0 ? (dist > -ch.cullRadius) : (dist < ch.cullRadius || activeZone === ch.zone);
     }
@@ -1894,7 +1910,7 @@ export class CircularMallWorld {
     }
 
     // Cull indoor Atrium core when player is deep outdoors (cuts exterior Tris by ~55k!)
-    const hideIndoorCore = this.isOutdoors && Math.hypot(px, pz) > 54.0;
+    const hideIndoorCore = (this.isOutdoors && Math.hypot(px, pz) > 54.0) || (activeZone === "security_shelter" && Math.hypot(px, pz) > 28.0);
     for (let i = 0; i < this.indoorCoreObjects.length; i++) {
       this.indoorCoreObjects[i].visible = !hideIndoorCore;
     }
