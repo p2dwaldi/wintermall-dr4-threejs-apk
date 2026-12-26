@@ -384,17 +384,8 @@ export class VehicleSystem {
     // Keep player synced to driver/pusher seat
     playerPos.copy(v.pos);
 
-    // Smooth vehicle chase camera
-    const camBack = v.kind === "snowplow" ? 7.8 : 4.8;
-    const camHeight = v.kind === "snowplow" ? 3.2 : 2.3;
-    this._camTarget.set(v.pos.x, v.pos.y + 1.4, v.pos.z);
-    this._camPos.set(
-      v.pos.x - this._fwd.x * camBack,
-      v.pos.y + camHeight,
-      v.pos.z - this._fwd.z * camBack
-    );
-    camera.position.lerp(this._camPos, 1 - Math.exp(-8 * dt));
-    camera.lookAt(this._camTarget);
+    // Wave 36: AAACameraRig owns vehicle chase camera cleanly within clamped 3.6..5.4m bounds (zero dual-camera fighting!)
+    void camera;
 
     // Decay per-zombie hit cooldowns
     for (const [zid, t] of this.hitCooldownMap.entries()) {

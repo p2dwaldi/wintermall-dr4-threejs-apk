@@ -1,0 +1,429 @@
+{
+  "wave": 36,
+  "timestamp": "2026-12-26T15:11:51.849Z",
+  "wave36Pass": true,
+  "modelsOk": true,
+  "camOk": true,
+  "hudOk": true,
+  "startOk": true,
+  "wave36CamCombat": {
+    "maxDeltaYaw": 0,
+    "unexpectedSpin": false,
+    "minCamDist": 4.481,
+    "maxCamDist": 5.407,
+    "minFov": 58,
+    "maxFov": 61.19,
+    "bufferedComboFired": 2,
+    "dodgeCancelWorked": true
+  },
+  "hudAudits": {
+    "hudPhone915": {
+      "label": "s23_915x412_100",
+      "viewport": {
+        "W": 915,
+        "H": 412
+      },
+      "overlaps": 0,
+      "overlapPairs": [],
+      "clips": 0,
+      "centerClear": true,
+      "hudCoveragePct": 7.47,
+      "rects": [
+        {
+          "sel": "#wm-hp-card",
+          "left": 8,
+          "top": 6,
+          "right": 170,
+          "bottom": 73,
+          "w": 162,
+          "h": 67
+        },
+        {
+          "sel": "#wm-top-center-slot",
+          "left": 420,
+          "top": 6,
+          "right": 579,
+          "bottom": 27,
+          "w": 159,
+          "h": 21
+        },
+        {
+          "sel": ".wm-tr",
+          "left": 829,
+          "top": 6,
+          "right": 907,
+          "bottom": 84,
+          "w": 78,
+          "h": 78
+        },
+        {
+          "sel": "#wm-weapon-card",
+          "left": 8,
+          "top": 359,
+          "right": 176,
+          "bottom": 406,
+          "w": 168,
+          "h": 47
+        }
+      ]
+    },
+    "hudPhone915Action": {
+      "label": "s23_915x412_action_boss",
+      "viewport": {
+        "W": 915,
+        "H": 412
+      },
+      "overlaps": 0,
+      "overlapPairs": [],
+      "clips": 0,
+      "centerClear": true,
+      "hudCoveragePct": 8.92,
+      "rects": [
+        {
+          "sel": "#wm-hp-card",
+          "left": 8,
+          "top": 6,
+          "right": 170,
+          "bottom": 73,
+          "w": 162,
+          "h": 67
+        },
+        {
+          "sel": "#wm-top-center-slot",
+          "left": 425,
+          "top": 6,
+          "right": 574,
+          "bottom": 27,
+          "w": 150,
+          "h": 21
+        },
+        {
+          "sel": ".wm-tr",
+          "left": 829,
+          "top": 6,
+          "right": 907,
+          "bottom": 84,
+          "w": 78,
+          "h": 78
+        },
+        {
+          "sel": "#wm-weapon-card",
+          "left": 8,
+          "top": 359,
+          "right": 176,
+          "bottom": 406,
+          "w": 168,
+          "h": 47
+        },
+        {
+          "sel": "#wm-unified-bar",
+          "left": 329,
+          "top": 382,
+          "right": 586,
+          "bottom": 404,
+          "w": 256,
+          "h": 22
+        }
+      ]
+    },
+    "hudPhone844": {
+      "label": "phone_844x390_100",
+      "viewport": {
+        "W": 844,
+        "H": 390
+      },
+      "overlaps": 0,
+      "overlapPairs": [],
+      "clips": 0,
+      "centerClear": true,
+      "hudCoveragePct": 8.56,
+      "rects": [
+        {
+          "sel": "#wm-hp-card",
+          "left": 8,
+          "top": 6,
+          "right": 170,
+          "bottom": 73,
+          "w": 162,
+          "h": 67
+        },
+        {
+          "sel": "#wm-top-center-slot",
+          "left": 385,
+          "top": 6,
+          "right": 543,
+          "bottom": 27,
+          "w": 159,
+          "h": 21
+        },
+        {
+          "sel": ".wm-tr",
+          "left": 758,
+          "top": 6,
+          "right": 836,
+          "bottom": 84,
+          "w": 78,
+          "h": 78
+        },
+        {
+          "sel": "#wm-weapon-card",
+          "left": 8,
+          "top": 337,
+          "right": 176,
+          "bottom": 384,
+          "w": 168,
+          "h": 47
+        }
+      ]
+    },
+    "hudDesktop": {
+      "label": "desktop_1280x720_100",
+      "viewport": {
+        "W": 1280,
+        "H": 720
+      },
+      "overlaps": 0,
+      "overlapPairs": [],
+      "clips": 0,
+      "centerClear": true,
+      "hudCoveragePct": 4.56,
+      "rects": [
+        {
+          "sel": "#wm-hp-card",
+          "left": 10,
+          "top": 8,
+          "right": 214,
+          "bottom": 81,
+          "w": 204,
+          "h": 73
+        },
+        {
+          "sel": "#wm-top-center-slot",
+          "left": 541,
+          "top": 8,
+          "right": 841,
+          "bottom": 29,
+          "w": 300,
+          "h": 21
+        },
+        {
+          "sel": ".wm-tr",
+          "left": 1168,
+          "top": 8,
+          "right": 1270,
+          "bottom": 110,
+          "w": 102,
+          "h": 102
+        },
+        {
+          "sel": "#wm-weapon-card",
+          "left": 10,
+          "top": 661,
+          "right": 214,
+          "bottom": 712,
+          "w": 204,
+          "h": 51
+        }
+      ]
+    },
+    "hudPhone915Scale150": {
+      "label": "s23_915x412_150",
+      "viewport": {
+        "W": 915,
+        "H": 412
+      },
+      "overlaps": 0,
+      "overlapPairs": [],
+      "clips": 0,
+      "centerClear": true,
+      "hudCoveragePct": 11.01,
+      "rects": [
+        {
+          "sel": "#wm-hp-card",
+          "left": 8,
+          "top": 6,
+          "right": 189,
+          "bottom": 81,
+          "w": 181,
+          "h": 75
+        },
+        {
+          "sel": "#wm-top-center-slot",
+          "left": 403,
+          "top": 6,
+          "right": 596,
+          "bottom": 30,
+          "w": 193,
+          "h": 24
+        },
+        {
+          "sel": ".wm-tr",
+          "left": 820,
+          "top": 6,
+          "right": 907,
+          "bottom": 93,
+          "w": 87,
+          "h": 87
+        },
+        {
+          "sel": "#wm-weapon-card",
+          "left": 8,
+          "top": 353,
+          "right": 196,
+          "bottom": 406,
+          "w": 188,
+          "h": 53
+        },
+        {
+          "sel": "#wm-unified-bar",
+          "left": 340,
+          "top": 379,
+          "right": 575,
+          "bottom": 404,
+          "w": 236,
+          "h": 25
+        }
+      ]
+    }
+  },
+  "startScreenAudits": {
+    "startS23": {
+      "label": "start_915x412",
+      "viewport": {
+        "W": 915,
+        "H": 412
+      },
+      "hasSvg": true,
+      "panelFits": true,
+      "svgFits": true,
+      "hasBrand": false,
+      "hasEszett": false
+    },
+    "startCompact": {
+      "label": "start_844x390",
+      "viewport": {
+        "W": 844,
+        "H": 390
+      },
+      "hasSvg": true,
+      "panelFits": true,
+      "svgFits": true,
+      "hasBrand": false,
+      "hasEszett": false
+    },
+    "startDesktop": {
+      "label": "start_1280x720",
+      "viewport": {
+        "W": 1280,
+        "H": 720
+      },
+      "hasSvg": true,
+      "panelFits": true,
+      "svgFits": true,
+      "hasBrand": false,
+      "hasEszett": false
+    }
+  },
+  "maxDC": 249,
+  "maxTris": 125296,
+  "budget": {
+    "maxDC": 250,
+    "maxTris": 135000
+  },
+  "budgetViolations": [],
+  "zoneBudgets": {
+    "atrium": {
+      "dc": 217,
+      "tris": 120538
+    },
+    "atrium_OG1": {
+      "dc": 186,
+      "tris": 97168
+    },
+    "santa_plaza": {
+      "dc": 153,
+      "tris": 76188
+    },
+    "food_court": {
+      "dc": 174,
+      "tris": 97879
+    },
+    "medieval_wing": {
+      "dc": 132,
+      "tris": 73936
+    },
+    "security_shelter": {
+      "dc": 179,
+      "tris": 82366
+    },
+    "shopping_gallery": {
+      "dc": 249,
+      "tris": 125296
+    },
+    "parking_lot": {
+      "dc": 177,
+      "tris": 94144
+    },
+    "biohazard_checkpoint": {
+      "dc": 186,
+      "tris": 94622
+    },
+    "doomsday_bunker": {
+      "dc": 150,
+      "tris": 83691
+    },
+    "radar_armored_convoy": {
+      "dc": 194,
+      "tris": 99342
+    },
+    "ferris_wheel_ruin": {
+      "dc": 204,
+      "tris": 101149
+    },
+    "backhouse_corridor": {
+      "dc": 119,
+      "tris": 55834
+    },
+    "loading_dock": {
+      "dc": 89,
+      "tris": 39542
+    },
+    "ug_garage": {
+      "dc": 123,
+      "tris": 36766
+    },
+    "ug_utility": {
+      "dc": 95,
+      "tris": 20990
+    },
+    "ug_warehouse": {
+      "dc": 82,
+      "tris": 20181
+    },
+    "ug_secret_stash": {
+      "dc": 49,
+      "tris": 10347
+    }
+  },
+  "walkableShopsOk": true,
+  "prodQaHookProof": {
+    "hostname": "localhost",
+    "qaHookType": "undefined",
+    "hasVignette": true
+  },
+  "distHasQaHookAssign": false,
+  "distHasLocalhostBypass": false,
+  "distHasGmSelfElevate": false,
+  "transmissionCount": 0,
+  "zeroCheck": {
+    "touchElementsCount": 0,
+    "hasVibrationCalls": false,
+    "brandNamesInUI": []
+  },
+  "hasEszettInUI": false,
+  "errors": {
+    "consoleErrors": [],
+    "pageErrors": [],
+    "prodErrors": []
+  }
+}

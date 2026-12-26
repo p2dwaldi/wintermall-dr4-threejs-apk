@@ -153,8 +153,20 @@ export class ZombieSystem {
   private readonly _killPos = new THREE.Vector3();
   private readonly _killUp = new THREE.Vector3(0, 1, 0);
   private elapsedTime = 0;
+  // Wave 36: Super-slim, text-free micro HP bar pool (ONLY shown on damaged regular zombies < 10m; 0 DC when none damaged!)
+  private readonly microHpPool: THREE.InstancedMesh;
+  private readonly _hpDummy = new THREE.Object3D();
+  private readonly _hpCol = new THREE.Color();
 
   constructor(scene: THREE.Scene) {
+    const hpGeo = new THREE.PlaneGeometry(0.54, 0.055);
+    const hpMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthTest: true, depthWrite: false });
+    this.microHpPool = new THREE.InstancedMesh(hpGeo, hpMat, 16);
+    this.microHpPool.name = "wave36_damaged_zombie_micro_hp";
+    this.microHpPool.count = 0;
+    this.microHpPool.visible = false;
+    this.microHpPool.frustumCulled = false;
+    this.group.add(this.microHpPool);
     this.group.name = "ZombieSystem";
     scene.add(this.group);
 
@@ -809,7 +821,7 @@ export class ZombieSystem {
     let bossKilled: string | null = null;
     let elementalKills = 0;
 
-    const minDot = Math.cos(THREE.MathUtils.degToRad(weapon.arcDeg * 0.55));
+    const minDot = Math.cos(THREE.MathUtils.degToRad(Math.min(240, weapon.arcDeg * 0.62)));
     const baseDmg = oneHitKill ? 9999 : isHeavy ? weapon.heavyDamage : weapon.damage;
 
     const killZombie = (z: ZombieEntity, elem: WeaponDef["element"], dxN: number, dzN: number) => {
@@ -831,13 +843,13 @@ export class ZombieSystem {
       const dy = (z.position.y + 1.0) - origin.y;
       const dz = z.position.z - origin.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > weapon.range + z.radius || Math.abs(dy) > 2.2) continue;
+      if (dist > weapon.range + z.radius + 0.32 || Math.abs(dy) > 2.3) continue;
 
       const invD = dist > 0.001 ? 1 / dist : 1;
       const dxN = dx * invD;
       const dzN = dz * invD;
       const dot = dxN * forward.x + dzN * forward.z;
-      if (dist > 1.0 && dot < minDot) continue;
+      if (dist > 1.35 && dot < minDot) continue;
 
       hits++;
       // 1.6x Ice Weakness for Chefkoch Flammen-Gino!
@@ -1195,7 +1207,7 @@ export class ZombieSystem {
         if (child.castShadow !== shouldCastShadow) child.castShadow = shouldCastShadow;
       }
 
-      if (z.isBoss && dist < 24.0) {
+      if (z.isBoss && dist < 18.0 && Math.abs(z.position.y - playerPos.y) < 3.5) {
         activeBoss = z;
       }
 
@@ -1472,6 +1484,32 @@ export class ZombieSystem {
       this.contactShadows.setMatrixAt(i, this._zeroMat);
     }
     this.contactShadows.instanceMatrix.needsUpdate = true;
+
+    // Wave 36: Update super-slim text-free micro HP bars ONLY for damaged regular zombies within < 10m
+    let hpIdx = 0;
+    for (let i = 0; i < this.entities.length && hpIdx < 16; i++) {
+      const z = this.entities[i];
+      if (!z.alive || z.isBoss || z.hp >= z.maxHp - 0.5) continue;
+      const dx = z.position.x - playerPos.x;
+      const dy = z.position.y - playerPos.y;
+      const dz = z.position.z - playerPos.z;
+      if (Math.abs(dy) > 3.0 || dx * dx + dz * dz > 100.0) continue;
+      const ratio = Math.max(0.06, Math.min(1, z.hp / Math.max(1, z.maxHp)));
+      this._hpDummy.position.set(z.position.x, z.position.y + 2.02, z.position.z);
+      this._hpDummy.rotation.set(0, Math.atan2(playerPos.x - z.position.x, playerPos.z - z.position.z), 0);
+      this._hpDummy.scale.set(ratio, 1, 1);
+      this._hpDummy.updateMatrix();
+      this.microHpPool.setMatrixAt(hpIdx, this._hpDummy.matrix);
+      this._hpCol.setHex(ratio > 0.5 ? 0xf59e0b : 0xef4444);
+      this.microHpPool.setColorAt(hpIdx, this._hpCol);
+      hpIdx++;
+    }
+    this.microHpPool.count = hpIdx;
+    this.microHpPool.visible = hpIdx > 0;
+    if (hpIdx > 0) {
+      this.microHpPool.instanceMatrix.needsUpdate = true;
+      if (this.microHpPool.instanceColor) this.microHpPool.instanceColor.needsUpdate = true;
+    }
 
     return { hits: 0, kills, bossKilled, elementalKills, playerDamageTaken, activeBoss };
   }
