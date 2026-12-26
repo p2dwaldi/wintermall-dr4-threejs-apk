@@ -3,6 +3,7 @@ import type {
   DynamicMallEvent,
   FloorId,
   ArmorSetId,
+  CompanionAnaSaveState,
   ConsumableItemId,
   GMCheatsState,
   GMFunToysState,
@@ -47,6 +48,7 @@ export interface MallUICallbacks {
   onUseConsumable: (id: ConsumableItemId) => void;
   onGMFunToyAction: (action: string) => void;
   onRespawnShelter: () => void;
+  onToggleCompanionAna: () => void;
 }
 
 const GM_AUTHORIZED_PLAYER = "sandro_walder";
@@ -667,10 +669,10 @@ export class MallUI {
       if (this.pauseTab === "armor") return ARMOR_SETS.length;
       if (this.pauseTab === "items") return CONSUMABLE_ITEMS.length;
       if (this.pauseTab === "tracker") return 6;
-      return this.isGMAuthorized() ? 10 : 9;
+      return this.isGMAuthorized() ? 11 : 10;
     }
     if (this.mode === "gm") {
-      if (this.gmTab === "cheats") return 16;
+      if (this.gmTab === "cheats") return 17;
       if (this.gmTab === "spawns") return 8;
       return WINGS.length + 1;
     }
@@ -787,17 +789,18 @@ export class MallUI {
         }
         if (this.pauseTab === "tracker") return true;
         if (this.menuIndex === 0) this.setMode("playing");
-        else if (this.menuIndex === 1) this.cb.onSaveManual();
-        else if (this.menuIndex === 2) this.cb.onLoadManual();
-        else if (this.menuIndex === 3) this.cb.onExportSlot("autosave");
-        else if (this.menuIndex === 4) this.cb.onExportSlot("manual");
-        else if (this.menuIndex === 5) this.cb.onImportSlot("manual");
-        else if (this.menuIndex === 6) {
+        else if (this.menuIndex === 1) { this.cb.onToggleCompanionAna(); this.lastOverlaySignature = ""; }
+        else if (this.menuIndex === 2) this.cb.onSaveManual();
+        else if (this.menuIndex === 3) this.cb.onLoadManual();
+        else if (this.menuIndex === 4) this.cb.onExportSlot("autosave");
+        else if (this.menuIndex === 5) this.cb.onExportSlot("manual");
+        else if (this.menuIndex === 6) this.cb.onImportSlot("manual");
+        else if (this.menuIndex === 7) {
           const next = this.uiScale === 100 ? 125 : this.uiScale === 125 ? 150 : 100;
           this.cb.onScaleChange(next);
-        } else if (this.menuIndex === 7) this.cb.onToggleAudio();
-        else if (this.menuIndex === 8) this.setMode("start");
-        else if (this.menuIndex === 9 && this.isGMAuthorized()) this.cb.onOpenGM();
+        } else if (this.menuIndex === 8) this.cb.onToggleAudio();
+        else if (this.menuIndex === 9) this.setMode("start");
+        else if (this.menuIndex === 10 && this.isGMAuthorized()) this.cb.onOpenGM();
       }
       return true;
     }
@@ -835,7 +838,7 @@ export class MallUI {
           const actions = [
             "godMode", "oneHitKill", "infiniteDurability", "speedBoost", "maxGore",
             "bigHeadMode", "cycleScale", "danceWave", "moonGravity", "hordeMagnet",
-            "freezeZombies", "heal", "unlockAllGear", "spawnSnowplow", "spawnLawnmower", "cycleLighting",
+            "freezeZombies", "heal", "unlockAllGear", "unlockAna", "spawnSnowplow", "spawnLawnmower", "cycleLighting",
           ];
           const act = actions[this.menuIndex];
           if (act === "godMode" || act === "oneHitKill" || act === "infiniteDurability" || act === "speedBoost" || act === "maxGore") {
@@ -902,6 +905,7 @@ export class MallUI {
     gear: ForbiddenGearManager;
     gmFunToys: GMFunToysState;
     zoneStatuses: Record<ZoneId, ZoneClearStatus>;
+    companionAna: CompanionAnaSaveState;
   }): void {
     if (this.sceneBannerTimer > 0) {
       this.sceneBannerTimer -= params.dt;
@@ -978,7 +982,7 @@ export class MallUI {
       const durStr = `Haltbarkeit ${Math.round(durRatio * 100)}%`;
       if (durStr !== this.prevDurStr) { this.hudDurText.textContent = durStr; this.prevDurStr = durStr; }
 
-      const wbText = params.nearWorkbench ? `[Bestätigen] ${params.nearWorkbench}: Waffe reparieren & schmieden` : "";
+      const wbText = params.nearWorkbench ? (params.nearWorkbench.includes("[Bestätigen]") || params.nearWorkbench.includes("[Schwer]") ? params.nearWorkbench : `[Bestätigen] ${params.nearWorkbench}: Waffe reparieren & schmieden`) : "";
       if (wbText !== this.prevWbPrompt) {
         this.prevWbPrompt = wbText;
         if (wbText) {
@@ -1059,7 +1063,7 @@ export class MallUI {
     this.overlayEl.style.display = "flex";
     this.overlayEl.classList.toggle("wm-start-live", this.mode === "start");
 
-    const sig = `${this.mode}|${this.pauseTab}|${this.gmTab}|${this.menuIndex}|${this.uiScale}|${this.mapFloor}|${params.muted}|${params.hasSave}|${this.playerId}|${JSON.stringify(params.cheats)}|${JSON.stringify(params.gmFunToys)}|${params.gear.equippedArmorSet}|${params.progress.ppScore}|${this.lightingLabel}`;
+    const sig = `${this.mode}|${params.companionAna.unlocked ? 1 : 0}${params.companionAna.active ? 1 : 0}|${this.pauseTab}|${this.gmTab}|${this.menuIndex}|${this.uiScale}|${this.mapFloor}|${params.muted}|${params.hasSave}|${this.playerId}|${JSON.stringify(params.cheats)}|${JSON.stringify(params.gmFunToys)}|${params.gear.equippedArmorSet}|${params.progress.ppScore}|${this.lightingLabel}`;
     if (sig === this.lastOverlaySignature && this.mode !== "map") return;
     this.lastOverlaySignature = sig;
 
@@ -1103,8 +1107,12 @@ export class MallUI {
       `;
       let listHtml = "";
       if (this.pauseTab === "main") {
+        const anaLabel = params.companionAna.unlocked
+          ? "Begleiter: Ana [" + (params.companionAna.active ? "EIN" : "AUS") + "]"
+          : "Begleiter: ??? (Versteckt in der Mall)";
         const items = [
           "Weiterspielen",
+          anaLabel,
           "Manuell speichern (HMAC-SHA-256)",
           "Manuellen Spielstand laden",
           "Autosave als JSON exportieren",

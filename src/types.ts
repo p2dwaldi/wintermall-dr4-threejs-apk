@@ -140,6 +140,12 @@ export interface PlayerProgress {
   medals: string[];
 }
 
+export interface CompanionAnaSaveState {
+  unlocked: boolean;
+  active: boolean;
+  questStage: 0 | 1 | 2 | 3;
+}
+
 export interface SaveSlotData {
   version: number;
   playerId: string;
@@ -159,6 +165,7 @@ export interface SaveSlotData {
   equippedArmorSet?: ArmorSetId | null;
   ownedArmorSets?: ArmorSetId[];
   consumableCounts?: Record<string, number>;
+  companionAna?: CompanionAnaSaveState;
 }
 
 export interface SignedSaveEnvelope {

@@ -88,6 +88,18 @@ const DYNAMIC_EVENTS_TEMPLATE: Omit<DynamicMallEvent, "active" | "completed" | "
     rewardPP: 2150,
   },
   {
+    id: "evt_secret_ana_signal",
+    title: "GEHEIMES FUNKSIGNAL: ANAS VIP-LOUNGE",
+    zone: "atrium",
+    floor: "OG1",
+    bossName: "Signal-Störer «Kabel-Kurt»",
+    bossArchetype: "security_guard",
+    paAnnouncement: "FUNK-NOTRUF (OG1): Verstecktes Signal in der VIP-Aussichts-Lounge entdeckt — Störsender ausschalten!",
+    radioCallout: "ANA: «Ändli eine mit Plan! Zwei Störsänder blockiered mis Signal — ich gib dir Deckig mit de Phoenix-Salve!»",
+    pos: [15.8, 5.5, -14.2],
+    rewardPP: 1850,
+  },
+  {
     id: "evt_ug_garage_blackout",
     title: "TIEFGARAGEN-BLACKOUT B1",
     zone: "ug_garage",

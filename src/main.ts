@@ -20,6 +20,7 @@ import { SoundEngine } from "./audio/soundEngine";
 import { SignedSaveSystem } from "./save/signedSaveSystem";
 import { RaidQuestSystem } from "./quests/raidQuestSystem";
 import { ComboJuiceSystem } from "./gameplay/comboJuiceSystem";
+import { AnaCompanionSystem, ANA_VIP_LOUNGE_POS, ANA_SAFEHOUSE_POS } from "./gameplay/anaCompanionSystem";
 import { MallLootSystem } from "./gameplay/mallLootSystem";
 import { MallUI } from "./ui/mallUI";
 import { ForbiddenGearManager } from "./gameplay/forbiddenGearSystem";
@@ -85,6 +86,7 @@ const lootSystem = new MallLootSystem(scene);
 const gear = new ForbiddenGearManager();
 const sceneTransitions = new SceneTransitionSystem();
 const vehicles = new VehicleSystem(scene);
+const anaCompanion = new AnaCompanionSystem(scene);
 const minigames = new MallMinigameSystem(uiRoot);
 
 let weaponIndex = 0;
@@ -137,6 +139,7 @@ function buildSaveData(slotType: "autosave" | "manual"): SaveSlotData {
     progress: { ...progress, medals: [...progress.medals] },
     raidProgress: quests.exportProgress(),
     uiScale: ui.uiScale,
+    companionAna: anaCompanion.getSaveState(),
   };
 }
 
@@ -152,6 +155,7 @@ function applySaveData(data: SaveSlotData): void {
   comboJuice.syncFromProgress(progress);
   quests.importProgress(data.raidProgress);
   ui.applyScale(data.uiScale);
+  anaCompanion.applySaveState(data.companionAna);
 }
 
 
@@ -176,6 +180,8 @@ function getNearMinigame(px: number, py: number, pz: number): { id: "roulette" |
 }
 
 function getNearWorkbenchLabel(px: number, py: number, pz: number): string | null {
+  const anaPrompt = anaCompanion.getProximityPrompt(player.position);
+  if (anaPrompt) return anaPrompt;
   if (vehicles.activeVehicle) {
     return vehicles.activeVehicle.name + " · [Schwer] Aussteigen · [Bestätigen] Turbo · [Leicht] Overdrive";
   }
@@ -551,6 +557,12 @@ const ui = new MallUI(uiRoot, {
     ui.spawnPopup(`GESCHMIEDET: ${w.name}!`, "#ffd27d");
     ui.showToast(`${w.name} ausgerüstet!`, 1.8);
   },
+  onToggleCompanionAna: () => {
+    const res = anaCompanion.toggleCompanionActive(player.position, player.yaw);
+    audio.playMenuClick(true);
+    ui.showToast(res.toast, 2.5);
+    saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
+  },
   onRespawnShelter: () => {
     player.hp = player.maxHp;
     player.teleport(new THREE.Vector3(-20, 0, 20), -Math.PI / 4);
@@ -855,8 +867,20 @@ function stepFrame(dtRaw: number, skipInput = false): void {
       }
       const nearWbNow = getNearWorkbenchLabel(player.position.x, player.position.y, player.position.z);
       if (nearWbNow && !wheelActive && state.menuConfirmPressed) {
-        ui.setMode("workbench");
-        audio.playMenuClick(true);
+        const anaInter = anaCompanion.tryInteract(player.position, player.yaw, zombies, audio);
+        if (anaInter.handled) {
+          if (anaInter.healPlayer) player.hp = Math.min(player.maxHp, player.hp + anaInter.healPlayer);
+          if (anaInter.repairWeaponPct) {
+            const w = COMBO_WEAPONS[weaponIndex];
+            durabilities[w.id] = Math.min(w.maxDurability, Math.round((durabilities[w.id] ?? w.maxDurability) + w.maxDurability * anaInter.repairWeaponPct));
+          }
+          if (anaInter.toast) ui.showToast(anaInter.toast, 3.0);
+          if (anaInter.paTicker) ui.showPaTicker(anaInter.paTicker, 5.2);
+          saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
+        } else {
+          ui.setMode("workbench");
+          audio.playMenuClick(true);
+        }
       }
       // Weapon cycling (RB blocked automatically when LB held in ControllerInput)
       if (!wheelActive && state.nextWeaponPressed) {
@@ -1113,6 +1137,18 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   const segOk = player.isSwinging() && player.getWeaponWorldSegment(_vfxBase, _vfxTip, wForVfx.length);
   cinemaVfx.updateSwingRibbon(segOk, _vfxBase, _vfxTip, mapWeaponElemToVfx(wForVfx.element), baseDt);
   cinemaVfx.update(baseDt, player.position, camera.position);
+  const anaFrame = anaCompanion.update(baseDt, player.position, player.yaw, world.getFloorAt(player.position.y), zombies, cinemaVfx, audio);
+  if (anaFrame.radioHint) ui.showPaTicker(anaFrame.radioHint, 5.5);
+  if (anaFrame.toast) ui.showToast(anaFrame.toast, 2.8);
+  if (anaFrame.paTicker) ui.showPaTicker(anaFrame.paTicker, 5.5);
+  if (anaFrame.killsByAna > 0) { progress.totalKills += anaFrame.killsByAna; progress.ppScore += anaFrame.killsByAna * 25; }
+  if (anaFrame.questCompleted) {
+    progress.ppScore += anaFrame.rewardPP ?? 1850;
+    if (anaFrame.medal && !progress.medals.includes(anaFrame.medal)) { progress.medals.push(anaFrame.medal); ui.showToast("MEDAILLE: " + anaFrame.medal, 3.0); }
+    if (anaFrame.fullWeaponRepair) { for (const w of COMBO_WEAPONS) durabilities[w.id] = w.maxDurability; }
+    if (anaFrame.bonusGluehwein) { gear.consumableCounts["item_gluehwein_thermos"] = Math.min(3, (gear.consumableCounts["item_gluehwein_thermos"] ?? 0) + 1); }
+    saveSystem.saveSlot(buildSaveData("autosave")).catch(() => {});
+  }
 
   if (showcaseCamLock) {
     camera.position.copy(showcaseCamLock.pos);
@@ -1158,6 +1194,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     gear,
     gmFunToys: zombies.gmFunToys,
     zoneStatuses: zombies.getZoneClearStatuses(),
+    companionAna: anaCompanion.getSaveState(),
   });
 
   if (ui.mode === "playing") {
@@ -1194,6 +1231,7 @@ declare global {
       waitReady: () => Promise<boolean>;
       getStats: () => TelemetrySnapshot;
       setMode: (mode: "start" | "playing" | "pause" | "map" | "raids" | "gm" | "workbench") => boolean;
+      testAnaQuestAndToggle?: () => Promise<Record<string, unknown>>;
       testLootCrateSmash: () => {
         crateSmashed: boolean;
         pickupDropped: boolean;
@@ -1280,8 +1318,8 @@ const __ALLOW_QA_HOOK__ =
 
 if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
   waitReady: async () => {
-    const [hOk, zOk, wCount, pCount] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady]);
-    return hOk && zOk && wCount === 23 && pCount >= 32;
+    const [hOk, zOk, wCount, pCount, aOk] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady, anaCompanion.readyPromise]);
+    return hOk && zOk && aOk && wCount === 23 && pCount >= 32;
   },
   getStats: () => {
     const info = renderer.info;
@@ -1309,7 +1347,60 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
         Number(player.position.z.toFixed(2)),
       ],
     };
-  },  testLootCrateSmash: () => {
+  },
+  testAnaQuestAndToggle: async () => {
+    showcaseCamLock = null;
+    ui.setMode("playing");
+    anaCompanion.applySaveState({ unlocked: false, active: false, questStage: 0 });
+    player.teleport(new THREE.Vector3(ANA_VIP_LOUNGE_POS.x - 1.2, ANA_VIP_LOUNGE_POS.y, ANA_VIP_LOUNGE_POS.z + 1.0), 0);
+    stepFrame(0.016, true);
+    const prompt0 = anaCompanion.getProximityPrompt(player.position);
+    const inter0 = anaCompanion.tryInteract(player.position, player.yaw, zombies, audio);
+    const stageAfterTalk = anaCompanion.questStage;
+    player.teleport(new THREE.Vector3(20.5, 5.5, 6.2), 0);
+    const j1 = anaCompanion.tryInteract(player.position, player.yaw, zombies, audio);
+    player.teleport(new THREE.Vector3(-18.5, 5.5, -8.2), 0);
+    const j2 = anaCompanion.tryInteract(player.position, player.yaw, zombies, audio);
+    const stageAfterJammers = anaCompanion.questStage;
+    anaCompanion.triggerPhoenixSalve(new THREE.Vector3(6.5, 5.5, -18.5), zombies, cinemaVfx, audio);
+    const bossDefeated = anaCompanion.defeatShowdownBossForQA();
+    hitstopTimer = 0;
+    stepFrame(0.016, true);
+    stepFrame(0.016, true);
+    const stageAfterBoss = anaCompanion.questStage;
+    const unlockedAfterBoss = anaCompanion.unlocked;
+    const activeAfterBoss = anaCompanion.active;
+    const togOff = anaCompanion.toggleCompanionActive(player.position, player.yaw);
+    const posWhenOff = [Number(anaCompanion.position.x.toFixed(1)), Number(anaCompanion.position.y.toFixed(1)), Number(anaCompanion.position.z.toFixed(1))];
+    const saveRes = await saveSystem.saveSlot(buildSaveData("manual"));
+    const loadRes = await saveSystem.loadSlot(ui.playerId, "manual");
+    const tampered = { data: { ...saveRes.env.data, companionAna: { unlocked: true, active: true, questStage: 3 as const } }, signature: saveRes.env.signature };
+    const tamperValid = await saveSystem.verify(tampered);
+    const togOn = anaCompanion.toggleCompanionActive(player.position, player.yaw);
+    zombies.clearZone("atrium");
+    anaCompanion.applySaveState({ unlocked: true, active: false, questStage: 3 });
+    return {
+      glbLoaded: anaCompanion.glbLoaded,
+      prompt0,
+      questStarted: Boolean(inter0.questStarted),
+      stageAfterTalk,
+      j1: Boolean(j1.jammerDisabled),
+      j2: Boolean(j2.jammerDisabled),
+      stageAfterJammers,
+      bossDefeated,
+      stageAfterBoss,
+      unlockedAfterBoss,
+      activeAfterBoss,
+      togOffActive: togOff.active,
+      posWhenOff,
+      safehouseTarget: [ANA_SAFEHOUSE_POS.x, ANA_SAFEHOUSE_POS.y, ANA_SAFEHOUSE_POS.z],
+      togOnActive: togOn.active,
+      saveOk: saveRes.ok && loadRes.ok && loadRes.data?.companionAna?.unlocked === true && loadRes.data?.companionAna?.active === false && loadRes.data?.companionAna?.questStage === 3,
+      tamperRejected: !tamperValid,
+      phoenixShots: anaCompanion.getDebugStats().phoenixShotsFired,
+    };
+  },
+  testLootCrateSmash: () => {
     showcaseCamLock = null;
     ui.setMode("playing");
     const targetCrate = lootSystem.crates.find((c) => c.zone === "atrium" && c.lootKind !== "pp_bundle") ?? lootSystem.crates[0];
@@ -1866,6 +1957,50 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       cinemaVfx.spawnHitImpact(new THREE.Vector3(22.0, 1.2, 85.8), new THREE.Vector3(0.2, 0.2, 1), "electric", true, 0);
       showcaseCamLock = { pos: new THREE.Vector3(17.8, 2.4, 79.4), look: new THREE.Vector3(22.2, 1.5, 86.5) };
       for (let i = 0; i < 12; i++) stepFrame(0.016, true);
+    } else if (angle === "ana_vip_lounge_w15a") {
+      ui.setMode("playing");
+      anaCompanion.applySaveState({ unlocked: false, active: false, questStage: 0 });
+      player.teleport(new THREE.Vector3(13.6, 5.5, -13.8), 1.75);
+      anaCompanion.yaw = -0.45;
+      anaCompanion.root.position.copy(anaCompanion.position);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      showcaseCamLock = { pos: new THREE.Vector3(14.1, 6.75, -11.4), look: new THREE.Vector3(15.7, 6.55, -14.2) };
+      for (let i = 0; i < 10; i++) stepFrame(0.016, true);
+    } else if (angle === "ana_phoenix_combat_w15a") {
+      ui.setMode("playing");
+      anaCompanion.gmUnlockAna(new THREE.Vector3(0.5, 0, 8.0), Math.PI);
+      player.teleport(new THREE.Vector3(-0.9, 0, 9.2), Math.PI);
+      anaCompanion.position.set(1.2, 0, 8.8);
+      anaCompanion.yaw = Math.PI;
+      anaCompanion.root.position.copy(anaCompanion.position);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      const tgt = new THREE.Vector3(0.4, 0, 4.4);
+      zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(0.4, 0, 4.4));
+      zombies.spawnZombie("security_guard", "atrium", new THREE.Vector3(1.8, 0, 4.0));
+      zombies.spawnZombie("fresh", "atrium", new THREE.Vector3(-1.0, 0, 4.6));
+      showcaseCamLock = { pos: new THREE.Vector3(3.3, 2.15, 11.4), look: new THREE.Vector3(0.4, 1.15, 5.4) };
+      for (let i = 0; i < 2; i++) stepFrame(0.016, true);
+      anaCompanion.triggerPhoenixSalve(tgt, zombies, cinemaVfx, audio);
+      for (let i = 0; i < 6; i++) stepFrame(0.025, true);
+    } else if (angle === "ana_pause_toggle_w15a") {
+      anaCompanion.gmUnlockAna(player.position, player.yaw);
+      ui.setMode("pause");
+      ui.pauseTab = "main";
+      showcaseCamLock = null;
+      for (let i = 0; i < 4; i++) stepFrame(0.016, true);
+    } else if (angle === "ana_safehouse_w15a") {
+      ui.setMode("playing");
+      zombies.clearZone("security_shelter");
+      anaCompanion.applySaveState({ unlocked: true, active: false, questStage: 3 });
+      player.teleport(new THREE.Vector3(-24.4, 0, 26.2), -1.55);
+      anaCompanion.yaw = 1.45;
+      anaCompanion.root.position.copy(anaCompanion.position);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("security_shelter");
+      showcaseCamLock = { pos: new THREE.Vector3(-24.7, 1.65, 24.3), look: new THREE.Vector3(-26.4, 1.15, 26.5) };
+      for (let i = 0; i < 10; i++) stepFrame(0.016, true);
     } else if (angle === "w14_ug_warehouse") {
       // Panel 4: Improved-Lit UG Warehouse with loaded racks + S23 Ultra Minimal HUD
       ui.setMode("playing");

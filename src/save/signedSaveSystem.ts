@@ -59,6 +59,14 @@ export function validateSavePayload(d: unknown): { ok: true; data: SaveSlotData 
   if (!s.progress || typeof s.progress !== "object" || !Number.isFinite(s.progress.ppScore)) {
     return { ok: false, error: "INVALID_PROGRESS" };
   }
+  if (s.companionAna !== undefined) {
+    const c = s.companionAna as Partial<NonNullable<SaveSlotData["companionAna"]>>;
+    const validStage = c.questStage === 0 || c.questStage === 1 || c.questStage === 2 || c.questStage === 3;
+    if (!c || typeof c !== "object" || typeof c.unlocked !== "boolean" || typeof c.active !== "boolean" || !validStage) {
+      return { ok: false, error: "INVALID_COMPANION_ANA" };
+    }
+    if (!c.unlocked) c.active = false;
+  }
   return { ok: true, data: s as SaveSlotData };
 }
 
