@@ -46,6 +46,7 @@ export interface ZombieEntity {
   alive: boolean;
   walkPhase: number;
   telegraphTimer: number;
+  chorusTimer: number;
   iceWeakness?: boolean;
 }
 
@@ -496,6 +497,7 @@ export class ZombieSystem {
       alive: true,
       walkPhase: Math.random() * Math.PI * 2,
       telegraphTimer: 0,
+      chorusTimer: 0,
       iceWeakness: Boolean(iceWeakness),
     };
     this.zoneHadZombies.add(zone);
@@ -744,6 +746,11 @@ export class ZombieSystem {
       z.staggerTimer = z.isBoss ? 0.18 : 0.36;
 
       this.applyTwoPhaseKnockback(z, dxN, dzN, z.isBoss ? "boss" : isHeavy ? "heavy" : "light", isHeavy);
+      if (z.chorusTimer > 0) {
+        z.knockVx *= 1.5;
+        z.knockVz *= 1.5;
+        z.knockV0 *= 1.5;
+      }
       if (onHit) {
         this._hitPos.set(z.position.x, z.position.y + 1.15, z.position.z);
         this._impactDir.set(dxN, 0.25, dzN).normalize();
@@ -1009,6 +1016,18 @@ export class ZombieSystem {
       // Viktoria B5/B7: Freeze & Horde Magnet run BEFORE >32m distance culling!
       if (this.gmFunToys.freezeZombies) {
         z.mesh.visible = dist < 28 || (z.isBoss && dist < 36);
+        continue;
+      }
+      if (z.chorusTimer > 0) {
+        z.chorusTimer = Math.max(0, z.chorusTimer - dt);
+        z.mesh.visible = dist < 32 || (z.isBoss && dist < 40);
+        const beat = Math.sin(this.elapsedTime * Math.PI * 4.0);
+        z.mesh.rotation.z = beat * 0.16;
+        z.mesh.scale.y = (ARCHETYPE_SPECS[z.archetype].scale * this.gmFunToys.zombieScale) * (1.0 + Math.abs(beat) * 0.08);
+        if (z.chorusTimer <= 0) {
+          z.mesh.rotation.z = 0;
+          z.mesh.scale.y = ARCHETYPE_SPECS[z.archetype].scale * this.gmFunToys.zombieScale;
+        }
         continue;
       }
       if (this.gmFunToys.hordeMagnet && dist > 3.2 && dist < 90) {
@@ -1370,6 +1389,20 @@ export class ZombieSystem {
       else out[zid] = "AKTIV";
     }
     return out;
+  }
+
+  public triggerXmasChoir(origin: THREE.Vector3, radius = 18, duration = 8.0): number {
+    let affected = 0;
+    for (let i = 0; i < this.entities.length; i++) {
+      const z = this.entities[i];
+      if (!z.alive) continue;
+      const d = Math.hypot(z.position.x - origin.x, z.position.z - origin.z);
+      if (d <= radius && Math.abs(z.position.y - origin.y) < 4.5) {
+        z.chorusTimer = duration;
+        affected++;
+      }
+    }
+    return affected;
   }
 
   public clearZone(zone: ZoneId): number {

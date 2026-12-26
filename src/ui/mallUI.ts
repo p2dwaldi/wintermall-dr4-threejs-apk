@@ -80,6 +80,7 @@ export class MallUI {
   private gmTeleportIndex = 0;
   public pauseTab: "main" | "armor" | "items" | "tracker" = "main";
   public gmTab: "cheats" | "spawns" | "teleport" = "cheats";
+  public snowplowTurboLabel = "AUS";
   private sceneBannerTimer = 0;
   private sceneBannerEl!: HTMLDivElement;
   private sceneBannerTitle!: HTMLDivElement;
@@ -707,7 +708,7 @@ export class MallUI {
       return this.isGMAuthorized() ? 11 : 10;
     }
     if (this.mode === "gm") {
-      if (this.gmTab === "cheats") return 17;
+      if (this.gmTab === "cheats") return 20;
       if (this.gmTab === "spawns") return 8;
       return WINGS.length + 1;
     }
@@ -874,6 +875,7 @@ export class MallUI {
             "godMode", "oneHitKill", "infiniteDurability", "speedBoost", "maxGore",
             "bigHeadMode", "cycleScale", "danceWave", "moonGravity", "hordeMagnet",
             "freezeZombies", "heal", "unlockAllGear", "unlockAna", "spawnSnowplow", "spawnLawnmower", "cycleLighting",
+            "gm_xmas_choir", "gm_snowplow_turbo", "gm_confetti_blood_rain",
           ];
           const act = actions[this.menuIndex];
           if (act === "godMode" || act === "oneHitKill" || act === "infiniteDurability" || act === "speedBoost" || act === "maxGore") {
@@ -1308,9 +1310,13 @@ export class MallUI {
           `Zombies einfrieren: ${f.freezeZombies ? "AN" : "AUS"}`,
           "Vollstaendige Heilung (100% HP)",
           "Alle Waffen & 5 Rüstungssets freischalten",
+          "Begleiterin Ana freischalten & rufen",
           "Schneepflug vor dir spawnen",
           "Chaos-Rasenmaeher vor dir spawnen",
           `Beleuchtung: ${this.lightingLabel}`,
+          "[Auslösen] Zombie-Weihnachtschor (8s)",
+          `Schneepflug-Turbo-Rammbock: ${this.snowplowTurboLabel}`,
+          "[Auslösen] Konfetti-Blut-Regen (10s)",
         ];
       } else if (this.gmTab === "spawns") {
         items = [

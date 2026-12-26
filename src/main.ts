@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import * as THREE from "three";
-import type {
+import type { GMChaosToysState,
   FloorId,
   GMCheatsState,
   PlayerProgress,
@@ -89,6 +89,43 @@ const gear = new ForbiddenGearManager();
 const sceneTransitions = new SceneTransitionSystem();
 sceneTransitions.attachAtmosphere(scene);
 const vehicles = new VehicleSystem(scene);
+
+// Wave 19 Yara GM Chaos Toys (runtime-only, NEVER persisted in SaveSlotData!)
+const gmChaosToys: GMChaosToysState = {
+  xmasChoirTimer: 0,
+  snowplowTurboActive: false,
+  confettiBloodRainTimer: 0,
+};
+const CONFETTI_COUNT = 120;
+const confettiGeo = new THREE.PlaneGeometry(0.22, 0.14);
+const confettiMat = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  roughness: 0.18,
+  metalness: 0.35,
+  side: THREE.DoubleSide,
+});
+const confettiMesh = new THREE.InstancedMesh(confettiGeo, confettiMat, CONFETTI_COUNT);
+confettiMesh.name = "Wave19_GM_ConfettiBloodRain";
+confettiMesh.visible = false;
+confettiMesh.frustumCulled = false;
+const confettiState = new Float32Array(CONFETTI_COUNT * 4); // x, y, z, speed
+const _confettiDummy = new THREE.Object3D();
+{
+  const cGoldA = new THREE.Color(0xf5c542);
+  const cGoldB = new THREE.Color(0xffd68a);
+  const cBlood = new THREE.Color(0x8f161e);
+  for (let i = 0; i < CONFETTI_COUNT; i++) {
+    const a = (i * 2.39996) % (Math.PI * 2);
+    const r = 1.5 + ((i * 7.3) % 21.5);
+    confettiState[i * 4] = Math.cos(a) * r;
+    confettiState[i * 4 + 1] = 1.0 + ((i * 1.9) % 13.0);
+    confettiState[i * 4 + 2] = Math.sin(a) * r;
+    confettiState[i * 4 + 3] = 2.4 + (i % 5) * 0.65;
+    confettiMesh.setColorAt(i, i < 72 ? (i % 2 === 0 ? cGoldA : cGoldB) : cBlood);
+  }
+  if (confettiMesh.instanceColor) confettiMesh.instanceColor.needsUpdate = true;
+}
+scene.add(confettiMesh);
 const anaCompanion = new AnaCompanionSystem(scene);
 const safehouse = new SafehouseSystem();
 world.attachSafehouse(safehouse.shelterGroup, safehouse.easterEggGroup);
@@ -563,6 +600,31 @@ const ui = new MallUI(uiRoot, {
       vehicles.spawnVehicleNear("snowplow", player.position, player.yaw);
       ui.setMode("playing");
       ui.showToast("GM: Fahrbarer Schneepflug direkt vor dir gespawnt!", 2.2);
+    }
+    else if (action === "gm_xmas_choir") {
+      gmChaosToys.xmasChoirTimer = 8.0;
+      zombies.triggerXmasChoir(player.position, 18.0, 8.0);
+      audio.playXmasChoirJingle();
+      ui.setMode("playing");
+      ui.showToast("GM-CHAOS: Zombie-Weihnachtschor aktiv (8s) — stille Nacht, voll auf die Zwölf!", 2.8);
+    }
+    else if (action === "gm_snowplow_turbo") {
+      gmChaosToys.snowplowTurboActive = !gmChaosToys.snowplowTurboActive;
+      vehicles.snowplowTurboChaos = gmChaosToys.snowplowTurboActive;
+      ui.snowplowTurboLabel = gmChaosToys.snowplowTurboActive ? "AN" : "AUS";
+      ui.showToast(
+        gmChaosToys.snowplowTurboActive
+          ? "GM-CHAOS: Schneepflug-Turbo-Rammbock aktiv — 3× Schub & voller Funkenregen!"
+          : "GM-CHAOS: Schneepflug-Turbo-Rammbock deaktiviert.",
+        2.6
+      );
+    }
+    else if (action === "gm_confetti_blood_rain") {
+      gmChaosToys.confettiBloodRainTimer = 10.0;
+      confettiMesh.visible = true;
+      audio.playPartyHornCue();
+      ui.setMode("playing");
+      ui.showToast("GM-CHAOS: Konfetti-Blut-Regen im Atrium (10s) — frohe Blackest-Friday-Feiertage, Chef!", 2.8);
     }
     else if (action === "spawnLawnmower") {
       vehicles.spawnVehicleNear("lawnmower", player.position, player.yaw);
@@ -1170,6 +1232,31 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         gore.spawnQuickThrow(player.position, _fwd, activeWeapon.element);
       }
 
+      // Wave 19: Yara Event Ana-Synergy (evt_ferris_flare -> 10s Phoenix-Salve Cooldown) + Pooled Confetti-Blood-Rain (Zero-GC)
+      const curActiveEvt = quests.getActiveEvent();
+      anaCompanion.phoenixCooldownOverride = curActiveEvt?.id === "evt_ferris_flare" ? 10.0 : null;
+      if (gmChaosToys.xmasChoirTimer > 0) {
+        gmChaosToys.xmasChoirTimer = Math.max(0, gmChaosToys.xmasChoirTimer - simDt);
+      }
+      if (gmChaosToys.confettiBloodRainTimer > 0) {
+        gmChaosToys.confettiBloodRainTimer = Math.max(0, gmChaosToys.confettiBloodRainTimer - simDt);
+        confettiMesh.visible = gmChaosToys.confettiBloodRainTimer > 0 && !world.isUnderground;
+        if (confettiMesh.visible) {
+          for (let i = 0; i < CONFETTI_COUNT; i++) {
+            let cy = confettiState[i * 4 + 1] - confettiState[i * 4 + 3] * simDt;
+            if (cy < 0.12) cy = 13.8;
+            confettiState[i * 4 + 1] = cy;
+            const sway = i < 72 ? Math.sin(elapsedSec * 4.5 + i) * 0.45 : 0;
+            _confettiDummy.position.set(confettiState[i * 4] + sway, cy, confettiState[i * 4 + 2]);
+            _confettiDummy.rotation.set(elapsedSec * (i < 72 ? 3.8 : 0.8) + i, elapsedSec * 2.2 + i, sway);
+            _confettiDummy.scale.set(1, i < 72 ? 1 : 0.65, 1);
+            _confettiDummy.updateMatrix();
+            confettiMesh.setMatrixAt(i, _confettiDummy.matrix);
+          }
+          confettiMesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+
       // Update Zombies + COUNT DoT (fire/electric) KILLS!
       const zEvents = zombies.update(simDt, player.position, world, cheats.godMode, gore);
       activeBossRef = zEvents.activeBoss;
@@ -1468,7 +1555,8 @@ declare global {
       }>;
       setWeatherPreset: (id: WeatherTimePresetId) => WeatherTimePresetId;
       openFullMap: () => void;
-      testWave18Persistence: () => Promise<{ brokenBeforeSave: number[]; brokenAfterReload: number[]; cratePersisted: boolean; staffModelsOk: boolean; }>;
+      testWave19Systems: () => { hasUgBlackout: boolean; hasFerrisFlare: boolean; fuseCount: number; flareCount: number; choirCount: number; confettiVisible: boolean; gmAuthorizedDefault: boolean };
+  testWave18Persistence: () => Promise<{ brokenBeforeSave: number[]; brokenAfterReload: number[]; cratePersisted: boolean; staffModelsOk: boolean; }>;
       setUiScale: (s: 100 | 125 | 150) => void;
       showTestPaTicker: (msg: string) => void;
       checkZeroTouchAndVibration: () => {
@@ -2066,6 +2154,45 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       ui.setMode("map");
       showcaseCamLock = null;
       stepFrame(0.016, true);
+    } else if (angle === "w19_atrium_hero") {
+      // Panel 1: Atrium with AAA Layered Christmas Tree, Luna Terrazzo Marble Floor, AAA Hank (3/4 Back) & AAA Sculpted Zombies (0 spikes), clean walkways!
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(-3.8, 0, 11.4), Math.PI * 0.92);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      const z1 = zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(-1.2, 0, 8.6));
+      if (z1) { z1.yaw = -0.7; z1.mesh.position.copy(z1.position); z1.mesh.rotation.y = z1.yaw; }
+      const z2 = zombies.spawnZombie("retail_clerk", "atrium", new THREE.Vector3(-6.2, 0, 8.2));
+      if (z2) { z2.yaw = 0.6; z2.mesh.position.copy(z2.position); z2.mesh.rotation.y = z2.yaw; }
+      showcaseCamLock = { pos: new THREE.Vector3(-5.8, 3.0, 15.8), look: new THREE.Vector3(-0.6, 2.8, 1.5) };
+      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
+    } else if (angle === "w19_dawn_exterior") {
+      // Panel 2: Morgengrauen Dawn Exterior with Lena's Round-Wheel Snowplow & Winter Sedans, Luna's Wet Winter Asphalt + Architectural Mall Facade, Alpine Ridge & Ferris Wheel
+      ui.setMode("playing");
+      sceneTransitions.setWeatherPreset("morgengrauen", true);
+      player.teleport(new THREE.Vector3(-11.0, 0, 62.0), 0.35);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("parking_lot");
+      showcaseCamLock = { pos: new THREE.Vector3(-2.5, 4.5, 56.5), look: new THREE.Vector3(-18.5, 2.2, 69.0) };
+      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
+    } else if (angle === "w19_simready_props") {
+      // Panel 3: NVIDIA SimReady CC-BY-4.0 Props (Low-Profile Pallet Jack & Steel Drums in UG Warehouse!)
+      ui.setMode("playing");
+      player.teleport(new THREE.Vector3(-33.5, UG_FLOOR_Y, -23.0), Math.PI);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("ug_warehouse");
+      showcaseCamLock = { pos: new THREE.Vector3(-32.2, UG_FLOOR_Y + 2.1, -23.2), look: new THREE.Vector3(-36.2, UG_FLOOR_Y + 0.85, -26.4) };
+      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
+    } else if (angle === "w19_obsidian_altar") {
+      // Panel 4: Finja's Illuminated Obsidian Mirror Altar in UG Utility with Luna's Cool Moon-Silver-Blue Rune Rim Boost
+      ui.setMode("playing");
+      player.teleport(new THREE.Vector3(-43.5, UG_FLOOR_Y, 17.5), Math.PI * 1.25);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("ug_utility");
+      showcaseCamLock = { pos: new THREE.Vector3(-48.0, UG_FLOOR_Y + 1.75, 13.8), look: new THREE.Vector3(-50.6, UG_FLOOR_Y + 1.35, 11.2) };
+      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
     } else if (angle === "s23_diorama_w12") {
       player.teleport(new THREE.Vector3(-16.0, 0, 86.0), 0);
       world.update(elapsedSec, player.position);
@@ -2471,6 +2598,21 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
     const wp = sceneTransitions.setWeatherPreset(id);
     cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
     return wp.id;
+  },
+  testWave19Systems: () => {
+    const evts = quests.getDynamicEvents();
+    const hasUgBlackout = evts.some((e) => e.id === "evt_ug_blackout");
+    const hasFerrisFlare = evts.some((e) => e.id === "evt_ferris_flare");
+    const fuseCount = lootSystem.objectives.filter((o) => o.kind === "ug_fuse_box").length;
+    const flareCount = lootSystem.objectives.filter((o) => o.kind === "ferris_flare_launcher").length;
+    const choirCount = zombies.triggerXmasChoir(player.position, 25, 8.0);
+    gmChaosToys.confettiBloodRainTimer = 5.0;
+    confettiMesh.visible = true;
+    stepFrame(0.016, true);
+    const confettiVisible = confettiMesh.visible;
+    gmChaosToys.confettiBloodRainTimer = 0;
+    confettiMesh.visible = false;
+    return { hasUgBlackout, hasFerrisFlare, fuseCount, flareCount, choirCount, confettiVisible, gmAuthorizedDefault: ui.isGMAuthorized() };
   },
   testWave18Persistence: async () => {
     lootSystem.applyBrokenCrateState([], 0);

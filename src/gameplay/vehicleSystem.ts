@@ -74,12 +74,32 @@ export class VehicleSystem {
   private readonly _camPos = new THREE.Vector3();
   private readonly _hitPos = new THREE.Vector3();
   private chassisJolt = 0;
+  public snowplowTurboChaos = false;
+  private readonly sparkCount = 32;
+  private readonly sparkMesh: THREE.InstancedMesh;
+  private readonly sparkPos: Float32Array = new Float32Array(32 * 3);
+  private readonly sparkVel: Float32Array = new Float32Array(32 * 3);
+  private readonly sparkAge: Float32Array = new Float32Array(32);
+  private readonly _sparkDummy = new THREE.Object3D();
   private hitCooldownMap = new Map<number, number>();
   private mountedElapsed = 0;
 
   constructor(scene: THREE.Scene) {
     this.rootGroup.name = "Wave13_Vehicles";
     scene.add(this.rootGroup);
+    const sparkGeo = new THREE.BoxGeometry(0.11, 0.11, 0.24);
+    const sparkMat = new THREE.MeshBasicMaterial({
+      color: 0xffb84d,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, this.sparkCount);
+    this.sparkMesh.visible = false;
+    this.sparkMesh.frustumCulled = false;
+    this.rootGroup.add(this.sparkMesh);
+    for (let i = 0; i < this.sparkCount; i++) this.sparkAge[i] = 99;
     this.initDefaultVehicles();
     this.loadGlbs();
   }
@@ -306,7 +326,8 @@ export class VehicleSystem {
       (-input.moveY);
     const clampedThrottle = THREE.MathUtils.clamp(throttleInput, -1, 1);
 
-    const turboMult = v.turboTimer > 0 ? 1.45 : 1.0;
+    const chaosMult = (this.snowplowTurboChaos && v.kind === "snowplow") ? 3.0 : 1.0;
+    const turboMult = (v.turboTimer > 0 ? 1.45 : 1.0) * chaosMult;
     const targetSpeed =
       clampedThrottle >= 0
         ? clampedThrottle * v.maxSpeed * turboMult
@@ -404,6 +425,45 @@ export class VehicleSystem {
     res.speedKmh = Math.round(Math.abs(v.speed) * 3.6);
     res.turboReady = v.turboCooldown <= 0;
     res.overdriveActive = v.overdriveTimer > 0;
+    const showSparks = this.snowplowTurboChaos && v.kind === "snowplow" && Math.abs(v.speed) > 0.6;
+    if (showSparks || this.sparkMesh.visible) {
+      let anyAlive = false;
+      const sinY = Math.sin(v.yaw);
+      const cosY = Math.cos(v.yaw);
+      for (let i = 0; i < this.sparkCount; i++) {
+        this.sparkAge[i] += dt;
+        if (this.sparkAge[i] > 0.42 && showSparks) {
+          this.sparkAge[i] = (i % 7) * 0.03;
+          const side = (i % 2 === 0 ? -1.35 : 1.35);
+          this.sparkPos[i * 3] = v.pos.x + sinY * 2.85 + cosY * side;
+          this.sparkPos[i * 3 + 1] = v.pos.y + 0.25 + (i % 3) * 0.14;
+          this.sparkPos[i * 3 + 2] = v.pos.z + cosY * 2.85 - sinY * side;
+          this.sparkVel[i * 3] = (cosY * side * 2.4) - sinY * Math.abs(v.speed) * 0.35;
+          this.sparkVel[i * 3 + 1] = 2.6 + (i % 5) * 0.55;
+          this.sparkVel[i * 3 + 2] = (-sinY * side * 2.4) - cosY * Math.abs(v.speed) * 0.35;
+        }
+        if (this.sparkAge[i] <= 0.42) {
+          anyAlive = true;
+          this.sparkPos[i * 3] += this.sparkVel[i * 3] * dt;
+          this.sparkPos[i * 3 + 1] += this.sparkVel[i * 3 + 1] * dt;
+          this.sparkPos[i * 3 + 2] += this.sparkVel[i * 3 + 2] * dt;
+          this.sparkVel[i * 3 + 1] -= 9.5 * dt;
+          const s = Math.max(0.01, 1.0 - this.sparkAge[i] / 0.42);
+          this._sparkDummy.position.set(this.sparkPos[i * 3], Math.max(0.06, this.sparkPos[i * 3 + 1]), this.sparkPos[i * 3 + 2]);
+          this._sparkDummy.rotation.set(this.sparkAge[i] * 8, v.yaw, i);
+          this._sparkDummy.scale.set(s, s, s * 1.4);
+          this._sparkDummy.updateMatrix();
+          this.sparkMesh.setMatrixAt(i, this._sparkDummy.matrix);
+        } else {
+          this._sparkDummy.scale.setScalar(0.0001);
+          this._sparkDummy.updateMatrix();
+          this.sparkMesh.setMatrixAt(i, this._sparkDummy.matrix);
+        }
+      }
+      this.sparkMesh.visible = anyAlive;
+      if (anyAlive) this.sparkMesh.instanceMatrix.needsUpdate = true;
+    }
+
     return res;
   }
 

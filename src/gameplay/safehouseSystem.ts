@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { createObsidianMirrorRuneTexture } from "../world/proceduralTextures";
+import { applyFresnelRim } from "../render/fresnelRim";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { WeatherTimePresetId } from "../render/sceneTransitionSystem";
 
@@ -200,7 +202,7 @@ export class SafehouseSystem {
     this.easterEggGroup.add(floorPool);
 
     const wallHaloMat = new THREE.MeshBasicMaterial({
-      map: this.makeSoftGlowTexture("rgba(122,85,158,0.88)", "rgba(109,76,138,0.20)"),
+      map: this.makeSoftGlowTexture("rgba(139,184,232,0.92)", "rgba(122,85,158,0.24)"),
       transparent: true,
       opacity: 0.13,
       blending: THREE.AdditiveBlending,
@@ -229,8 +231,26 @@ export class SafehouseSystem {
               for (const m of mats) {
                 const std = m as THREE.MeshStandardMaterial;
                 if (std && std.isMeshStandardMaterial) {
-                  if (std.emissiveIntensity > 0.45) std.emissiveIntensity = 0.44;
-                  if (std.envMapIntensity !== undefined) std.envMapIntensity = 0.85;
+                  if (spec.id === "finja_altar") {
+                    const mn = (std.name + " " + mesh.name).toLowerCase();
+                    const isMirror = mn.includes("mirror") || mn.includes("obsidian") || mn.includes("glass") || std.metalness > 0.45 || std.roughness < 0.35;
+                    if (isMirror) {
+                      std.color.setHex(0x0e131d);
+                      std.roughness = 0.09;
+                      std.metalness = 0.84;
+                      std.envMapIntensity = 1.55;
+                      std.emissive.setHex(0xffffff);
+                      std.emissiveMap = createObsidianMirrorRuneTexture(256);
+                      std.emissiveIntensity = 0.40;
+                    } else {
+                      std.envMapIntensity = 1.15;
+                      if (std.emissiveIntensity > 0.40) std.emissiveIntensity = 0.40;
+                    }
+                    applyFresnelRim(std, 0x9bc6f5, 0.36);
+                  } else {
+                    if (std.emissiveIntensity > 0.45) std.emissiveIntensity = 0.44;
+                    if (std.envMapIntensity !== undefined) std.envMapIntensity = 0.85;
+                  }
                 }
               }
             });

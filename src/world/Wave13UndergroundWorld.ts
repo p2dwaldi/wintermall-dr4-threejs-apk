@@ -685,6 +685,7 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       minigolfGlb,
       rouletteGlb,
       palletJackGlb,
+      simReadyDrumGlb,
       vanGlb,
       carGlb,
       barrierGlb,
@@ -703,7 +704,8 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       loadGlb("/models/props/ug_generator_unit.glb"),
       loadGlb("/models/props/mall_minigolf_christmas_hole.glb"),
       loadGlb("/models/props/prop_roulette_wheel_mall.glb"),
-      loadGlb("/models/props/prop_loading_dock_pallet_jack.glb"),
+      loadGlb("/models/props/simready_pallet_jack_lowprofile.glb"),
+      loadGlb("/models/props/simready_steel_drum.glb"),
       loadGlb("/models/cc0/garage_delivery_van.glb"),
       loadGlb("/models/cc0/garage_compact_car.glb"),
       loadGlb("/models/cc0/garage_concrete_barrier.glb"),
@@ -723,7 +725,7 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       if (g) loaded++;
     };
     [
-      rackGlb, swingDoorGlb, genGlb, minigolfGlb, rouletteGlb, palletJackGlb,
+      rackGlb, swingDoorGlb, genGlb, minigolfGlb, rouletteGlb, palletJackGlb, simReadyDrumGlb,
       vanGlb, carGlb, barrierGlb, handtruckGlb, barrelGlb, crateGlb,
       workbenchGlb, cabinetGlb, suvGlb, lampGlb, dumpsterGlb, cartGlb,
     ].forEach(count);
@@ -758,6 +760,11 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     placeClone(crateGlb, ugWarehouseGroup, -28, UG_FLOOR_Y, -40, -0.3, 1.0);
     placeClone(crateGlb, ugWarehouseGroup, -49, UG_FLOOR_Y, -42, 0.4, 1.0);
     placeClone(handtruckGlb, ugWarehouseGroup, -38, UG_FLOOR_Y, -29, 0.7, 1.0);
+    // Wave 19 NVIDIA SimReady CC-BY-4.0 Props (strictly in UG Warehouse!)
+    placeClone(palletJackGlb, ugWarehouseGroup, -34.5, UG_FLOOR_Y, -26.5, 0.45, 1.15);
+    placeClone(simReadyDrumGlb, ugWarehouseGroup, -36.8, UG_FLOOR_Y, -25.8, 0.2, 1.15);
+    placeClone(simReadyDrumGlb, ugWarehouseGroup, -37.7, UG_FLOOR_Y, -26.4, 1.4, 1.15);
+    placeClone(simReadyDrumGlb, ugWarehouseGroup, -31.0, UG_FLOOR_Y, -38.5, 0.8, 1.15);
 
     // 4. Back-of-House Service Corridor (5 Mila Swing Doors "NUR PERSONAL")
     const doorSpots: [number, number, number][] = [
@@ -772,7 +779,9 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     }
 
     // 5. Loading Dock (Pallet Jack, Dumpsters, Crates, Handtruck, Streetlamp, SUV, Cart)
-    placeClone(palletJackGlb, loadingDockGroup, -67.5, 1.1, 28.0, 0.35, 1.0);
+    placeClone(palletJackGlb, loadingDockGroup, -67.5, 1.1, 28.0, 0.35, 1.15);
+    placeClone(simReadyDrumGlb, loadingDockGroup, -69.2, 1.1, 26.8, 0.3, 1.15);
+    placeClone(simReadyDrumGlb, loadingDockGroup, -69.8, 1.1, 27.6, 1.2, 1.15);
     placeClone(handtruckGlb, loadingDockGroup, -65.5, 1.1, 33.5, -0.5, 1.0);
     placeClone(crateGlb, loadingDockGroup, -70.5, 1.1, 22.0, 0.1, 1.0);
     placeClone(crateGlb, loadingDockGroup, -70.5, 1.1, 37.5, -0.2, 1.0);

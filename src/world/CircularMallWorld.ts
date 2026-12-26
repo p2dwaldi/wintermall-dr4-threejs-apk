@@ -1,5 +1,6 @@
 import { applySPOMRelief } from "../render/spomShader";
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WingInfo, ZoneId, FloorId } from "../types";
 import { ensureUV2, getContactShadowTexture, getPBRTextures } from "./proceduralTextures";
 import { buildWave5WorldExpansion, CulledChunk } from "./Wave5WorldExpansion";
@@ -87,8 +88,9 @@ export class CircularMallWorld {
   public readonly pointLights: THREE.PointLight[] = [];
   private lightShafts: THREE.Mesh[] = [];
   private godRayMat?: THREE.ShaderMaterial;
-  private treeStar!: THREE.Mesh;
+  private treeStar?: THREE.Mesh;
   private fairyMesh!: THREE.InstancedMesh;
+  private treeLightMats: THREE.MeshStandardMaterial[] = [];
   private readonly isMobile: boolean;
   private snowMotes?: THREE.Points;
   private snowMoteBase: { x: number; y: number; z: number; speed: number; phase: number }[] = [];
@@ -528,16 +530,11 @@ export class CircularMallWorld {
   }
 
   private buildChristmasTreeCenterpiece(): void {
-    const pineMat = this.makePBRMat("pineFoliage", 3, 3, {
-      roughness: 0.85,
-      envMapIntensity: 0.95
-    });
     const planterMat = this.makePBRMat("medievalStone", 4, 1, {
       color: 0xd8d0c4,
       roughness: 0.8,
       envMapIntensity: 1.0
     });
-    const trunkMat = this.makePBRMat("darkWood", 2, 2, { roughness: 0.9 });
 
     // Circular snow-dusted planter base
     const planterGeo = ensureUV2(new THREE.CylinderGeometry(4.4, 4.7, 0.9, 24));
@@ -557,104 +554,107 @@ export class CircularMallWorld {
     snowRim.position.y = 0.92;
     this.group.add(snowRim);
 
-    // Tree trunk
-    const trunkGeo = ensureUV2(new THREE.CylinderGeometry(0.55, 0.8, 3.0, 10));
-    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-    trunk.position.y = 1.8;
-    this.group.add(trunk);
+    // Wave 19 AAA Layered Atrium Christmas Tree (Mila's 7.5m sculpted GLB, 100% AO, 0 transmission, em <= 0.40)
+    const treeLoader = new GLTFLoader();
+    treeLoader.load(
+      "/models/props/prop_atrium_christmas_tree_aaa.glb",
+      (gltf) => {
+        const treeRoot = gltf.scene;
+        treeRoot.name = "AtriumChristmasTreeAAA";
+        treeRoot.position.set(0, 0.90, 0);
+        treeRoot.scale.setScalar(1.28);
+        treeRoot.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (!m.isMesh) return;
+          ensureUV2(m.geometry);
+          m.castShadow = false;
+          m.receiveShadow = true;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          for (const mat of mats) {
+            const std = mat as THREE.MeshStandardMaterial;
+            if (!std || !std.isMeshStandardMaterial) continue;
+            const phys = std as THREE.MeshPhysicalMaterial;
+            if ("transmission" in phys && phys.transmission > 0) phys.transmission = 0;
+            std.envMapIntensity = 1.15;
+            if (std.emissive && (std.emissive.r > 0.05 || std.emissive.g > 0.05 || std.emissive.b > 0.05)) {
+              std.emissiveIntensity = Math.min(0.40, std.emissiveIntensity || 0.36);
+              this.treeLightMats.push(std);
+            }
+          }
+        });
+        this.group.add(treeRoot);
+        this.indoorCoreObjects.push(treeRoot);
+      },
+      undefined,
+      () => {}
+    );
 
-    // 5 lush layered pine tiers (total height ~11.5 m)
-    const tiers = [
-      { y: 3.1, r: 4.1, h: 3.2 },
-      { y: 5.1, r: 3.4, h: 3.0 },
-      { y: 7.0, r: 2.7, h: 2.7 },
-      { y: 8.7, r: 1.95, h: 2.4 },
-      { y: 10.2, r: 1.2, h: 2.0 }
+    // Wave 19 NVIDIA SimReady CC-BY-4.0 Props in Logical EG Mall Shops (Holiday Pharmacy & Winter Hardware)
+    const simReadyShops: { url: string; angle: number; radius: number; y: number; rotOffset: number; scale: number; name: string; wingZone: ZoneId }[] = [
+      // Holiday Pharmacy (security_shelter wing): wall-mounted First Aid Cabinet facing inward
+      { url: "/models/props/simready_first_aid_cabinet_wall.glb", angle: Math.PI / 8 + (5 * Math.PI) / 4, radius: 22.8, y: 1.38, rotOffset: Math.PI, scale: 1.45, name: "SimReady_FirstAidCabinet_Pharmacy", wingZone: "security_shelter" as ZoneId },
+      // Winter Hardware (medieval_wing): hardcase toolbox on workbench/counter beside shop
+      { url: "/models/props/simready_toolbox_hardcase.glb", angle: Math.PI / 8 + (7 * Math.PI) / 4, radius: 21.8, y: 0.0, rotOffset: 0.45, scale: 1.35, name: "SimReady_Toolbox_Hardware_A", wingZone: "medieval_wing" as ZoneId },
     ];
-    for (const t of tiers) {
-      const coneGeo = ensureUV2(new THREE.ConeGeometry(t.r, t.h, 16));
-      const cone = new THREE.Mesh(coneGeo, pineMat);
-      cone.position.y = t.y;
-      cone.receiveShadow = true;
-      this.group.add(cone);
+    for (const sp of simReadyShops) {
+      treeLoader.load(
+        sp.url,
+        (gltf) => {
+          const propRoot = gltf.scene;
+          propRoot.name = sp.name;
+          propRoot.position.set(Math.cos(sp.angle) * sp.radius, sp.y, Math.sin(sp.angle) * sp.radius);
+          propRoot.rotation.y = -sp.angle + sp.rotOffset;
+          propRoot.scale.setScalar(sp.scale);
+          propRoot.traverse((obj) => {
+            const m = obj as THREE.Mesh;
+            if (!m.isMesh) return;
+            ensureUV2(m.geometry);
+            m.castShadow = false;
+            m.receiveShadow = true;
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mat of mats) {
+              const std = mat as THREE.MeshStandardMaterial;
+              if (std && std.isMeshStandardMaterial) {
+                const phys = std as THREE.MeshPhysicalMaterial;
+                if ("transmission" in phys && phys.transmission > 0) phys.transmission = 0;
+                std.envMapIntensity = 1.15;
+              }
+            }
+          });
+          const targetChunk = this.exteriorChunks.find((c) => c.zone === sp.wingZone);
+          if (targetChunk) {
+            targetChunk.group.add(propRoot);
+          } else {
+            this.group.add(propRoot);
+            this.indoorCoreObjects.push(propRoot);
+          }
+        },
+        undefined,
+        () => {}
+      );
     }
 
-    // Glowing Golden Star Topper (triggers selective UnrealBloomPass!)
-    const starMat = new THREE.MeshStandardMaterial({
-      color: 0xffe484,
-      emissive: 0xffc83d,
-      emissiveIntensity: 3.2,
-      roughness: 0.2,
-      metalness: 0.85,
-      envMapIntensity: 1.5
-    });
-    const starGeo = ensureUV2(new THREE.OctahedronGeometry(0.72, 0));
-    this.treeStar = new THREE.Mesh(starGeo, starMat);
-    this.treeStar.position.y = 11.75;
-    this.group.add(this.treeStar);
-
-    // Instanced Red & Gold Ornaments (90 ornaments = 1 DrawCall)
-    const ornGeo = ensureUV2(new THREE.SphereGeometry(0.18, 10, 8));
-    const ornMat = this.makePBRMat("gunmetal", 1, 1, {
-      color: 0xffffff,
-      metalness: 0.88,
-      roughness: 0.16,
-      clearcoat: 0.65,
-      envMapIntensity: 1.7
-    });
-    const ornCount = 84;
-    const ornInst = new THREE.InstancedMesh(ornGeo, ornMat, ornCount);
-    const dummy = new THREE.Object3D();
-    const redCol = new THREE.Color(0xd61e31);
-    const goldCol = new THREE.Color(0xf5c445);
-    for (let i = 0; i < ornCount; i++) {
-      const t = i / ornCount;
-      const y = 2.0 + t * 8.4;
-      const r = (1.0 - t * 0.82) * 3.75;
-      const a = i * 2.39996;
-      dummy.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      const s = 0.85 + (i % 3) * 0.2;
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      ornInst.setMatrixAt(i, dummy.matrix);
-      ornInst.setColorAt(i, i % 2 === 0 ? redCol : goldCol);
-    }
-    this.group.add(ornInst);
-
-    // Instanced Warm Fairy Light Bulbs (tree spiral + balcony garland = 140 bulbs, 1 DrawCall!)
+    // Instanced Warm Fairy Light Bulbs along OG1 Balcony Garland (1 DrawCall, em <= 0.40!)
     const bulbGeo = new THREE.SphereGeometry(0.085, 6, 6);
     const bulbMat = new THREE.MeshStandardMaterial({
       color: 0xfff3cc,
       emissive: 0xffc65c,
-      emissiveIntensity: 2.8,
-      roughness: 0.2,
+      emissiveIntensity: 0.38,
+      roughness: 0.22,
       metalness: 0.1
     });
-    const treeBulbs = 96;
     const ringBulbs = 48;
-    this.fairyMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, treeBulbs + ringBulbs);
+    const dummy = new THREE.Object3D();
+    this.fairyMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, ringBulbs);
     const warmGold = new THREE.Color(0xffd275);
     const warmRed = new THREE.Color(0xff4f5e);
-    const iceBlue = new THREE.Color(0x9ee0ff);
-
-    for (let i = 0; i < treeBulbs; i++) {
-      const t = i / treeBulbs;
-      const y = 1.9 + t * 8.8;
-      const r = (1.0 - t * 0.84) * 3.92;
-      const a = t * Math.PI * 18;
-      dummy.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      this.fairyMesh.setMatrixAt(i, dummy.matrix);
-      this.fairyMesh.setColorAt(i, i % 5 === 0 ? warmRed : i % 7 === 0 ? iceBlue : warmGold);
-    }
     for (let i = 0; i < ringBulbs; i++) {
       const a = (i / ringBulbs) * Math.PI * 2;
       dummy.position.set(Math.cos(a) * (BALCONY_INNER_RADIUS - 0.1), OG1_HEIGHT - 0.15, Math.sin(a) * (BALCONY_INNER_RADIUS - 0.1));
       dummy.scale.set(1.2, 1.2, 1.2);
       dummy.updateMatrix();
-      this.fairyMesh.setMatrixAt(treeBulbs + i, dummy.matrix);
-      this.fairyMesh.setColorAt(treeBulbs + i, i % 2 === 0 ? warmGold : warmRed);
+      this.fairyMesh.setMatrixAt(i, dummy.matrix);
+      this.fairyMesh.setColorAt(i, i % 2 === 0 ? warmGold : warmRed);
     }
     this.group.add(this.fairyMesh);
 
@@ -1563,25 +1563,8 @@ export class CircularMallWorld {
     }
     this.group.add(winMesh, neonMeshA, neonMeshB);
 
-    // I. Wave 3 DR4 Black Friday Chaos: Smashed Display Tables & Torn Wrapping Paper (Instanced = 2 DrawCalls)
-    const smashedTableCount = 14;
-    const smashedTableGeo = ensureUV2(new THREE.BoxGeometry(1.85, 0.10, 0.95));
-    const smashedTables = new THREE.InstancedMesh(smashedTableGeo, woodMat, smashedTableCount);
-    smashedTables.castShadow = true;
-    smashedTables.receiveShadow = true;
-    for (let i = 0; i < smashedTableCount; i++) {
-      const a = (i / smashedTableCount) * Math.PI * 2 + 0.31;
-      const r = 8.4 + (i % 3) * 3.4;
-      _e.set(0.32 + (i % 2) * 0.24, a * 1.4, (i % 3 === 0 ? 0.55 : -0.42));
-      _q.setFromEuler(_e);
-      _s.set(1, 1, 1);
-      _p.set(Math.cos(a) * r, 0.24, Math.sin(a) * r);
-      _m.compose(_p, _q, _s);
-      smashedTables.setMatrixAt(i, _m);
-    }
-    this.group.add(smashedTables);
-
-    const paperCount = 56;
+    // I. Wave 19 Coherent Mall Outbreak: Clean Atrium walkways (zero floating planks!), torn gift wrapping tucked around tree planter
+    const paperCount = 36;
     const paperGeo = new THREE.PlaneGeometry(0.58, 0.42);
     paperGeo.rotateX(-Math.PI / 2);
     const paperMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.05 });
@@ -1591,7 +1574,7 @@ export class CircularMallWorld {
     const pColC = new THREE.Color(0xe3b84f);
     for (let i = 0; i < paperCount; i++) {
       const a = i * 2.39996;
-      const r = 5.4 + ((i * 2.9) % 18.2);
+      const r = 5.0 + ((i * 1.7) % 2.9);
       _e.set(0, a * 2.1, 0);
       _q.setFromEuler(_e);
       _s.set(0.75 + (i % 4) * 0.22, 1, 0.7 + (i % 3) * 0.25);
@@ -1931,11 +1914,15 @@ export class CircularMallWorld {
       this.treeStar.rotation.y = elapsed * 0.7;
     }
     // Wave 17 Living Mall: subtle holiday fairy-light twinkle + DR4 barricade red beacon pulse (em <= 0.42, 0 extra PointLights!)
+    const twinkle = 0.28 + 0.12 * Math.sin(elapsed * 2.6);
     if (this.fairyMesh) {
       const fMat = this.fairyMesh.material as THREE.MeshStandardMaterial;
       if (fMat && "emissiveIntensity" in fMat) {
-        fMat.emissiveIntensity = 0.30 + 0.11 * Math.sin(elapsed * 2.6);
+        fMat.emissiveIntensity = twinkle;
       }
+    }
+    for (let i = 0; i < this.treeLightMats.length; i++) {
+      this.treeLightMats[i].emissiveIntensity = twinkle;
     }
     if (this.beaconMats.length > 0) {
       const bEm = 0.15 + 0.27 * (0.5 + 0.5 * Math.sin(elapsed * 3.4));

@@ -107,6 +107,7 @@ export class AnaCompanionSystem {
 
   private fireCooldown = 0;
   private phoenixCooldown = 0;
+  public phoenixCooldownOverride: number | null = null;
   private kneelTimer = 0;
   private shootAnimTimer = 0;
   private walkCycle = 0;
@@ -591,7 +592,7 @@ export class AnaCompanionSystem {
 
     this.yaw = Math.atan2(this._dir.x, this._dir.z);
     this.shootAnimTimer = 0.48;
-    this.phoenixCooldown = 18.0;
+    this.phoenixCooldown = this.phoenixCooldownOverride ?? 18.0;
     this.phoenixShotsFired++;
 
     const spreadAngles = [-0.20, 0.0, 0.20];

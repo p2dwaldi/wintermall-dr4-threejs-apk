@@ -116,11 +116,11 @@ type TexturePreset =
   | "pineFoliage"
   | "giftWrap"
   | "festiveBanner"
-  | "snowyAsphalt";
+  | "snowyAsphalt"
+  | "mallFacade";
 
 
 const POLYHAVEN_MAP: Partial<Record<TexturePreset, { prefix: string; tint?: string }>> = {
-  terrazzo: { prefix: "./textures/terrazzo" },
   snowPlaster: { prefix: "./textures/wall" },
   darkWood: { prefix: "./textures/wood" },
 };
@@ -181,6 +181,352 @@ function cloneSetWithRepeat(base: PBRTextureSet, rx: number, ry: number): PBRTex
   };
 }
 
+
+export function createTerrazzoMarbleTextures(size = 512): {
+  albedoCanvas: HTMLCanvasElement;
+  roughnessCanvas: HTMLCanvasElement;
+  aoCanvas: HTMLCanvasElement;
+  height: Float32Array;
+} {
+  const albedoC = document.createElement("canvas");
+  const roughC = document.createElement("canvas");
+  const aoC = document.createElement("canvas");
+  albedoC.width = roughC.width = aoC.width = size;
+  albedoC.height = roughC.height = aoC.height = size;
+  const aCtx = albedoC.getContext("2d")!;
+  const rCtx = roughC.getContext("2d")!;
+  const oCtx = aoC.getContext("2d")!;
+  const height = new Float32Array(size * size);
+
+  const tiles = 4;
+  const step = size / tiles;
+
+  // 1) Grout base (matte)
+  aCtx.fillStyle = "#6B5F50";
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = "rgb(200,200,200)"; // roughness ~0.78
+  rCtx.fillRect(0, 0, size, size);
+  oCtx.fillStyle = "rgb(142,142,142)";
+  oCtx.fillRect(0, 0, size, size);
+  height.fill(0.16);
+
+  let seed = 1337;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+  // 2) 4x4 warm Marble-Terrazzo tiles (ZERO harsh black speckles!)
+  for (let ty = 0; ty < tiles; ty++) {
+    for (let tx = 0; tx < tiles; tx++) {
+      const x = tx * step + 2;
+      const y = ty * step + 2;
+      const w = step - 4;
+      const h = step - 4;
+      const v = Math.floor((rand() - 0.5) * 10);
+      aCtx.fillStyle = `rgb(${202 + v}, ${184 + v}, ${152 + v})`;
+      aCtx.fillRect(x, y, w, h);
+
+      // Polished tile roughness (0.26-0.34, subtle foot-traffic variation)
+      const rv = Math.floor(66 + rand() * 20);
+      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rCtx.fillRect(x, y, w, h);
+
+      oCtx.fillStyle = "rgb(238,238,238)";
+      oCtx.fillRect(x, y, w, h);
+
+      // Fill height for tile interior
+      for (let py = Math.floor(y); py < Math.floor(y + h); py++) {
+        const rowOff = py * size;
+        for (let px = Math.floor(x); px < Math.floor(x + w); px++) {
+          height[rowOff + px] = 0.62;
+        }
+      }
+
+      // Soft diagonal marble veining (clipped to tile)
+      aCtx.save();
+      aCtx.beginPath();
+      aCtx.rect(x, y, w, h);
+      aCtx.clip();
+      for (let k = 0; k < 3; k++) {
+        aCtx.strokeStyle = k % 2 === 0 ? "rgba(244,236,222,0.14)" : "rgba(130,114,94,0.09)";
+        aCtx.lineWidth = 1.5 + rand() * 2.5;
+        aCtx.beginPath();
+        const sy = y + rand() * h;
+        aCtx.moveTo(x - 4, sy);
+        aCtx.bezierCurveTo(
+          x + w * 0.35, sy + (rand() - 0.5) * 28,
+          x + w * 0.7, sy + (rand() - 0.5) * 28,
+          x + w + 4, sy + (rand() - 0.5) * 20
+        );
+        aCtx.stroke();
+      }
+      // Ultra-fine warm mineral chips (low contrast, zero pepper noise)
+      for (let c = 0; c < 28; c++) {
+        aCtx.fillStyle = rand() > 0.5 ? "rgba(235,224,205,0.13)" : "rgba(148,132,110,0.11)";
+        aCtx.fillRect(x + rand() * w, y + rand() * h, 1.5 + rand() * 2, 1.5 + rand() * 2);
+      }
+      // Subtle chamfer highlight
+      aCtx.strokeStyle = "rgba(238,228,208,0.22)";
+      aCtx.lineWidth = 1;
+      aCtx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      aCtx.restore();
+    }
+  }
+  return { albedoCanvas: albedoC, roughnessCanvas: roughC, aoCanvas: aoC, height };
+}
+
+export function createWinterAsphaltTextures(size = 512): {
+  albedoCanvas: HTMLCanvasElement;
+  roughnessCanvas: HTMLCanvasElement;
+  aoCanvas: HTMLCanvasElement;
+  height: Float32Array;
+} {
+  const albedoC = document.createElement("canvas");
+  const roughC = document.createElement("canvas");
+  const aoC = document.createElement("canvas");
+  albedoC.width = roughC.width = aoC.width = size;
+  albedoC.height = roughC.height = aoC.height = size;
+  const aCtx = albedoC.getContext("2d")!;
+  const rCtx = roughC.getContext("2d")!;
+  const oCtx = aoC.getContext("2d")!;
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const oImg = oCtx.createImageData(size, size);
+  const height = new Float32Array(size * size);
+
+  // Pure fine-grain bitumen + linear tire tracks + road-salt edges (ZERO radial swirls!)
+  for (let y = 0; y < size; y++) {
+    const ny = y / size;
+    for (let x = 0; x < size; x++) {
+      const nx = x / size;
+      const idx = (y * size + x) * 4;
+      const grain = (hash2d(x, y, 917) - 0.5) * 18;
+      const micro = (hash2d(x >> 1, y >> 1, 931) - 0.5) * 10;
+
+      // Base bitumen #1E2228 .. #2B3038
+      let r = 36 + grain + micro;
+      let g = 41 + grain + micro;
+      let b = 49 + grain + micro;
+      let rough = 0.76 + (hash2d(x, y, 947) - 0.5) * 0.14;
+      let ao = 0.86 + (hash2d(x >> 1, y >> 1, 953) - 0.5) * 0.12;
+      let h = 0.48 + (grain + micro) * 0.009;
+
+      // Two straight parallel wet rubber tire tracks (x ~ 0.34 and 0.66)
+      const trackA = Math.exp(-Math.pow((nx - 0.34) / 0.065, 2));
+      const trackB = Math.exp(-Math.pow((nx - 0.66) / 0.065, 2));
+      const track = Math.min(1, trackA + trackB);
+      if (track > 0.04) {
+        r = r * (1 - track * 0.42) + 22 * (track * 0.42);
+        g = g * (1 - track * 0.42) + 25 * (track * 0.42);
+        b = b * (1 - track * 0.42) + 31 * (track * 0.42);
+        rough = rough * (1 - track * 0.65) + 0.26 * (track * 0.65);
+        h -= track * 0.06;
+      }
+
+      // Linear road-salt & slush edge streaks along outer margins (x < 18% & x > 82%)
+      const edgeDist = Math.min(nx, 1 - nx);
+      if (edgeDist < 0.18) {
+        const edgeFactor = (1 - edgeDist / 0.18);
+        const streak = 0.55 + 0.45 * valueNoise(nx * 24, ny * 6, 977);
+        const saltAlpha = Math.min(0.32, edgeFactor * edgeFactor * streak * 0.36);
+        r = r * (1 - saltAlpha) + 155 * saltAlpha;
+        g = g * (1 - saltAlpha) + 167 * saltAlpha;
+        b = b * (1 - saltAlpha) + 180 * saltAlpha;
+        rough = rough * (1 - saltAlpha) + 0.45 * saltAlpha;
+      }
+
+      // Clean worn yellow parking bay line (#D4A024, 14px wide, ~15% scuff wear)
+      const nearLine = Math.abs(nx - 0.055) < 0.0135 || Math.abs(nx - 0.945) < 0.0135;
+      if (nearLine && ny > 0.06 && ny < 0.94) {
+        const scuff = hash2d(x >> 1, y >> 1, 991);
+        if (scuff > 0.15) {
+          r = r * 0.18 + 212 * 0.82;
+          g = g * 0.18 + 160 * 0.82;
+          b = b * 0.18 + 36 * 0.82;
+          rough = 0.58;
+          h += 0.04;
+        }
+      }
+
+      aImg.data[idx] = Math.max(0, Math.min(255, Math.round(r)));
+      aImg.data[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      aImg.data[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      aImg.data[idx + 3] = 255;
+
+      const rv = Math.max(0, Math.min(255, Math.round(rough * 255)));
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+
+      const ov = Math.max(0, Math.min(255, Math.round(ao * 255)));
+      oImg.data[idx] = oImg.data[idx + 1] = oImg.data[idx + 2] = ov;
+      oImg.data[idx + 3] = 255;
+
+      height[y * size + x] = h;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  oCtx.putImageData(oImg, 0, 0);
+  return { albedoCanvas: albedoC, roughnessCanvas: roughC, aoCanvas: aoC, height };
+}
+
+export function createMallFacadeTextures(size = 512): {
+  albedoCanvas: HTMLCanvasElement;
+  roughnessCanvas: HTMLCanvasElement;
+  aoCanvas: HTMLCanvasElement;
+  height: Float32Array;
+} {
+  const albedoC = document.createElement("canvas");
+  const roughC = document.createElement("canvas");
+  const aoC = document.createElement("canvas");
+  albedoC.width = roughC.width = aoC.width = size;
+  albedoC.height = roughC.height = aoC.height = size;
+  const aCtx = albedoC.getContext("2d")!;
+  const rCtx = roughC.getContext("2d")!;
+  const oCtx = aoC.getContext("2d")!;
+  const height = new Float32Array(size * size);
+
+  // 1) Warm-gray architectural concrete panel base (#847B70)
+  const grad = aCtx.createLinearGradient(0, 0, 0, size);
+  grad.addColorStop(0, "#8E8579");
+  grad.addColorStop(0.75, "#80776C");
+  grad.addColorStop(1, "#6C645B");
+  aCtx.fillStyle = grad;
+  aCtx.fillRect(0, 0, size, size);
+
+  rCtx.fillStyle = "rgb(184,184,184)"; // roughness ~0.72
+  rCtx.fillRect(0, 0, size, size);
+  oCtx.fillStyle = "rgb(225,225,225)";
+  oCtx.fillRect(0, 0, size, size);
+  height.fill(0.55);
+
+  // Subtle concrete grain & vertical snowmelt weathering streaks
+  let seed = 4201;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  for (let i = 0; i < 420; i++) {
+    const gx = rand() * size;
+    const gy = rand() * size;
+    aCtx.fillStyle = rand() > 0.5 ? "rgba(210,202,192,0.06)" : "rgba(55,50,45,0.07)";
+    aCtx.fillRect(gx, gy, 3 + rand() * 8, 2 + rand() * 5);
+  }
+  for (let s = 0; s < 26; s++) {
+    const sx = rand() * size;
+    const sw = 4 + rand() * 14;
+    const sh = 60 + rand() * 200;
+    aCtx.fillStyle = "rgba(35,38,44,0.14)";
+    aCtx.fillRect(sx, 0, sw, sh);
+  }
+
+  // Architectural concrete expansion joints (#494541)
+  aCtx.strokeStyle = "#494541";
+  aCtx.lineWidth = 3;
+  rCtx.strokeStyle = "rgb(224,224,224)";
+  rCtx.lineWidth = 3;
+  oCtx.strokeStyle = "rgb(130,130,130)";
+  oCtx.lineWidth = 4;
+  for (const jx of [128, 256, 384]) {
+    aCtx.beginPath(); aCtx.moveTo(jx, 0); aCtx.lineTo(jx, size * 0.78); aCtx.stroke();
+    rCtx.beginPath(); rCtx.moveTo(jx, 0); rCtx.lineTo(jx, size * 0.78); rCtx.stroke();
+    oCtx.beginPath(); oCtx.moveTo(jx, 0); oCtx.lineTo(jx, size * 0.78); oCtx.stroke();
+  }
+  for (const jy of [130, 260, 396]) {
+    aCtx.beginPath(); aCtx.moveTo(0, jy); aCtx.lineTo(size, jy); aCtx.stroke();
+    rCtx.beginPath(); rCtx.moveTo(0, jy); rCtx.lineTo(size, jy); rCtx.stroke();
+    oCtx.beginPath(); oCtx.moveTo(0, jy); oCtx.lineTo(size, jy); oCtx.stroke();
+  }
+
+  // Brick pilasters on left & right edges (#6E4638 with #8F857A mortar)
+  const drawPilaster = (px0: number, pw: number) => {
+    aCtx.fillStyle = "#8F857A";
+    aCtx.fillRect(px0, 0, pw, size * 0.78);
+    rCtx.fillStyle = "rgb(199,199,199)"; // roughness ~0.78
+    rCtx.fillRect(px0, 0, pw, size * 0.78);
+    const bh = 16;
+    const rows = Math.floor((size * 0.78) / bh);
+    for (let row = 0; row < rows; row++) {
+      const off = (row % 2) * 14;
+      for (let bx = px0 - off; bx < px0 + pw; bx += 28) {
+        const bx0 = Math.max(px0 + 1, bx + 1);
+        const bw = Math.min(px0 + pw - 1, bx + 26) - bx0;
+        if (bw > 2) {
+          const dv = Math.floor((rand() - 0.5) * 16);
+          aCtx.fillStyle = `rgb(${110 + dv}, ${70 + Math.floor(dv * 0.6)}, ${56 + Math.floor(dv * 0.5)})`;
+          aCtx.fillRect(bx0, row * bh + 1, bw, bh - 2);
+        }
+      }
+    }
+  };
+  drawPilaster(0, 44);
+  drawPilaster(size - 44, 44);
+
+  // Bottom dark granite splash plinth (bottom 22%, y = 78%..100% in Canvas Y-down -> bottom of wall!)
+  const plinthY = Math.floor(size * 0.78);
+  aCtx.fillStyle = "#3E3A37";
+  aCtx.fillRect(0, plinthY, size, size - plinthY);
+  rCtx.fillStyle = "rgb(158,158,158)"; // roughness ~0.62
+  rCtx.fillRect(0, plinthY, size, size - plinthY);
+  oCtx.fillStyle = "rgb(185,185,185)";
+  oCtx.fillRect(0, plinthY, size, size - plinthY);
+  // Plinth coping ledge
+  aCtx.fillStyle = "#5B554E";
+  aCtx.fillRect(0, plinthY - 4, size, 6);
+
+  // Populate heightfield from canvas luma for clean normal map
+  const lumImg = aCtx.getImageData(0, 0, size, size).data;
+  for (let i = 0; i < size * size; i++) {
+    height[i] = (lumImg[i * 4] * 0.3 + lumImg[i * 4 + 1] * 0.59 + lumImg[i * 4 + 2] * 0.11) / 255;
+  }
+  return { albedoCanvas: albedoC, roughnessCanvas: roughC, aoCanvas: aoC, height };
+}
+
+let obsidianMirrorRuneTex: THREE.CanvasTexture | null = null;
+export function createObsidianMirrorRuneTexture(size = 256): THREE.CanvasTexture {
+  if (obsidianMirrorRuneTex) return obsidianMirrorRuneTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, size, size);
+
+  // Outer muted violet-blue arcane border shimmer (#7A559E)
+  ctx.strokeStyle = "rgba(122, 85, 158, 0.75)";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(14, 14, size - 28, size - 28);
+
+  // Cracked obsidian fractures + sacred receipt runes in cool moon-silver-blue (#8BB8E8)
+  ctx.strokeStyle = "#8BB8E8";
+  ctx.lineWidth = 2.2;
+  ctx.shadowColor = "#7A559E";
+  ctx.shadowBlur = 6;
+  const cracks: [number, number, number, number][] = [
+    [size * 0.5, size * 0.16, size * 0.44, size * 0.48],
+    [size * 0.44, size * 0.48, size * 0.62, size * 0.76],
+    [size * 0.44, size * 0.48, size * 0.24, size * 0.66],
+    [size * 0.58, size * 0.28, size * 0.78, size * 0.44],
+    [size * 0.28, size * 0.30, size * 0.46, size * 0.42],
+  ];
+  for (const [x1, y1, x2, y2] of cracks) {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo((x1 + x2) * 0.5 + 8, (y1 + y2) * 0.5 - 6);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  // Subtle geometric rune ring
+  ctx.beginPath();
+  ctx.arc(size * 0.5, size * 0.5, size * 0.26, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(size * 0.5, size * 0.5, size * 0.33, 0.2, Math.PI * 1.85);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  obsidianMirrorRuneTex = tex;
+  return tex;
+}
+
 export function getPBRTextures(
   preset: TexturePreset,
   repeatX = 1,
@@ -194,6 +540,26 @@ export function getPBRTextures(
     const cloned = cloneSetWithRepeat(baseHit, repeatX, repeatY);
     repeatCache.set(key, cloned);
     return cloned;
+  }
+
+  if (preset === "terrazzo" || preset === "snowyAsphalt" || preset === "mallFacade") {
+    const built =
+      preset === "terrazzo"
+        ? createTerrazzoMarbleTextures(512)
+        : preset === "snowyAsphalt"
+          ? createWinterAsphaltTextures(512)
+          : createMallFacadeTextures(512);
+    const normalC = heightToNormalCanvas(built.height, 512, preset === "mallFacade" ? 2.1 : 1.35);
+    const baseSet: PBRTextureSet = {
+      map: makeCanvasTexture(built.albedoCanvas, true, 1, 1),
+      normalMap: makeCanvasTexture(normalC, false, 1, 1),
+      roughnessMap: makeCanvasTexture(built.roughnessCanvas, false, 1, 1),
+      aoMap: makeCanvasTexture(built.aoCanvas, false, 1, 1),
+    };
+    baseCache.set(preset, baseSet);
+    const set = (repeatX === 1 && repeatY === 1) ? baseSet : cloneSetWithRepeat(baseSet, repeatX, repeatY);
+    repeatCache.set(key, set);
+    return set;
   }
 
   const size = 512;
@@ -224,7 +590,8 @@ export function getPBRTextures(
     pineFoliage: 131,
     giftWrap: 149,
     festiveBanner: 163,
-    snowyAsphalt: 917
+    snowyAsphalt: 917,
+    mallFacade: 1031
   };
   const seed = seedMap[preset];
 
@@ -238,7 +605,7 @@ export function getPBRTextures(
       let ao = 0.92;
       let h = 0.5;
 
-      if (preset === "terrazzo") {
+      if ((preset as TexturePreset) === "terrazzo") {
         // Polished waxed mall terrazzo tiles with grout seams + scuff marks
         const tiles = 4;
         const fx = (nx * tiles) % 1;
@@ -392,7 +759,7 @@ export function getPBRTextures(
         }
         ao = 0.80 + n * 0.18;
         h = 0.45 + n * 0.2;
-      } else if (preset === "snowyAsphalt") {
+      } else if ((preset as TexturePreset) === "snowyAsphalt") {
         // Weathered dark winter parking-lot asphalt with aggregate grit, faded stall lines & snow drifts
         const grit = valueNoise(nx * 92, ny * 92, seed + 5);
         const macro = fbm(nx * 6, ny * 6, seed + 17, 4);
@@ -457,7 +824,7 @@ export function getPBRTextures(
 
   const normalC = heightToNormalCanvas(height, size, preset === "medievalStone" ? 2.6 : 1.5);
 
-  if (preset === "terrazzo") {
+  if ((preset as TexturePreset) === "terrazzo") {
     const rImg2 = rCtx.getImageData(0, 0, size, size);
     const rd = rImg2.data;
     for (let py = 0; py < size; py++) {

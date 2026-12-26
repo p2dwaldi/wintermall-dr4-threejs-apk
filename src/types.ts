@@ -272,3 +272,9 @@ export interface CompletionTrackerSummary {
   percent: number;
   mastered: boolean;
 }
+
+export interface GMChaosToysState {
+  xmasChoirTimer: number;
+  snowplowTurboActive: boolean;
+  confettiBloodRainTimer: number;
+}

@@ -111,6 +111,30 @@ const DYNAMIC_EVENTS_TEMPLATE: Omit<DynamicMallEvent, "active" | "completed" | "
     pos: [4, -5.5, 8],
     rewardPP: 2300,
   },
+  {
+    id: "evt_ug_blackout",
+    title: "MITTERNACHTS-STROMAUSFALL IM UG",
+    zone: "ug_utility",
+    floor: "UG",
+    bossName: "Technik-Wart «Kurzschluss-Karl»",
+    bossArchetype: "security_guard",
+    paAnnouncement: "MALL-PA: MITTERNACHTS-STROMAUSFALL im UG-Technik-Keller! Rotes Notlicht aktiv — 3 Sicherungskästen sofort reaktivieren!",
+    radioCallout: "FUNK: Hank, unten im Technik-Keller sind alle Sicherungen geflogen! Hau die drei Kästen wieder rein, dann gibt es den vollen Generator-Boost!",
+    pos: [-14, -4.5, 44],
+    rewardPP: 1500,
+  },
+  {
+    id: "evt_ferris_flare",
+    title: "RIESENRAD-SIGNALFEUER: 30s HORDE!",
+    zone: "parking_lot",
+    floor: "EG",
+    bossName: "Rummel-Schlaeger «Gondel-Gustav»",
+    bossArchetype: "brute",
+    paAnnouncement: "MALL-PA: SIGNALFEUER am Aussen-Riesenrad gezündet! Massive Horden-Bewegung im Schnee — 30 Sekunden Stellung halten!",
+    radioCallout: "FUNK: Die Rakete steht am Himmel! Bleib bei Ana am Riesenrad und halt 30 Sekunden durch — danach wartet seltene Munition und Adrenalin!",
+    pos: [4, 0, 86],
+    rewardPP: 2000,
+  },
 ];
 
 const INITIAL_QUESTS: Omit<RaidQuest, "progress" | "completed">[] = [

@@ -25,7 +25,7 @@ export interface LootPickup {
   mesh: THREE.Group;
 }
 
-export type ObjectiveKind = "discount_terminal" | "pressure_valve" | "golden_gift_crate";
+export type ObjectiveKind = "discount_terminal" | "pressure_valve" | "golden_gift_crate" | "ug_fuse_box" | "ferris_flare_launcher";
 
 export interface InteractiveObjective {
   id: string;
@@ -404,6 +404,74 @@ export class MallLootSystem {
         glowMat,
       });
     }
+
+    // Wave 19 Yara Event 1: 3 UG Fuse Boxes (Mitternachts-Stromausfall im UG, em <= 0.44)
+    const fuseCoords: [number, number, number][] = [
+      [-20, -4.5, 40],
+      [-14, -4.5, 48],
+      [-8, -4.5, 42],
+    ];
+    fuseCoords.forEach(([x, y, z], idx) => {
+      const g = new THREE.Group();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.86, 0.32), pipeMat);
+      box.position.y = 1.05;
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: 0xcc2428,
+        emissive: 0xd61e26,
+        emissiveIntensity: 0.40,
+        roughness: 0.32,
+        metalness: 0.45,
+      });
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.36), glowMat);
+      lamp.position.y = 1.38;
+      g.add(box, lamp);
+      g.position.set(x, y, z);
+      g.visible = false;
+      this.group.add(g);
+      this.objectives.push({
+        id: `obj_ug_fuse_${idx + 1}`,
+        kind: "ug_fuse_box",
+        zone: "ug_utility",
+        label: `UG-Sicherungskasten #${idx + 1}`,
+        pos: new THREE.Vector3(x, y, z),
+        alive: true,
+        respawnTimer: 0,
+        mesh: g,
+        glowMat,
+      });
+    });
+
+    // Wave 19 Yara Event 2: Ferris Wheel Signal Flare Launcher (Riesenrad-Signalfeuer, em <= 0.42)
+    {
+      const g = new THREE.Group();
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.56, 0.64), pipeMat);
+      crate.position.y = 0.28;
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: 0xd4a024,
+        emissive: 0xe85a24,
+        emissiveIntensity: 0.40,
+        roughness: 0.28,
+        metalness: 0.55,
+      });
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.72, 8), glowMat);
+      tube.position.set(0, 0.74, 0);
+      tube.rotation.z = 0.18;
+      g.add(crate, tube);
+      g.position.set(4, 0, 86);
+      g.visible = false;
+      this.group.add(g);
+      this.objectives.push({
+        id: "obj_ferris_flare",
+        kind: "ferris_flare_launcher",
+        zone: "parking_lot",
+        label: "Riesenrad-Signalrakete",
+        pos: new THREE.Vector3(4, 0, 86),
+        alive: true,
+        respawnTimer: 0,
+        mesh: g,
+        glowMat,
+      });
+    }
   }
 
   private crateMatchesArea(c: BreakableCrate): boolean {
@@ -422,6 +490,10 @@ export class MallLootSystem {
     if (next === this.activeCrateGroup) return;
     this.activeCrateGroup = next;
     this.rebuildCompactCrates();
+    for (const obj of this.objectives) {
+      const objArea = obj.pos.y < -2.0 ? "ug" : (obj.zone === "parking_lot" || obj.zone === "holiday_market") ? "exterior" : "interior";
+      obj.mesh.visible = obj.alive && objArea === this.activeCrateGroup;
+    }
   }
 
   public getBrokenCrateIds(): number[] {

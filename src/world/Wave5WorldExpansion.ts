@@ -670,6 +670,55 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   parking.name = "Exterior_ParkingLot";
   parking.add(makeExitPortal(-14, 51.5, 0, "PARKING EXIT", "BLACK FRIDAY LOT"));
 
+  // Wave 19 Luna Architectural Mall Exterior Facade flanking Parking Exit (1 InstancedMesh = 1 DC, 0 extra PointLights)
+  {
+    const facadeTex = getPBRTextures("mallFacade", 2, 1);
+    const facadeMat = new THREE.MeshStandardMaterial({
+      map: facadeTex.map,
+      normalMap: facadeTex.normalMap,
+      roughnessMap: facadeTex.roughnessMap,
+      aoMap: facadeTex.aoMap,
+      roughness: 1.0,
+      metalness: 0.02,
+      envMapIntensity: 0.85,
+    });
+    const wallGeo = ensureUV2(new THREE.BoxGeometry(16.0, 9.6, 1.2));
+    const wallInst = new THREE.InstancedMesh(wallGeo, facadeMat, 4);
+    const fwDummy = new THREE.Object3D();
+    const panels: [number, number, number][] = [
+      [-27.8, 4.8, 51.2],
+      [-0.2, 4.8, 51.2],
+      [-43.5, 4.8, 51.2],
+      [15.5, 4.8, 51.2],
+    ];
+    panels.forEach(([px, py, pz], idx) => {
+      fwDummy.position.set(px, py, pz);
+      fwDummy.rotation.set(0, 0, 0);
+      fwDummy.scale.set(1, 1, 1);
+      fwDummy.updateMatrix();
+      wallInst.setMatrixAt(idx, fwDummy.matrix);
+    });
+    wallInst.instanceMatrix.needsUpdate = true;
+    wallInst.receiveShadow = true;
+    parking.add(wallInst);
+
+    // Luna's wet snow-slush entry decal right outside Parking Exit (#9BA8B5, roughness 0.16)
+    const slushMat = new THREE.MeshStandardMaterial({
+      color: 0x9ba8b5,
+      roughness: 0.16,
+      metalness: 0.06,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const slushMesh = new THREE.Mesh(ensureUV2(new THREE.PlaneGeometry(11.5, 5.2)), slushMat);
+    slushMesh.rotation.x = -Math.PI / 2;
+    slushMesh.position.set(-14, 0.015, 54.4);
+    parking.add(slushMesh);
+  }
+
   const asphaltTex = getPBRTextures("snowyAsphalt", 12, 8);
   const snowAsphalt = new THREE.Mesh(
     ensureUV2(new THREE.PlaneGeometry(74, 46)),
@@ -678,9 +727,10 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
       normalMap: asphaltTex.normalMap,
       roughnessMap: asphaltTex.roughnessMap,
       aoMap: asphaltTex.aoMap,
-      color: 0xdbe6f4,
-      roughness: 0.82,
-      metalness: 0.06,
+      color: 0xffffff,
+      roughness: 1.0,
+      metalness: 0.04,
+      envMapIntensity: 1.15,
     })
   );
   snowAsphalt.rotation.x = -Math.PI / 2;
@@ -985,45 +1035,13 @@ function loadCC0Props(
     [4, 65, -0.9, false], [-2, 79, 0.85, false], [-38, 84, -0.3, false], [-22, 87, 1.5, false],
     [-6, 89, -1.1, false], [10, 77, 0.42, true],
   ];
-  // Emissive Headlights & Crimson Taillights on all 10 sedans (2 DrawCalls total!)
-  {
-    const hlMat = new THREE.MeshStandardMaterial({ color: 0xeae0c8, emissive: 0xffe4a0, emissiveIntensity: 0.42, roughness: 0.25 });
-    const tlMat = new THREE.MeshStandardMaterial({ color: 0xc82828, emissive: 0xff1e24, emissiveIntensity: 0.40, roughness: 0.28 });
-    const lightGeo = ensureUV2(new THREE.BoxGeometry(0.42, 0.20, 0.14));
-    const hlInst = new THREE.InstancedMesh(lightGeo, hlMat, sedanLayout.length * 2);
-    const tlInst = new THREE.InstancedMesh(lightGeo, tlMat, sedanLayout.length * 2);
-    const dLight = new THREE.Object3D();
-    sedanLayout.forEach(([cx, cz, ry], idx) => {
-      const sinY = Math.sin(ry);
-      const cosY = Math.cos(ry);
-      for (let side = 0; side < 2; side++) {
-        const sx = side === 0 ? -0.78 : 0.78;
-        // Front headlights (+Z in sedan local)
-        const fx = cx + sx * cosY + 2.15 * sinY;
-        const fz = cz - sx * sinY + 2.15 * cosY;
-        dLight.position.set(fx, 0.86, fz);
-        dLight.rotation.set(0, ry, 0);
-        dLight.updateMatrix();
-        hlInst.setMatrixAt(idx * 2 + side, dLight.matrix);
-        // Rear crimson taillights (-Z in sedan local)
-        const rx = cx + sx * cosY - 2.15 * sinY;
-        const rz = cz - sx * sinY - 2.15 * cosY;
-        dLight.position.set(rx, 0.88, rz);
-        dLight.rotation.set(0, ry, 0);
-        dLight.updateMatrix();
-        tlInst.setMatrixAt(idx * 2 + side, dLight.matrix);
-      }
-    });
-    hlInst.instanceMatrix.needsUpdate = true;
-    tlInst.instanceMatrix.needsUpdate = true;
-    parkingGroup.add(hlInst, tlInst);
-  }
+  // Wave 19: Lena's sculpted prop_winter_sedan.glb (real-world 1.94 x 1.51 x 4.61m, round wheels, built-in emissive lamps!)
   const sedanPlacements: CC0Placement[] = sedanLayout.map(([cx, cz, ry, angled], i) => ({
     target: parkingGroup,
     pos: [cx, 0, cz],
     ry,
-    rz: angled ? 0.14 : 0,
-    scale: 1.7,
+    rz: angled ? 0.09 : 0,
+    scale: 1.0,
     tint: carColors[i % carColors.length],
   }));
 
@@ -1091,8 +1109,6 @@ function loadCC0Props(
     {
       url: "./models/cc0/mall_christmas_tree.glb",
       placements: [
-        { target: atriumParent, pos: [-16.2, 0, 4.8], ry: 0.3, scale: 1.25 },
-        { target: atriumParent, pos: [16.2, 0, 4.8], ry: -0.3, scale: 1.25 },
         { target: wingGroups.santa_plaza, pos: [-5.6, 0, -45.5], ry: 0.4, scale: 1.35 },
         { target: wingGroups.santa_plaza, pos: [5.6, 0, -45.5], ry: -0.4, scale: 1.35 },
         { target: marketGroup, pos: [-9.5, 0, -64.0], ry: 0.2, scale: 1.4 },
@@ -1147,7 +1163,7 @@ function loadCC0Props(
         { target: marketGroup, pos: [5.5, 0, -86.2], ry: 0.1, scale: 1.4 },
       ],
     },
-    { url: "./models/cc0/parking_sedan.glb", placements: sedanPlacements },
+    { url: "./models/props/prop_winter_sedan.glb", placements: sedanPlacements },
     {
       url: "./models/cc0/parking_traffic_cone.glb",
       placements: [
@@ -1340,7 +1356,7 @@ function loadCC0Props(
       url: "./models/props/prop_mall_info_kiosk.glb",
       placements: [
         // Diegetic Wintermall 2.5D floorplan kiosks (Atrium & Shopping Gallery, zero yellow paint!)
-        { target: atriumParent, pos: [5.6, 0, 7.2], ry: 0.45, scale: 1.0 },
+        { target: atriumParent, pos: [14.2, 0, 11.4], ry: -2.4, scale: 1.0 },
         { target: wingGroups.shopping_gallery, pos: [28.2, 0, -4.6], ry: 0.0, scale: 1.0 },
       ],
     },
@@ -1348,7 +1364,7 @@ function loadCC0Props(
       url: "./models/props/prop_holiday_vending_deluxe.glb",
       placements: [
         // Weathered Hot Cocoa & Snacks vending machines (Atrium & Food Court)
-        { target: atriumParent, pos: [8.4, 0, 6.5], ry: -0.35, scale: 1.0 },
+        { target: atriumParent, pos: [16.2, 0, 8.2], ry: -2.0, scale: 1.0 },
         { target: wingGroups.food_court, pos: [-27.8, 0, 4.8], ry: Math.PI, scale: 1.0 },
       ],
     },
@@ -1404,12 +1420,9 @@ function loadCC0Props(
                 const sm = useMat as THREE.MeshStandardMaterial;
                 if (sm.isMeshStandardMaterial) {
                   sm.envMapIntensity = 1.45;
-                  if (sp.url.includes("parking_sedan")) {
-                    sm.color.setHex(0xffffff);
-                    sm.emissive.setHex(0x162030);
-                    sm.emissiveIntensity = 0.22;
-                    sm.roughness = 0.40;
-                    sm.metalness = 0.24;
+                  if (sp.url.includes("prop_winter_sedan")) {
+                    sm.envMapIntensity = 1.25;
+                    if (sm.emissiveIntensity > 0.40) sm.emissiveIntensity = 0.40;
                   } else if (sp.url.includes("foodcourt_table") || sp.url.includes("foodcourt_chair")) {
                     sm.color.setHex(0xffffff);
                     sm.emissive.setHex(0x1c140e);
