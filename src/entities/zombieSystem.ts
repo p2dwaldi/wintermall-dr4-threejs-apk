@@ -288,8 +288,12 @@ export class ZombieSystem {
             const sm = cm as THREE.MeshStandardMaterial;
             if (sm.isMeshStandardMaterial) {
               tuneCharacterMaterialRealism(sm);
-              if (!z.isBoss) sm.color.multiplyScalar(0.84);
-              applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.30 : 0.22, 2.6);
+              if (!z.isBoss) {
+                sm.color.multiplyScalar(0.78);
+                sm.color.lerp(new THREE.Color(0x3a1c1a), 0.12);
+              }
+              if (sm.bumpMap) sm.bumpScale = Math.max(sm.bumpScale || 0.03, 0.044);
+              applyFresnelRim(sm, z.isBoss ? 0xff6e4a : 0x9ad2ff, z.isBoss ? 0.52 : 0.38, 2.2);
               z.hitMaterials.push(sm);
             }
             if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {
@@ -302,8 +306,12 @@ export class ZombieSystem {
           const sm = cm as THREE.MeshStandardMaterial;
           if (sm.isMeshStandardMaterial) {
             tuneCharacterMaterialRealism(sm);
-            if (!z.isBoss) sm.color.multiplyScalar(0.84);
-            applyFresnelRim(sm, z.isBoss ? 0xff6b52 : 0x8ac4f2, z.isBoss ? 0.30 : 0.22, 2.6);
+            if (!z.isBoss) {
+              sm.color.multiplyScalar(0.78);
+              sm.color.lerp(new THREE.Color(0x3a1c1a), 0.12);
+            }
+            if (sm.bumpMap) sm.bumpScale = Math.max(sm.bumpScale || 0.03, 0.044);
+            applyFresnelRim(sm, z.isBoss ? 0xff6e4a : 0x9ad2ff, z.isBoss ? 0.52 : 0.38, 2.2);
             z.hitMaterials.push(sm);
           }
           if ((key === "staff" && cm.name.includes("UniformMat")) || (key === "shopper" && cm.name.includes("CoatMat"))) {

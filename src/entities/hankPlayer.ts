@@ -270,7 +270,7 @@ export class HankPlayer {
                     sm.roughness = Math.max(sm.roughness, 0.76);
                     sm.envMapIntensity = Math.min(sm.envMapIntensity ?? 1.0, 0.38);
                   }
-                  applyFresnelRim(sm, 0xffd1a3, 0.10, 3.2);
+                  applyFresnelRim(sm, 0xffd9b0, 0.34, 2.4);
                 }
               }
             }

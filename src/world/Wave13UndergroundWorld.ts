@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { getIrregularBloodSplatterTexture } from "./proceduralTextures";
 import { getWetBloodRoughnessMap, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { ensureUV2, getHazardChevronTexture, getCornerAOTexture, getPBRTextures, getWeatheredConcretePillarTexture } from "./proceduralTextures";
+import { ensureUV2, getHazardChevronTexture, getCornerAOTexture, getPBRTextures, getWeatheredConcretePillarTexture, getUgParkingMarkingsTexture, getUgNotausgangSignTexture, getFlareFloorBounceTexture } from "./proceduralTextures";
 
 export const UG_FLOOR_Y = -5.5;
 export const UG_CEILING_Y = -1.1;
@@ -266,8 +266,8 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     roughnessMap: concretePbr.roughnessMap,
     roughness: 0.72,
     metalness: 0.05,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.12,
+    clearcoat: 0.24,
+    clearcoatRoughness: 0.30,
     clearcoatRoughnessMap: concretePbr.roughnessMap,
     envMapIntensity: 1.38,
   });
@@ -653,6 +653,173 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       ugBloodInst.setMatrixAt(i, dummy.matrix);
     });
     ugGarageGroup.add(ugDuctInst, ugFluoroInst, ugBloodInst);
+
+    // === WAVE 29: UG Katakomben & Tiefgarage 2016-AAA Industrial Realism (+6 DC total) ===
+    {
+      // 1. Worn Painted Parking Stall Lines, Bay Numbers & Directional Arrows (+1 DC InstancedMesh)
+      const parkTex = getUgParkingMarkingsTexture();
+      const parkMat = new THREE.MeshStandardMaterial({
+        map: parkTex,
+        color: 0xd8dde4,
+        opacity: 0.72,
+        roughness: 0.82,
+        metalness: 0.02,
+        transparent: true,
+        alphaTest: 0.03,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const parkGeo = ensureUV2(new THREE.PlaneGeometry(7.2, 7.2));
+      parkGeo.rotateX(-Math.PI / 2);
+      const parkCoords: [number, number, number][] = [
+        [1.2, 10.6, 0],
+        [-7.2, 10.6, 0],
+        [9.8, 10.6, 0],
+        [1.2, 2.2, 0],
+        [-7.2, 2.2, 0],
+        [9.8, 2.2, 0],
+        [1.2, 19.0, 0],
+        [18.2, 10.6, Math.PI],
+        [18.2, 2.2, Math.PI],
+        [-15.6, 6.4, Math.PI * 0.5],
+      ];
+      const parkInst = new THREE.InstancedMesh(parkGeo, parkMat, parkCoords.length);
+      parkInst.name = "wave29_ug_parking_markings";
+      parkCoords.forEach(([px, pz, rot], i) => {
+        dummy.position.set(px, UG_FLOOR_Y + 0.015, pz);
+        dummy.rotation.set(0, rot, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        parkInst.setMatrixAt(i, dummy.matrix);
+      });
+      parkInst.instanceMatrix.needsUpdate = true;
+      ugGarageGroup.add(parkInst);
+
+      // 2. Overhead Red Fire-Sprinkler Pipes (+1 DC) & Galvanized Cable Trays (+1 DC) cleanly beneath concrete ceiling beams!
+      const firePipeMat = new THREE.MeshStandardMaterial({
+        color: 0xa62020,
+        roughness: 0.34,
+        metalness: 0.64,
+        envMapIntensity: 1.35,
+      });
+      const firePipeGeo = new THREE.CylinderGeometry(0.068, 0.068, 44.0, 8);
+      firePipeGeo.rotateX(Math.PI / 2);
+      const pipeXs = [-14.5, -5.2, 3.2, 11.4, 19.8, 27.0];
+      const firePipeInst = new THREE.InstancedMesh(firePipeGeo, firePipeMat, pipeXs.length);
+      firePipeInst.name = "wave29_ug_fire_sprinkler_pipes";
+      pipeXs.forEach((px, i) => {
+        dummy.position.set(px, UG_CEILING_Y - 0.52, 8);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        firePipeInst.setMatrixAt(i, dummy.matrix);
+      });
+      firePipeInst.instanceMatrix.needsUpdate = true;
+
+      const trayMat = new THREE.MeshStandardMaterial({
+        color: 0x7c8692,
+        map: metalPbr.map,
+        roughness: 0.38,
+        metalness: 0.80,
+        envMapIntensity: 1.30,
+      });
+      const trayGeo = ensureUV2(new THREE.BoxGeometry(0.54, 0.09, 44.0));
+      const trayXs = [-8.4, 1.4, 14.6, 23.2];
+      const trayInst = new THREE.InstancedMesh(trayGeo, trayMat, trayXs.length);
+      trayInst.name = "wave29_ug_cable_trays";
+      trayXs.forEach((tx, i) => {
+        dummy.position.set(tx, UG_CEILING_Y - 0.58, 8);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        trayInst.setMatrixAt(i, dummy.matrix);
+      });
+      trayInst.instanceMatrix.needsUpdate = true;
+      ugGarageGroup.add(firePipeInst, trayInst);
+
+      // 3. Glowing Red NOTAUSGANG Emergency Exit Signs (+1 DC InstancedMesh — blooms crisply through UnrealBloomPass!)
+      const exitTex = getUgNotausgangSignTexture();
+      const exitMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: exitTex,
+        emissive: 0xff3b3b,
+        emissiveMap: exitTex,
+        emissiveIntensity: 1.55,
+        roughness: 0.25,
+        metalness: 0.10,
+      });
+      const exitGeo = new THREE.BoxGeometry(1.48, 0.48, 0.10);
+      const exitCoords: [number, number, number][] = [
+        [2.2, 1.2, 0],
+        [-6.5, 4.2, 0],
+        [8.0, 23.5, Math.PI],
+        [22.5, 8.0, -Math.PI * 0.5],
+        [-18.0, 14.0, Math.PI * 0.5],
+        [12.0, -14.8, 0],
+      ];
+      const exitInst = new THREE.InstancedMesh(exitGeo, exitMat, exitCoords.length);
+      exitInst.name = "wave29_ug_notausgang_signs";
+      exitCoords.forEach(([ex, ez, rot], i) => {
+        dummy.position.set(ex, UG_CEILING_Y - 0.72, ez);
+        dummy.rotation.set(0, rot, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        exitInst.setMatrixAt(i, dummy.matrix);
+      });
+      exitInst.instanceMatrix.needsUpdate = true;
+      ugGarageGroup.add(exitInst);
+
+      // 4. UG Burning Crimson Emergency Road Flares (+2 DC InstancedMeshes, 0 extra PointLights!)
+      const ugFlareCoords: [number, number][] = [
+        [-0.4, 8.4],
+        [6.2, 11.2],
+        [-10.8, 3.6],
+        [14.5, 16.2],
+      ];
+      const ugFlareGeo = new THREE.CylinderGeometry(0.035, 0.038, 0.36, 8);
+      ugFlareGeo.rotateZ(Math.PI * 0.48);
+      const ugFlareMat = new THREE.MeshStandardMaterial({
+        color: 0xffd6cc,
+        emissive: 0xff2618,
+        emissiveIntensity: 2.35,
+        roughness: 0.25,
+        metalness: 0.1,
+      });
+      const ugFlareInst = new THREE.InstancedMesh(ugFlareGeo, ugFlareMat, ugFlareCoords.length);
+      ugFlareInst.name = "wave29_ug_emergency_flares";
+
+      const ugFlareBounceGeo = new THREE.PlaneGeometry(4.2, 4.2);
+      ugFlareBounceGeo.rotateX(-Math.PI / 2);
+      const ugFlareBounceMat = new THREE.MeshBasicMaterial({
+        map: getFlareFloorBounceTexture(),
+        color: 0xff3620,
+        transparent: true,
+        opacity: 0.74,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const ugFlareBounceInst = new THREE.InstancedMesh(ugFlareBounceGeo, ugFlareBounceMat, ugFlareCoords.length);
+      ugFlareBounceInst.name = "wave29_ug_flare_bounces";
+
+      ugFlareCoords.forEach(([fx, fz], i) => {
+        dummy.position.set(fx, UG_FLOOR_Y + 0.045, fz);
+        dummy.rotation.set(0, i * 1.3 + 0.5, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        ugFlareInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(fx, UG_FLOOR_Y + 0.022, fz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        ugFlareBounceInst.setMatrixAt(i, dummy.matrix);
+      });
+      ugFlareInst.instanceMatrix.needsUpdate = true;
+      ugFlareBounceInst.instanceMatrix.needsUpdate = true;
+      ugGarageGroup.add(ugFlareInst, ugFlareBounceInst);
+    }
 
     // Diegetic UG Garage sign
     const signTex = makeSignTexture(

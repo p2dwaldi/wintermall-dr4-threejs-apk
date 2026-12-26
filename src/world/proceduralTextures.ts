@@ -1358,17 +1358,17 @@ export function tuneCharacterMaterialRealism(sm: THREE.MeshStandardMaterial): vo
     sm.roughness = Math.max(0.68, Math.min(0.78, sm.roughness || 0.72));
     sm.metalness = Math.min(sm.metalness, 0.05);
     sm.envMapIntensity = 0.74;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.024; }
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.036; }
   } else if (isSkin) {
     sm.roughness = Math.max(0.62, Math.min(0.70, sm.roughness || 0.66));
     sm.metalness = 0.0;
     sm.envMapIntensity = 0.62;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.020; }
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.024; }
   } else {
     sm.roughness = Math.max(0.84, Math.min(0.92, sm.roughness || 0.88));
     sm.metalness = Math.min(sm.metalness, 0.03);
     sm.envMapIntensity = 0.72;
-    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.028; }
+    if (!sm.bumpMap) { sm.bumpMap = getCharacterMicroDetailBump(); sm.bumpScale = 0.038; }
   }
   sm.needsUpdate = true;
 }
@@ -1468,5 +1468,279 @@ export function getCornerAOTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
   cornerAOCache = tex;
+  return tex;
+}
+
+// === WAVE 29: DR4 Blackest-Friday Outbreak Floor Debris, Road Flares, Mall Wayfinding & UG Parking Markings ===
+let outbreakDebrisCache: THREE.CanvasTexture | null = null;
+/**
+ * Wave 29: Alpha-blended Blackest-Friday outbreak floor scatter texture
+ * (crumpled -70% SALE paper flyers, glittering broken storefront glass shards, trampled pine needles, footprints & oil smudges).
+ */
+export function getOutbreakFloorDebrisTexture(): THREE.CanvasTexture {
+  if (outbreakDebrisCache) return outbreakDebrisCache;
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, 512, 512);
+
+  // Subtle dark grime & shoe-scuff smudges
+  for (let i = 0; i < 16; i++) {
+    const sx = 64 + ((i * 97) % 384);
+    const sy = 64 + ((i * 151) % 384);
+    const sr = 26 + (i % 5) * 12;
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, sr);
+    g.addColorStop(0, "rgba(12, 14, 18, 0.34)");
+    g.addColorStop(1, "rgba(12, 14, 18, 0.0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Muddy boot footprints
+  for (let i = 0; i < 8; i++) {
+    const fx = 90 + ((i * 131) % 330);
+    const fy = 85 + ((i * 179) % 340);
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.rotate((i * 1.13) % (Math.PI * 2));
+    ctx.fillStyle = "rgba(18, 20, 24, 0.38)";
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 9, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 7.5, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Trampled dark-green pine needles
+  ctx.lineWidth = 2.2;
+  for (let i = 0; i < 65; i++) {
+    const nx = 44 + ((i * 83) % 424);
+    const ny = 44 + ((i * 127) % 424);
+    const ang = ((i * 53) % 314) / 100;
+    const len = 10 + (i % 12);
+    ctx.strokeStyle = i % 2 === 0 ? "rgba(32, 62, 36, 0.78)" : "rgba(48, 76, 40, 0.68)";
+    ctx.beginPath();
+    ctx.moveTo(nx, ny);
+    ctx.lineTo(nx + Math.cos(ang) * len, ny + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  // Crumpled -70% BLACKEST FRIDAY paper flyers (6 organic scattered sheets)
+  const flyers: [number, number, number, string, string][] = [
+    [124, 138, 0.38, "#e6dfd2", "#b81d24"],
+    [352, 162, -0.62, "#dfd6c4", "#a81a20"],
+    [214, 344, 0.85, "#eae3d4", "#c42026"],
+    [388, 358, -0.28, "#d8cfbe", "#9e1820"],
+    [98, 320, -1.12, "#e2dacb", "#b81d24"],
+    [275, 112, 1.35, "#ddd4c2", "#a51b22"],
+  ];
+  for (const [fx, fy, rot, paper, accent] of flyers) {
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.rotate(rot);
+    ctx.fillStyle = "rgba(8, 10, 14, 0.42)";
+    ctx.fillRect(-26, -18, 56, 38);
+    ctx.fillStyle = paper;
+    ctx.beginPath();
+    ctx.moveTo(-28, -20);
+    ctx.lineTo(26, -18);
+    ctx.lineTo(29, 19);
+    ctx.lineTo(-25, 21);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.fillRect(-26, -18, 52, 12);
+    ctx.fillStyle = "#fff8ee";
+    ctx.font = "900 10px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("-70% SALE", 0, -12);
+    ctx.fillStyle = "rgba(30, 32, 38, 0.58)";
+    ctx.fillRect(-22, 0, 42, 3);
+    ctx.fillRect(-22, 6, 32, 3);
+    ctx.fillRect(-22, 12, 38, 3);
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-18, -19);
+    ctx.lineTo(14, 19);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Glittering angular broken storefront glass shards
+  for (let i = 0; i < 42; i++) {
+    const gx = 56 + ((i * 113) % 400);
+    const gy = 56 + ((i * 167) % 400);
+    const sz = 5 + (i % 9);
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate((i * 0.91) % (Math.PI * 2));
+    ctx.fillStyle = i % 3 === 0 ? "rgba(235, 248, 255, 0.88)" : "rgba(182, 224, 248, 0.65)";
+    ctx.beginPath();
+    ctx.moveTo(0, -sz);
+    ctx.lineTo(sz * 0.85, sz * 0.35);
+    ctx.lineTo(-sz * 0.65, sz * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  outbreakDebrisCache = tex;
+  return tex;
+}
+
+let flareBounceCache: THREE.CanvasTexture | null = null;
+export function getFlareFloorBounceTexture(): THREE.CanvasTexture {
+  if (flareBounceCache) return flareBounceCache;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, 128, 128);
+  const g = ctx.createRadialGradient(64, 64, 3, 64, 64, 62);
+  g.addColorStop(0.0, "rgba(255, 160, 120, 0.95)");
+  g.addColorStop(0.18, "rgba(255, 48, 32, 0.72)");
+  g.addColorStop(0.55, "rgba(210, 22, 18, 0.28)");
+  g.addColorStop(1.0, "rgba(180, 12, 12, 0.0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  flareBounceCache = tex;
+  return tex;
+}
+
+let mallWayfindingCache: THREE.CanvasTexture | null = null;
+export function getMallWayfindingSignTexture(): THREE.CanvasTexture {
+  if (mallWayfindingCache) return mallWayfindingCache;
+  const c = document.createElement("canvas");
+  c.width = 1024;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#171c24";
+  ctx.fillRect(0, 0, 1024, 256);
+  for (let y = 0; y < 256; y += 3) {
+    ctx.fillStyle = y % 6 === 0 ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.06)";
+    ctx.fillRect(0, y, 1024, 1);
+  }
+  ctx.fillStyle = "#11161f";
+  ctx.fillRect(28, 28, 968, 200);
+  ctx.strokeStyle = "#c9a054";
+  ctx.lineWidth = 5;
+  ctx.strokeRect(28, 28, 968, 200);
+  ctx.fillStyle = "rgba(214, 168, 84, 0.45)";
+  ctx.fillRect(54, 128, 916, 2);
+  ctx.fillStyle = "#fff3d6";
+  ctx.font = "800 40px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("ATRIUM   ·   FOOD COURT   ·   ARCADE", 512, 82);
+  ctx.fillStyle = "#f2be5c";
+  ctx.font = "700 30px system-ui, -apple-system, sans-serif";
+  ctx.fillText("←  ROLLTREPPE OG1       ·       UG PARKDECK B1  ↓", 512, 178);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  mallWayfindingCache = tex;
+  return tex;
+}
+
+let ugParkingMarkingsCache: THREE.CanvasTexture | null = null;
+export function getUgParkingMarkingsTexture(): THREE.CanvasTexture {
+  if (ugParkingMarkingsCache) return ugParkingMarkingsCache;
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, 512, 512);
+  ctx.strokeStyle = "rgba(10, 12, 16, 0.42)";
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.moveTo(155, 0);
+  ctx.bezierCurveTo(165, 160, 145, 340, 160, 512);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(355, 0);
+  ctx.bezierCurveTo(365, 160, 345, 340, 360, 512);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(222, 226, 232, 0.72)";
+  ctx.fillRect(18, 12, 16, 488);
+  ctx.fillRect(478, 12, 16, 488);
+  ctx.fillRect(18, 12, 476, 14);
+  ctx.fillStyle = "rgba(224, 168, 52, 0.76)";
+  for (let y = 52; y < 480; y += 92) {
+    ctx.fillRect(249, y, 14, 54);
+  }
+  ctx.fillStyle = "rgba(232, 236, 240, 0.76)";
+  ctx.font = "900 44px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("B1 · AUSFAHRT", 256, 140);
+  ctx.beginPath();
+  ctx.moveTo(256, 210);
+  ctx.lineTo(318, 286);
+  ctx.lineTo(280, 286);
+  ctx.lineTo(280, 392);
+  ctx.lineTo(232, 392);
+  ctx.lineTo(232, 286);
+  ctx.lineTo(194, 286);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(228, 174, 62, 0.78)";
+  ctx.font = "800 32px system-ui, -apple-system, sans-serif";
+  ctx.fillText("LAGER  →", 256, 456);
+  ctx.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 160; i++) {
+    const cx = (i * 97) % 512;
+    const cy = (i * 151) % 512;
+    ctx.fillStyle = "rgba(0,0,0," + (0.18 + (i % 4) * 0.14).toFixed(2) + ")";
+    ctx.fillRect(cx, cy, 8 + (i % 18), 6 + (i % 14));
+  }
+  ctx.globalCompositeOperation = "source-over";
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  ugParkingMarkingsCache = tex;
+  return tex;
+}
+
+let ugNotausgangCache: THREE.CanvasTexture | null = null;
+export function getUgNotausgangSignTexture(): THREE.CanvasTexture {
+  if (ugNotausgangCache) return ugNotausgangCache;
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 192;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#180a0c";
+  ctx.fillRect(0, 0, 512, 192);
+  ctx.fillStyle = "#b81822";
+  ctx.fillRect(14, 14, 484, 164);
+  ctx.strokeStyle = "#ffd6d8";
+  ctx.lineWidth = 5;
+  ctx.strokeRect(20, 20, 472, 152);
+  ctx.fillStyle = "#fff4f4";
+  ctx.font = "900 54px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("NOTAUSGANG  →", 256, 98);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  ugNotausgangCache = tex;
   return tex;
 }

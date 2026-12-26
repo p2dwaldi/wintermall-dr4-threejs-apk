@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { createSkylightGodRayMaterial, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WingInfo, ZoneId, FloorId } from "../types";
-import { ensureUV2, getContactShadowTexture, getCornerAOTexture, getPBRTextures, getStorefrontGlowTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry } from "./proceduralTextures";
+import { ensureUV2, getContactShadowTexture, getCornerAOTexture, getPBRTextures, getStorefrontGlowTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry, getOutbreakFloorDebrisTexture, getFlareFloorBounceTexture, getMallWayfindingSignTexture } from "./proceduralTextures";
 import { buildWave5WorldExpansion, CulledChunk } from "./Wave5WorldExpansion";
 import { buildWave12Expansion, Wave12ExpansionHandle } from "./Wave12Expansion";
 import { createWave13UndergroundWorld, getWave13FloorHeight, resolveWave13Collision, Wave13UndergroundHandle } from "./Wave13UndergroundWorld";
@@ -94,6 +94,8 @@ export class CircularMallWorld {
   private treeLightMats: THREE.MeshStandardMaterial[] = [];
   private readonly isMobile: boolean;
   private snowMotes?: THREE.Points;
+  private flareEmbers?: THREE.Points;
+  private flareEmberBase: { x: number; y: number; z: number; phase: number; speed: number }[] = [];
   private snowMoteBase: { x: number; y: number; z: number; speed: number; phase: number }[] = [];
   private readonly _snowMat = new THREE.Matrix4();
   private readonly _snowPos = new THREE.Vector3();
@@ -557,6 +559,346 @@ export class CircularMallWorld {
     pillarInst.receiveShadow = true;
     this.group.add(pillarInst);
 
+    // === WAVE 29: Architectural Micro-Detail & DR4 Blackest-Friday Outbreak Storytelling ===
+    {
+      // 1. Chamfered Dark-Steel Column Capitals & Base Plinth Rings (+1 DC InstancedMesh — zero flat 90° column seams!)
+      const capMat = new THREE.MeshStandardMaterial({
+        color: 0x1c222d,
+        roughness: 0.34,
+        metalness: 0.82,
+        envMapIntensity: 1.35,
+      });
+      const collarA = new THREE.CylinderGeometry(0.62, 0.70, 0.22, 8);
+      collarA.translate(0, 0.11, 0);
+      const collarB = new THREE.CylinderGeometry(0.75, 0.79, 0.10, 8);
+      collarB.translate(0, -0.05, 0);
+      const cPos: number[] = [], cNorm: number[] = [], cUv: number[] = [];
+      for (const part of [collarA, collarB]) {
+        const ng = part.index ? part.toNonIndexed() : part;
+        const pa = ng.attributes.position, na = ng.attributes.normal, ua = ng.attributes.uv;
+        for (let k = 0; k < pa.count; k++) {
+          cPos.push(pa.getX(k), pa.getY(k), pa.getZ(k));
+          cNorm.push(na.getX(k), na.getY(k), na.getZ(k));
+          cUv.push(ua ? ua.getX(k) : 0, ua ? ua.getY(k) : 0);
+        }
+        if (ng !== part) ng.dispose();
+        part.dispose();
+      }
+      const capGeo = new THREE.BufferGeometry();
+      capGeo.setAttribute("position", new THREE.Float32BufferAttribute(cPos, 3));
+      capGeo.setAttribute("normal", new THREE.Float32BufferAttribute(cNorm, 3));
+      capGeo.setAttribute("uv", new THREE.Float32BufferAttribute(cUv, 2));
+      ensureUV2(capGeo);
+
+      const capInst = new THREE.InstancedMesh(capGeo, capMat, colMatrices.length * 4);
+      capInst.name = "wave29_column_capitals_plinths";
+      const cP = new THREE.Vector3(), cQ = new THREE.Quaternion(), cS = new THREE.Vector3();
+      const cDum = new THREE.Object3D();
+      let ci = 0;
+      for (let idx = 0; idx < colMatrices.length; idx++) {
+        colMatrices[idx].decompose(cP, cQ, cS);
+        // EG base plinth, EG under-soffit capital, OG1 base plinth, OG1 top capital
+        const rings: [number, number][] = [
+          [0.10, 1],
+          [OG1_HEIGHT - 0.56, -1],
+          [OG1_HEIGHT + 0.10, 1],
+          [11.78, -1],
+        ];
+        for (const [ry, flipY] of rings) {
+          cDum.position.set(cP.x, ry, cP.z);
+          cDum.rotation.set(0, 0, 0);
+          cDum.scale.set(1, flipY, 1);
+          cDum.updateMatrix();
+          capInst.setMatrixAt(ci++, cDum.matrix);
+        }
+      }
+      capInst.instanceMatrix.needsUpdate = true;
+      this.group.add(capInst);
+
+      // 2. Suspended Illuminated Mall Zone Wayfinding Signs (+1 DC InstancedMesh — hung on twin steel rods from soffit!)
+      const wfTex = getMallWayfindingSignTexture();
+      const wfMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: wfTex,
+        emissive: 0xffe4b2,
+        emissiveMap: wfTex,
+        emissiveIntensity: 0.92,
+        roughness: 0.30,
+        metalness: 0.45,
+        envMapIntensity: 1.25,
+      });
+      const wfParts: { geo: THREE.BufferGeometry; mapFace: boolean }[] = [];
+      const housing = new THREE.BoxGeometry(3.45, 0.86, 0.14);
+      const rodL = new THREE.CylinderGeometry(0.022, 0.022, 0.95, 6);
+      rodL.translate(-1.35, 0.90, 0);
+      const rodR = new THREE.CylinderGeometry(0.022, 0.022, 0.95, 6);
+      rodR.translate(1.35, 0.90, 0);
+      const frontFace = new THREE.PlaneGeometry(3.36, 0.78);
+      frontFace.translate(0, 0, 0.074);
+      const backFace = new THREE.PlaneGeometry(3.36, 0.78);
+      backFace.rotateY(Math.PI);
+      backFace.translate(0, 0, -0.074);
+      wfParts.push(
+        { geo: housing, mapFace: false },
+        { geo: rodL, mapFace: false },
+        { geo: rodR, mapFace: false },
+        { geo: frontFace, mapFace: true },
+        { geo: backFace, mapFace: true }
+      );
+      const wPos: number[] = [], wNorm: number[] = [], wUv: number[] = [];
+      for (const wp of wfParts) {
+        const ng = wp.geo.index ? wp.geo.toNonIndexed() : wp.geo;
+        const pa = ng.attributes.position, na = ng.attributes.normal, ua = ng.attributes.uv;
+        for (let k = 0; k < pa.count; k++) {
+          wPos.push(pa.getX(k), pa.getY(k), pa.getZ(k));
+          wNorm.push(na.getX(k), na.getY(k), na.getZ(k));
+          if (wp.mapFace && ua) wUv.push(ua.getX(k), ua.getY(k));
+          else wUv.push(0.01, 0.01); // dark brushed-steel corner pixel
+        }
+        if (ng !== wp.geo) ng.dispose();
+        wp.geo.dispose();
+      }
+      const wfGeo = new THREE.BufferGeometry();
+      wfGeo.setAttribute("position", new THREE.Float32BufferAttribute(wPos, 3));
+      wfGeo.setAttribute("normal", new THREE.Float32BufferAttribute(wNorm, 3));
+      wfGeo.setAttribute("uv", new THREE.Float32BufferAttribute(wUv, 2));
+      ensureUV2(wfGeo);
+
+      const wfSpecs: [number, number, number][] = [];
+      // 6 suspended under OG1 soffit around EG perimeter walkway
+      for (let i = 0; i < 6; i++) {
+        const ang = (i * Math.PI * 2) / 6 + 0.26;
+        wfSpecs.push([ang, 18.8, OG1_HEIGHT - 1.05]);
+      }
+      // 4 suspended along OG1 upper gallery walkway
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI * 2) / 4 + 0.52;
+        wfSpecs.push([ang, 20.6, OG1_HEIGHT + 3.72]);
+      }
+      const wfInst = new THREE.InstancedMesh(wfGeo, wfMat, wfSpecs.length);
+      wfInst.name = "wave29_mall_wayfinding_signs";
+      wfSpecs.forEach(([ang, rad, sy], idx) => {
+        cDum.position.set(Math.cos(ang) * rad, sy, Math.sin(ang) * rad);
+        cDum.rotation.set(0, -ang + Math.PI * 0.5, 0);
+        cDum.scale.set(1, 1, 1);
+        cDum.updateMatrix();
+        wfInst.setMatrixAt(idx, cDum.matrix);
+      });
+      wfInst.instanceMatrix.needsUpdate = true;
+      this.group.add(wfInst);
+
+      // 3. Scattered Blackest-Friday Outbreak Floor Debris (+1 DC InstancedMesh — flyers, broken glass, pine needles, scuffs!)
+      const debrisTex = getOutbreakFloorDebrisTexture();
+      const debrisMat = new THREE.MeshStandardMaterial({
+        map: debrisTex,
+        color: 0xffffff,
+        roughness: 0.34,
+        metalness: 0.14,
+        envMapIntensity: 1.45,
+        transparent: true,
+        alphaTest: 0.03,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const debrisGeo = ensureUV2(new THREE.PlaneGeometry(2.5, 2.5));
+      debrisGeo.rotateX(-Math.PI / 2);
+      const debrisCount = 64;
+      const debrisInst = new THREE.InstancedMesh(debrisGeo, debrisMat, debrisCount);
+      debrisInst.name = "wave29_outbreak_floor_debris";
+      for (let i = 0; i < debrisCount; i++) {
+        const h1 = Math.sin(i * 12.9898 + 1.23) * 43758.5453;
+        const r1 = h1 - Math.floor(h1);
+        const h2 = Math.sin(i * 78.233 + 4.56) * 43758.5453;
+        const r2 = h2 - Math.floor(h2);
+        const h3 = Math.sin(i * 39.425 + 7.89) * 43758.5453;
+        const r3 = h3 - Math.floor(h3);
+        const isOg1 = i >= 44;
+        const ang = (i * 2.399963) + r1 * 0.42; // golden-angle organic scatter (ZERO repeating grid!)
+        const rad = isOg1
+          ? 17.8 + r2 * 5.6
+          : (i < 14 ? 5.6 + r2 * 3.8 : 9.8 + r2 * 13.8);
+        const dy = isOg1 ? OG1_HEIGHT + 0.016 : 0.016;
+        const sc = 0.85 + r3 * 0.65;
+        cDum.position.set(Math.cos(ang) * rad, dy, Math.sin(ang) * rad);
+        cDum.rotation.set(0, r1 * Math.PI * 2, 0);
+        cDum.scale.set(sc, 1, sc * (0.85 + r2 * 0.3));
+        cDum.updateMatrix();
+        debrisInst.setMatrixAt(i, cDum.matrix);
+      }
+      debrisInst.instanceMatrix.needsUpdate = true;
+      this.group.add(debrisInst);
+
+      // 4. Overturned Mall Stanchions & Velvet Crowd-Control Ropes (+1 DC InstancedMesh, vertex-colored!)
+      const stParts: { geo: THREE.BufferGeometry; col: [number, number, number] }[] = [];
+      const stBase = new THREE.CylinderGeometry(0.18, 0.20, 0.06, 10);
+      stBase.translate(0, 0.03, 0);
+      const stPole = new THREE.CylinderGeometry(0.032, 0.036, 0.94, 8);
+      stPole.translate(0, 0.50, 0);
+      const stFinial = new THREE.SphereGeometry(0.056, 8, 6);
+      stFinial.translate(0, 1.00, 0);
+      const ropeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.04, 0.88, 0),
+        new THREE.Vector3(0.45, 0.52, 0.14),
+        new THREE.Vector3(0.95, 0.22, -0.06),
+        new THREE.Vector3(1.38, 0.04, 0.18),
+      ]);
+      const stRope = new THREE.TubeGeometry(ropeCurve, 8, 0.024, 5, false);
+      stParts.push(
+        { geo: stBase, col: [0.16, 0.18, 0.22] },
+        { geo: stPole, col: [0.76, 0.60, 0.28] },
+        { geo: stFinial, col: [0.85, 0.68, 0.32] },
+        { geo: stRope, col: [0.58, 0.08, 0.12] }
+      );
+      const sPos: number[] = [], sNorm: number[] = [], sCol: number[] = [];
+      for (const sp of stParts) {
+        const ng = sp.geo.index ? sp.geo.toNonIndexed() : sp.geo;
+        const pa = ng.attributes.position, na = ng.attributes.normal;
+        for (let k = 0; k < pa.count; k++) {
+          sPos.push(pa.getX(k), pa.getY(k), pa.getZ(k));
+          sNorm.push(na.getX(k), na.getY(k), na.getZ(k));
+          sCol.push(sp.col[0], sp.col[1], sp.col[2]);
+        }
+        if (ng !== sp.geo) ng.dispose();
+        sp.geo.dispose();
+      }
+      const stGeo = new THREE.BufferGeometry();
+      stGeo.setAttribute("position", new THREE.Float32BufferAttribute(sPos, 3));
+      stGeo.setAttribute("normal", new THREE.Float32BufferAttribute(sNorm, 3));
+      stGeo.setAttribute("color", new THREE.Float32BufferAttribute(sCol, 3));
+      ensureUV2(stGeo);
+      const stMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.36,
+        metalness: 0.62,
+        envMapIntensity: 1.25,
+      });
+      const stanchionSpecs: [number, number, number, number, number][] = [
+        // [x, z, rotY, tiltX, tiltZ] — 7 toppled on floor + 3 tilted standing near entrance & escalators
+        [8.2, 13.4, 0.55, Math.PI * 0.48, 0.12],
+        [2.4, 14.5, 1.92, 0.24, -0.18],
+        [-5.4, 12.8, -0.82, Math.PI * 0.49, -0.08],
+        [-10.2, 9.6, 2.35, Math.PI * 0.48, 0.15],
+        [10.8, 8.2, -1.45, Math.PI * 0.49, -0.10],
+        [12.4, -7.8, 0.35, 0.18, 0.16],
+        [10.9, -9.2, 2.75, Math.PI * 0.48, 0.05],
+        [-11.6, -8.4, -2.15, Math.PI * 0.48, -0.12],
+        [-13.4, -6.8, 0.85, 0.22, -0.14],
+        [2.6, -15.4, 1.48, Math.PI * 0.49, 0.08],
+      ];
+      const stInst = new THREE.InstancedMesh(stGeo, stMat, stanchionSpecs.length);
+      stInst.name = "wave29_overturned_stanchions";
+      stanchionSpecs.forEach(([sx, sz, ry, tx, tz], idx) => {
+        const isToppled = Math.abs(tx) > 1.0;
+        cDum.position.set(sx, isToppled ? 0.19 : 0.0, sz);
+        cDum.rotation.set(tx, ry, tz);
+        cDum.scale.set(1, 1, 1);
+        cDum.updateMatrix();
+        stInst.setMatrixAt(idx, cDum.matrix);
+      });
+      stInst.instanceMatrix.needsUpdate = true;
+      this.group.add(stInst);
+
+      // 5. Glowing Crimson Emergency Road Flares (+3 DC: bodies+tips, floor bounce, ember sparks — 0 extra PointLights!)
+      const atriumFlarePos: [number, number, number][] = [
+        [6.8, 0, 12.2],
+        [-7.5, 0, 11.4],
+        [11.8, 0, -5.6],
+        [-11.2, 0, -7.2],
+        [3.2, 0, -14.8],
+        [-14.6, 0, 4.4],
+      ];
+      const flareBodyGeo = new THREE.CylinderGeometry(0.032, 0.036, 0.34, 8);
+      flareBodyGeo.rotateZ(Math.PI * 0.48);
+      const flareTipGeo = new THREE.SphereGeometry(0.078, 8, 6);
+      flareTipGeo.translate(0.18, 0.02, 0);
+      const flPos: number[] = [], flNorm: number[] = [];
+      for (const fg of [flareBodyGeo, flareTipGeo]) {
+        const ng = fg.index ? fg.toNonIndexed() : fg;
+        const pa = ng.attributes.position, na = ng.attributes.normal;
+        for (let k = 0; k < pa.count; k++) {
+          flPos.push(pa.getX(k), pa.getY(k), pa.getZ(k));
+          flNorm.push(na.getX(k), na.getY(k), na.getZ(k));
+        }
+        if (ng !== fg) ng.dispose();
+        fg.dispose();
+      }
+      const flareGeo = new THREE.BufferGeometry();
+      flareGeo.setAttribute("position", new THREE.Float32BufferAttribute(flPos, 3));
+      flareGeo.setAttribute("normal", new THREE.Float32BufferAttribute(flNorm, 3));
+      const flareMat = new THREE.MeshStandardMaterial({
+        color: 0xffd6cc,
+        emissive: 0xff2618,
+        emissiveIntensity: 2.35,
+        roughness: 0.25,
+        metalness: 0.1,
+      });
+      const flareInst = new THREE.InstancedMesh(flareGeo, flareMat, atriumFlarePos.length);
+      flareInst.name = "wave29_atrium_emergency_flares";
+
+      const flareBounceGeo = new THREE.PlaneGeometry(3.8, 3.8);
+      flareBounceGeo.rotateX(-Math.PI / 2);
+      const flareBounceMat = new THREE.MeshBasicMaterial({
+        map: getFlareFloorBounceTexture(),
+        color: 0xff3b24,
+        transparent: true,
+        opacity: 0.68,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const flareBounceInst = new THREE.InstancedMesh(flareBounceGeo, flareBounceMat, atriumFlarePos.length);
+      flareBounceInst.name = "wave29_atrium_flare_bounces";
+
+      atriumFlarePos.forEach(([fx, fy, fz], idx) => {
+        cDum.position.set(fx, fy + 0.045, fz);
+        cDum.rotation.set(0, idx * 1.15 + 0.4, 0);
+        cDum.scale.set(1, 1, 1);
+        cDum.updateMatrix();
+        flareInst.setMatrixAt(idx, cDum.matrix);
+
+        cDum.position.set(fx, fy + 0.022, fz);
+        cDum.rotation.set(0, 0, 0);
+        cDum.scale.set(1, 1, 1);
+        cDum.updateMatrix();
+        flareBounceInst.setMatrixAt(idx, cDum.matrix);
+
+        // 6 drifting tiny ember sparks per flare
+        for (let e = 0; e < 6; e++) {
+          this.flareEmberBase.push({
+            x: fx + ((e % 3) - 1) * 0.16,
+            y: fy + 0.12 + e * 0.16,
+            z: fz + (Math.floor(e / 3) - 0.5) * 0.16,
+            phase: idx * 1.7 + e * 0.9,
+            speed: 0.55 + (e % 3) * 0.25,
+          });
+        }
+      });
+      flareInst.instanceMatrix.needsUpdate = true;
+      flareBounceInst.instanceMatrix.needsUpdate = true;
+      this.group.add(flareInst, flareBounceInst);
+
+      const emberPositions = new Float32Array(this.flareEmberBase.length * 3);
+      for (let i = 0; i < this.flareEmberBase.length; i++) {
+        emberPositions[i * 3] = this.flareEmberBase[i].x;
+        emberPositions[i * 3 + 1] = this.flareEmberBase[i].y;
+        emberPositions[i * 3 + 2] = this.flareEmberBase[i].z;
+      }
+      const emberGeo = new THREE.BufferGeometry();
+      emberGeo.setAttribute("position", new THREE.BufferAttribute(emberPositions, 3));
+      const emberMat = new THREE.PointsMaterial({
+        color: 0xff6e42,
+        size: 0.12,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.flareEmbers = new THREE.Points(emberGeo, emberMat);
+      this.flareEmbers.name = "wave29_flare_embers";
+      this.group.add(this.flareEmbers);
+    }
+
     // Wave 28: Baked Architectural Corner AO Skirts (1 single InstancedMesh = +1 DC, 0 runtime AO cost!)
     {
       const aoSkirtGeo = new THREE.PlaneGeometry(1, 0.55);
@@ -758,6 +1100,65 @@ export class CircularMallWorld {
     const snowRim = new THREE.Mesh(snowRimGeo, snowMat);
     snowRim.position.y = 0.92;
     this.group.add(snowRim);
+
+    // Wave 29: Hero Centerpiece Christmas Tree Polish — warm blooming fairy-light clusters + rich metallic crimson/gold ornaments (+2 DC!)
+    {
+      const fairyCount = 110;
+      const fairyGeo = new THREE.OctahedronGeometry(0.068, 0);
+      const fairyMat = new THREE.MeshStandardMaterial({
+        color: 0xfff0cc,
+        emissive: 0xffc65c,
+        emissiveIntensity: 1.65,
+        roughness: 0.22,
+        metalness: 0.05,
+      });
+      const fairyInst = new THREE.InstancedMesh(fairyGeo, fairyMat, fairyCount);
+      fairyInst.name = "wave29_tree_fairy_lights";
+      const tDum = new THREE.Object3D();
+      for (let i = 0; i < fairyCount; i++) {
+        const t = i / (fairyCount - 1);
+        const y = 1.75 + t * 7.85;
+        const coneR = THREE.MathUtils.lerp(3.05, 0.28, Math.pow(t, 0.92));
+        const ang = t * Math.PI * 19.0 + (i % 3) * 0.18;
+        const jitterR = coneR * (0.94 + ((i * 37) % 13) * 0.01);
+        tDum.position.set(Math.cos(ang) * jitterR, y, Math.sin(ang) * jitterR);
+        tDum.rotation.set(0, 0, 0);
+        const sc = 0.85 + (i % 4) * 0.14;
+        tDum.scale.setScalar(sc);
+        tDum.updateMatrix();
+        fairyInst.setMatrixAt(i, tDum.matrix);
+      }
+      fairyInst.instanceMatrix.needsUpdate = true;
+
+      const ornCount = 72;
+      const ornGeo = new THREE.IcosahedronGeometry(0.135, 0);
+      const ornMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.20,
+        metalness: 0.82,
+        envMapIntensity: 1.55,
+      });
+      const ornInst = new THREE.InstancedMesh(ornGeo, ornMat, ornCount);
+      ornInst.name = "wave29_tree_ornaments";
+      const ornPalette = [0xb81d24, 0xe5b84b, 0xd4222a, 0xd8dce6, 0xc99632];
+      const oCol = new THREE.Color();
+      for (let i = 0; i < ornCount; i++) {
+        const t = (i + 0.5) / ornCount;
+        const y = 1.90 + t * 7.15;
+        const coneR = THREE.MathUtils.lerp(2.95, 0.42, Math.pow(t, 0.92));
+        const ang = i * 2.399963;
+        tDum.position.set(Math.cos(ang) * coneR, y, Math.sin(ang) * coneR);
+        tDum.rotation.set(0, 0, 0);
+        tDum.scale.setScalar(0.85 + (i % 3) * 0.16);
+        tDum.updateMatrix();
+        ornInst.setMatrixAt(i, tDum.matrix);
+        ornInst.setColorAt(i, oCol.setHex(ornPalette[i % ornPalette.length]));
+      }
+      ornInst.instanceMatrix.needsUpdate = true;
+      if (ornInst.instanceColor) ornInst.instanceColor.needsUpdate = true;
+      this.group.add(fairyInst, ornInst);
+      this.indoorCoreObjects.push(fairyInst, ornInst);
+    }
 
     // Wave 19 AAA Layered Atrium Christmas Tree (Mila's 7.5m sculpted GLB, 100% AO, 0 transmission, em <= 0.40)
     const treeLoader = new GLTFLoader();
@@ -2058,6 +2459,22 @@ export class CircularMallWorld {
     this.hemiLight.intensity = THREE.MathUtils.lerp(0.21, 0.64, outBlend);
     this.hemiLight.color.lerpColors(this._indoorSky, this._outdoorSky, outBlend);
     this.hemiLight.groundColor.lerpColors(this._indoorGround, this._outdoorGround, outBlend);
+
+    // Wave 29: Gently drift crimson road-flare ember sparks upward
+    if (this.flareEmbers && this.flareEmberBase.length > 0) {
+      const posAttr = this.flareEmbers.geometry.getAttribute("position") as THREE.BufferAttribute;
+      for (let i = 0; i < this.flareEmberBase.length; i++) {
+        const eb = this.flareEmberBase[i];
+        const rise = ((elapsed * eb.speed + eb.phase) % 1.15);
+        posAttr.setXYZ(
+          i,
+          eb.x + Math.sin(elapsed * 2.4 + eb.phase) * 0.08,
+          0.10 + rise,
+          eb.z + Math.cos(elapsed * 2.1 + eb.phase) * 0.08
+        );
+      }
+      posAttr.needsUpdate = true;
+    }
 
     if (this.snowMotes && this.snowMoteBase.length > 0) {
       const posAttr = this.snowMotes.geometry.getAttribute("position") as THREE.BufferAttribute;
