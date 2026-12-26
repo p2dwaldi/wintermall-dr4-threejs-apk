@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { createSkylightGodRayMaterial, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WingInfo, ZoneId, FloorId } from "../types";
-import { ensureUV2, getContactShadowTexture, getPBRTextures, getStorefrontGlowTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry } from "./proceduralTextures";
+import { ensureUV2, getContactShadowTexture, getCornerAOTexture, getPBRTextures, getStorefrontGlowTexture, getShoppingBagTexture, getGiftParcelTexture, createPaperShoppingBagGeometry } from "./proceduralTextures";
 import { buildWave5WorldExpansion, CulledChunk } from "./Wave5WorldExpansion";
 import { buildWave12Expansion, Wave12ExpansionHandle } from "./Wave12Expansion";
 import { createWave13UndergroundWorld, getWave13FloorHeight, resolveWave13Collision, Wave13UndergroundHandle } from "./Wave13UndergroundWorld";
@@ -227,7 +227,7 @@ export class CircularMallWorld {
       envMapIntensity: opts.envMapIntensity ?? 1.15,
       side: opts.side ?? THREE.FrontSide
     };
-    const mat = (!this.isMobile && opts.clearcoat !== undefined)
+    const mat = (opts.clearcoat !== undefined)
       ? new THREE.MeshPhysicalMaterial({
           ...base,
           clearcoat: opts.clearcoat,
@@ -262,10 +262,10 @@ export class CircularMallWorld {
 
   private buildAtriumAndBalcony(): void {
     const terrazzoMat = this.makePBRMat("terrazzo", 10, 10, {
-      metalness: 0.1,
-      roughness: 0.60,
-      clearcoat: 0.52,
-      clearcoatRoughness: 0.16,
+      metalness: 0.10,
+      roughness: 0.58,
+      clearcoat: 0.58,
+      clearcoatRoughness: 0.22,
       envMapIntensity: 1.25
     });
     const plasterMat = this.makePBRMat("snowPlaster", 8, 2, {
@@ -482,6 +482,7 @@ export class CircularMallWorld {
       ensureUV2(frameGeo);
 
       const bayGlassGeo = new THREE.PlaneGeometry(fw - 0.28, fh - 0.30);
+      bayGlassGeo.rotateY(Math.PI); // Wave 28: Face inward so interior SALE neon reads left-to-right!
       const bayGlassTex = getStorefrontGlowTexture("#FFD288", false);
       const bayGlassMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -555,6 +556,71 @@ export class CircularMallWorld {
     colMatrices.forEach((m, idx) => pillarInst.setMatrixAt(idx, m));
     pillarInst.receiveShadow = true;
     this.group.add(pillarInst);
+
+    // Wave 28: Baked Architectural Corner AO Skirts (1 single InstancedMesh = +1 DC, 0 runtime AO cost!)
+    {
+      const aoSkirtGeo = new THREE.PlaneGeometry(1, 0.55);
+      const aoSkirtMat = new THREE.MeshBasicMaterial({
+        map: getCornerAOTexture(),
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const aoMats: THREE.Matrix4[] = [];
+      const tmpP = new THREE.Vector3();
+      const tmpQ = new THREE.Quaternion();
+      const tmpS = new THREE.Vector3();
+      const aoDummy = new THREE.Object3D();
+
+      // 1) Atrium perimeter walls (EG + OG1)
+      const perimSegs = 24;
+      const perimR = ATRIUM_RADIUS - 0.16;
+      const segW = (2 * Math.PI * perimR) / perimSegs + 0.12;
+      for (const floorY of [0, OG1_HEIGHT]) {
+        for (let i = 0; i < perimSegs; i++) {
+          const ang = (i / perimSegs) * Math.PI * 2;
+          aoDummy.position.set(Math.cos(ang) * perimR, floorY + 0.275, Math.sin(ang) * perimR);
+          aoDummy.rotation.set(0, -ang + Math.PI * 0.5, 0);
+          aoDummy.scale.set(segW, 1, 1);
+          aoDummy.updateMatrix();
+          aoMats.push(aoDummy.matrix.clone());
+        }
+      }
+      // 2) Central Tree Planter base skirt (r = 4.74)
+      const planterSegs = 16;
+      const planterR = 4.74;
+      const pSegW = (2 * Math.PI * planterR) / planterSegs + 0.06;
+      for (let i = 0; i < planterSegs; i++) {
+        const ang = (i / planterSegs) * Math.PI * 2;
+        aoDummy.position.set(Math.cos(ang) * planterR, 0.275, Math.sin(ang) * planterR);
+        aoDummy.rotation.set(0, -ang + Math.PI * 0.5, 0);
+        aoDummy.scale.set(pSegW, 1, 1);
+        aoDummy.updateMatrix();
+        aoMats.push(aoDummy.matrix.clone());
+      }
+      // 3) Atrium column bases (4-sided skirt hugging each column on EG & OG1)
+      for (let idx = 0; idx < colMatrices.length; idx++) {
+        colMatrices[idx].decompose(tmpP, tmpQ, tmpS);
+        for (const floorY of [0, OG1_HEIGHT]) {
+          for (let side = 0; side < 4; side++) {
+            const sa = side * Math.PI * 0.5;
+            aoDummy.position.set(tmpP.x + Math.cos(sa) * 0.54, floorY + 0.275, tmpP.z + Math.sin(sa) * 0.54);
+            aoDummy.rotation.set(0, -sa + Math.PI * 0.5, 0);
+            aoDummy.scale.set(1.12, 1, 1);
+            aoDummy.updateMatrix();
+            aoMats.push(aoDummy.matrix.clone());
+          }
+        }
+      }
+      const cornerAOInst = new THREE.InstancedMesh(aoSkirtGeo, aoSkirtMat, aoMats.length);
+      cornerAOInst.name = "wave28_mall_corner_ao_skirts";
+      for (let i = 0; i < aoMats.length; i++) cornerAOInst.setMatrixAt(i, aoMats[i]);
+      cornerAOInst.instanceMatrix.needsUpdate = true;
+      this.group.add(cornerAOInst);
+    }
 
     // Wave 25 (Nora Veto #3): Iconic Real Megaplex Shopping-Center Steel Truss Glass Skylight Dome Overhead!
     // Springing cleanly from upper cornice y=11.8 up to apex y=19.8 so steel truss grid is clearly visible in Atrium!
@@ -875,8 +941,8 @@ export class CircularMallWorld {
 
   private buildRadialWings(): void {
     const terrazzoMat = this.makePBRMat("terrazzo", 4, 8, {
-      clearcoat: 0.32,
-      clearcoatRoughness: 0.25,
+      clearcoat: 0.58,
+      clearcoatRoughness: 0.22,
       envMapIntensity: 1.25
     });
     const stoneMat = this.makePBRMat("medievalStone", 6, 3, { roughness: 0.9, envMapIntensity: 0.85 });

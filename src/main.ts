@@ -11,7 +11,8 @@ import type { GMChaosToysState,
 import { createMallProceduralHDRI } from "./render/ProceduralHDRI";
 import { ContactShadowPool } from "./render/contactShadowPool";
 import { MeleeMagnetism } from "./entities/meleeMagnetism";
-import { AAAPostPipeline } from "./render/AAAPostPipeline";
+import { PostProcessPipeline } from "./render/postProcessPipeline";
+import { AAACameraRig } from "./camera/aaaCameraRig";
 import { CircularMallWorld, OG1_HEIGHT } from "./world/CircularMallWorld";
 import { WORKBENCH_POSITIONS } from "./world/Wave5WorldExpansion";
 import { COMBO_WEAPONS, heroWeaponsReady, getLoadedHeroWeaponCount } from "./weapons/comboWeapons";
@@ -38,7 +39,7 @@ const appEl = document.getElementById("app")!;
 const uiRoot = document.getElementById("ui-root")!;
 
 const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 960;
-const MAX_DPR = isMobile ? 1.5 : 2.0;
+const MAX_DPR = 1.5;
 
 // WebGL2 Renderer — Zero Transmission, Real DPR Cap, ACES Filmic 0.95
 const renderer = new THREE.WebGLRenderer({
@@ -69,9 +70,9 @@ const scene = new THREE.Scene();
 scene.environment = createMallProceduralHDRI(renderer).envMap;
 (scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 1.22;
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 260);
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 260);
 
-const postPipeline = new AAAPostPipeline(
+const postPipeline = new PostProcessPipeline(
   renderer,
   scene,
   camera,
@@ -94,6 +95,7 @@ sceneTransitions.attachAtmosphere(scene);
 const vehicles = new VehicleSystem(scene);
 const contactShadowPool = new ContactShadowPool(scene, 128);
 const meleeMagnet = new MeleeMagnetism();
+const cameraRig = new AAACameraRig();
 
 // Wave 19 Yara GM Chaos Toys (runtime-only, NEVER persisted in SaveSlotData!)
 const gmChaosToys: GMChaosToysState = {
@@ -510,7 +512,6 @@ const ui = new MallUI(uiRoot, {
     lightingIdx = (lightingIdx + 1) % lightingPresets.length;
     const p = lightingPresets[lightingIdx];
     renderer.toneMappingExposure = p.exposure;
-    postPipeline.finalPass.uniforms.uExposure.value = p.exposure;
     scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity);
     world.dirLight.intensity = p.dirIntensity;
     ui.lightingLabel = p.name;
@@ -757,6 +758,7 @@ const camPunch = {
 };
 
 function resetCameraPunch(): void {
+  cameraRig.resetPunch();
   camPunch.x = camPunch.vx = 0;
   camPunch.y = camPunch.vy = 0;
   camPunch.z = camPunch.vz = 0;
@@ -770,6 +772,7 @@ function resetCameraPunch(): void {
 }
 
 function triggerCameraPunch(kind: "light" | "heavy" | "finisher" | "vehicle", swingSide: number): void {
+  cameraRig.triggerPunch(kind, swingSide);
   totalCameraPunchesTriggered++;
   if (kind === "light") {
     camPunch.zeta = 1.0;
@@ -995,6 +998,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
 
   const hasSave = saveSystem.hasSlot(ui.playerId, "autosave") || saveSystem.hasSlot(ui.playerId, "manual");
   let actionBlurBoost = 0;
+  let activeVehicleSpeedKmh = 0;
 
   if (state) {
     const consumedByUI = ui.handleInput(state, hasSave, COMBO_WEAPONS.length);
@@ -1158,6 +1162,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         meleeMagnet.cancel();
         player.root.visible = false;
         const vRes = vehicles.update(simDt, state, world, camera, player.position, zombies, gore, cheats.oneHitKill);
+        activeVehicleSpeedKmh = vRes.speedKmh;
         audio.setMowerEngineActive(vRes.kind === "lawnmower", vRes.speedKmh / 24);
         if (vRes.hits > 0) {
           requestHitstop(vRes.kind === "snowplow" ? 0.020 : 0.015, 0.06, true, false);
@@ -1288,6 +1293,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         const mitigated = Math.max(1, Math.round(zEvents.playerDamageTaken * (1 - dr)));
         player.hp = Math.max(0, player.hp - mitigated);
         player.hitFlashTimer = 0.25;
+        cameraRig.triggerPunch("damage", Math.random() > 0.5 ? 1 : -1);
         audio.playZombieGrowl();
         if (player.hp <= 0) {
           ui.setMode("defeated");
@@ -1373,22 +1379,22 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     zombies.update(simDt * 0.45, _startOrbitGhostPos, world, true, gore);
   }
 
-  // Wave 14: Apply 2nd-order directional spring camera punch on baseDt AFTER player.update (respects showcaseCamLock!)
+  // Wave 28: AAA Over-the-Shoulder Camera Rig (spring-arm, wall pull-in, sprint FOV, stride sway, combat punch)
   if (!showcaseCamLock && ui.mode === "playing") {
     stepCameraPunch(baseDt);
-    const cy = Math.cos(player.cameraYaw);
-    const sy = Math.sin(player.cameraYaw);
-    camera.position.x += cy * camPunch.x - sy * camPunch.z;
-    camera.position.z += -sy * camPunch.x - cy * camPunch.z;
-    camera.position.y += camPunch.y;
-    if (Math.abs(camPunch.roll) > 0.005) {
-      camera.rotateZ(camPunch.roll * (Math.PI / 180));
-    }
-    if (Math.abs(camPunch.fov - camPunch.lastAppliedFov) > 0.01) {
-      camera.fov = 62 + camPunch.fov;
-      camera.updateProjectionMatrix();
-      camPunch.lastAppliedFov = camPunch.fov;
-    }
+    cameraRig.update(baseDt, camera, {
+      playerPos: player.position,
+      cameraYaw: player.cameraYaw,
+      cameraPitch: player.cameraPitch,
+      speedNorm: player.speedNorm,
+      isSprinting: player.isSprinting,
+      isAiming: Boolean(state?.aim),
+      inVehicle: Boolean(vehicles.activeVehicle),
+      vehicleSpeedKmh: activeVehicleSpeedKmh,
+      vehicleYaw: vehicles.activeVehicle?.yaw,
+      vehiclePos: vehicles.activeVehicle?.pos,
+      world,
+    });
   }
 
   // Wave 15B: Update Safehouse buffs & Luna SceneTransitions (Warm Shelter + 3 Weather/Time Presets + Atrium Skylight)
@@ -1418,6 +1424,10 @@ function stepFrame(dtRaw: number, skipInput = false): void {
   if (showcaseCamLock) {
     camera.position.copy(showcaseCamLock.pos);
     camera.lookAt(showcaseCamLock.look);
+    if (Math.abs(camera.fov - 58) > 0.05) {
+      camera.fov = 58;
+      camera.updateProjectionMatrix();
+    }
   } else if (ui.mode === "start") {
     // Cinematic Festive Atrium Orbit around the glowing Christmas tree, snowflakes, Mila's Kiosk & roaming zombies!
     const a = elapsedSec * 0.22;
@@ -1595,6 +1605,7 @@ declare global {
       setWeatherPreset: (id: WeatherTimePresetId) => WeatherTimePresetId;
       openFullMap: () => void;
       testWave19Systems: () => { hasUgBlackout: boolean; hasFerrisFlare: boolean; fuseCount: number; flareCount: number; choirCount: number; confettiVisible: boolean; gmAuthorizedDefault: boolean };
+      testWave28Camera: () => { walkFov: number; sprintFov: number; shoulderOffset: number; collisionPullIn: number; punchMag: number; bloomThreshold: number; bloomStrength: number; msaaSamples: number };
   testWave18Persistence: () => Promise<{ brokenBeforeSave: number[]; brokenAfterReload: number[]; cratePersisted: boolean; staffModelsOk: boolean; }>;
       setUiScale: (s: 100 | 125 | 150) => void;
       showTestPaTicker: (msg: string) => void;
@@ -1608,6 +1619,68 @@ declare global {
 }
 
 if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
+  testWave28Camera: () => {
+    showcaseCamLock = null;
+    ui.setMode("playing");
+    cameraRig.reset();
+    // 1) Open Atrium walk framing
+    player.teleport(new THREE.Vector3(0, 0, 12), Math.PI);
+    player.cameraYaw = Math.PI;
+    player.cameraPitch = 0.18;
+    player.speedNorm = 0.0;
+    player.isSprinting = false;
+    cameraRig.update(0.016, camera, {
+      playerPos: player.position, cameraYaw: player.cameraYaw, cameraPitch: player.cameraPitch,
+      speedNorm: 0, isSprinting: false, isAiming: false, inVehicle: false, world
+    }, true);
+    const walkTel = cameraRig.getTelemetry();
+
+    // 2) Sprint FOV kick over 0.6s
+    player.speedNorm = 1.0;
+    player.isSprinting = true;
+    for (let i = 0; i < 36; i++) {
+      cameraRig.update(0.016, camera, {
+        playerPos: player.position, cameraYaw: player.cameraYaw, cameraPitch: player.cameraPitch,
+        speedNorm: 1.0, isSprinting: true, isAiming: false, inVehicle: false, world
+      });
+    }
+    const sprintTel = cameraRig.getTelemetry();
+
+    // 3) Obstacle/Wall collision pull-in test: Hank beside Central Planter (r=4.95) facing +Z so camera arm sweeps backward into solid planter!
+    player.teleport(new THREE.Vector3(0, 0, 6.0), 0);
+    player.cameraYaw = 0;
+    player.cameraPitch = 0.10;
+    for (let i = 0; i < 20; i++) {
+      cameraRig.update(0.016, camera, {
+        playerPos: player.position, cameraYaw: player.cameraYaw, cameraPitch: player.cameraPitch,
+        speedNorm: 0, isSprinting: false, isAiming: false, inVehicle: false, world
+      });
+    }
+    const wallTel = cameraRig.getTelemetry();
+
+    // 4) Heavy-swing combat punch test
+    cameraRig.triggerPunch("heavy", 1);
+    cameraRig.update(0.016, camera, {
+      playerPos: player.position, cameraYaw: player.cameraYaw, cameraPitch: player.cameraPitch,
+      speedNorm: 0, isSprinting: false, isAiming: false, inVehicle: false, world
+    });
+    const punchTel = cameraRig.getTelemetry();
+
+    // Restore clean Atrium start
+    player.teleport(new THREE.Vector3(0, 0, 12), Math.PI);
+    player.cameraYaw = Math.PI;
+    cameraRig.reset();
+    return {
+      walkFov: walkTel.fov,
+      sprintFov: sprintTel.fov,
+      shoulderOffset: walkTel.shoulderOffset,
+      collisionPullIn: wallTel.collisionPullIn,
+      punchMag: punchTel.punchMag,
+      bloomThreshold: postPipeline.bloomPass.threshold,
+      bloomStrength: postPipeline.bloomPass.strength,
+      msaaSamples: postPipeline.msaaSamples,
+    };
+  },
   waitReady: async () => {
     const [hOk, zOk, wCount, pCount, aOk] = await Promise.all([player.readyPromise, zombies.readyPromise, heroWeaponsReady, world.propsReady, anaCompanion.readyPromise]);
     return hOk && zOk && aOk && wCount >= 25 && pCount >= 32;
@@ -1629,6 +1702,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       fpsEstimate: Math.round(fpsEstimate),
       msaaSamples: postPipeline.msaaSamples,
       bloomEnabled: postPipeline.bloomPass.enabled,
+      cameraRig: cameraRig.getTelemetry(),
       motionBlurMag: Number(postPipeline.motionBlurMag.toFixed(5)),
       activeZombies,
       activeBosses,

@@ -224,10 +224,23 @@ export function createTerrazzoMarbleTextures(size = 512): {
       aCtx.fillStyle = `rgb(${82 + v}, ${86 + v}, ${94 + v})`;
       aCtx.fillRect(x, y, w, h);
 
-      // Scuffed wax vs grimy traffic roughness variation (0.24-0.54)
-      const rv = Math.floor(64 + rand() * 76);
+      // Wave 28: High-contrast waxed tile centers (roughness 0.14-0.28) vs scuffed foot-traffic matte patches (0.58-0.78)
+      const rv = Math.floor(38 + rand() * 34);
       rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
       rCtx.fillRect(x, y, w, h);
+      // Matte foot-traffic scuff streaks across worn paths
+      const scuffCount = 2 + Math.floor(rand() * 3);
+      for (let sc = 0; sc < scuffCount; sc++) {
+        const sx = x + rand() * w;
+        const sy = y + rand() * h;
+        const sr = (step * 0.18) + rand() * (step * 0.28);
+        const sg = rCtx.createRadialGradient(sx, sy, sr * 0.1, sx, sy, sr);
+        const scuffVal = Math.floor(155 + rand() * 48); // 0.60 - 0.79 matte scuff
+        sg.addColorStop(0, `rgba(${scuffVal},${scuffVal},${scuffVal},0.75)`);
+        sg.addColorStop(1, `rgba(${scuffVal},${scuffVal},${scuffVal},0.0)`);
+        rCtx.fillStyle = sg;
+        rCtx.fillRect(x, y, w, h);
+      }
 
       oCtx.fillStyle = "rgb(238,238,238)";
       oCtx.fillRect(x, y, w, h);
@@ -570,7 +583,7 @@ export function getPBRTextures(
   if (preset === "terrazzo" || preset === "snowyAsphalt" || preset === "mallFacade") {
     const built =
       preset === "terrazzo"
-        ? createTerrazzoMarbleTextures(512)
+        ? createTerrazzoMarbleTextures(1024)
         : preset === "snowyAsphalt"
           ? createWinterAsphaltTextures(512)
           : createMallFacadeTextures(512);
@@ -1426,5 +1439,34 @@ export function getIrregularBloodSplatterTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   _bloodSplatterTex = tex;
+  return tex;
+}
+
+
+let cornerAOCache: THREE.CanvasTexture | null = null;
+/**
+ * Wave 28: Soft vertical alpha-gradient dark Corner AO skirt texture
+ * rgba(5, 8, 14, 0.68) at floor junction fading smoothly to 0.0 at top (0.55m height).
+ */
+export function getCornerAOTexture(): THREE.CanvasTexture {
+  if (cornerAOCache) return cornerAOCache;
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext("2d")!;
+  ctx.clearRect(0, 0, 64, 128);
+  const grad = ctx.createLinearGradient(0, 128, 0, 0);
+  grad.addColorStop(0.0, "rgba(5, 8, 14, 0.70)");
+  grad.addColorStop(0.22, "rgba(5, 8, 14, 0.44)");
+  grad.addColorStop(0.55, "rgba(5, 8, 14, 0.16)");
+  grad.addColorStop(1.0, "rgba(5, 8, 14, 0.0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  cornerAOCache = tex;
   return tex;
 }

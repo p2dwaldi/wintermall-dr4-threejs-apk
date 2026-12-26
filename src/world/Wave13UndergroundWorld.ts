@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { getIrregularBloodSplatterTexture } from "./proceduralTextures";
 import { getWetBloodRoughnessMap, updateMallFlickers, type FlickerTarget } from "../render/nextGenMallShaders";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { ensureUV2, getHazardChevronTexture, getPBRTextures, getWeatheredConcretePillarTexture } from "./proceduralTextures";
+import { ensureUV2, getHazardChevronTexture, getCornerAOTexture, getPBRTextures, getWeatheredConcretePillarTexture } from "./proceduralTextures";
 
 export const UG_FLOOR_Y = -5.5;
 export const UG_CEILING_Y = -1.1;
@@ -257,15 +257,19 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
   const metalPbr = getPBRTextures("gunmetal", 4, 4);
   const snowPbr = getPBRTextures("snowyAsphalt", 6, 6);
 
-  const ugFloorMat = new THREE.MeshStandardMaterial({
-    color: 0x6f7986,
+  // Wave 28: Damp UG concrete with MeshPhysicalMaterial clearcoat oil/water sheen (0 transmission!)
+  const ugFloorMat = new THREE.MeshPhysicalMaterial({
+    color: 0x66707d,
     map: concretePbr.map,
     aoMap: concretePbr.aoMap,
     normalMap: concretePbr.normalMap,
     roughnessMap: concretePbr.roughnessMap,
-    roughness: 0.66,
-    metalness: 0.04,
-    envMapIntensity: 1.18,
+    roughness: 0.72,
+    metalness: 0.05,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.12,
+    clearcoatRoughnessMap: concretePbr.roughnessMap,
+    envMapIntensity: 1.38,
   });
 
   const ugCeilingMat = new THREE.MeshStandardMaterial({
@@ -499,6 +503,57 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       bandInst.setMatrixAt(i, dummy.matrix);
     });
     ugGarageGroup.add(pillarInst, bandInst);
+
+    // Wave 28: UG Concrete Pillar & Perimeter Wall Corner AO Skirts (1 single InstancedMesh = +1 DC!)
+    {
+      const ugAoGeo = new THREE.PlaneGeometry(1, 0.55);
+      const ugAoMat = new THREE.MeshBasicMaterial({
+        map: getCornerAOTexture(),
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const ugAoMats: THREE.Matrix4[] = [];
+      const aoD = new THREE.Object3D();
+      // 4 sides around every UG concrete pillar
+      for (const [cx, cz] of pillarPositions) {
+        const offsets: [number, number, number][] = [
+          [0, 0.58, 0],
+          [0, -0.58, Math.PI],
+          [0.58, 0, Math.PI * 0.5],
+          [-0.58, 0, -Math.PI * 0.5],
+        ];
+        for (const [ox, oz, ry] of offsets) {
+          aoD.position.set(cx + ox, UG_FLOOR_Y + 0.275, cz + oz);
+          aoD.rotation.set(0, ry, 0);
+          aoD.scale.set(1.18, 1, 1);
+          aoD.updateMatrix();
+          ugAoMats.push(aoD.matrix.clone());
+        }
+      }
+      // Garage perimeter wall base skirts (East, North, SouthL, SouthR)
+      const wallSkirts: [number, number, number, number][] = [
+        [31.65, 8, 48, -Math.PI * 0.5],
+        [11, -15.65, 42, 0],
+        [-10, 31.65, 28, Math.PI],
+        [22, 31.65, 20, Math.PI],
+      ];
+      for (const [wx, wz, wLen, wRot] of wallSkirts) {
+        aoD.position.set(wx, UG_FLOOR_Y + 0.275, wz);
+        aoD.rotation.set(0, wRot, 0);
+        aoD.scale.set(wLen, 1, 1);
+        aoD.updateMatrix();
+        ugAoMats.push(aoD.matrix.clone());
+      }
+      const ugCornerAOInst = new THREE.InstancedMesh(ugAoGeo, ugAoMat, ugAoMats.length);
+      ugCornerAOInst.name = "wave28_ug_corner_ao_skirts";
+      for (let i = 0; i < ugAoMats.length; i++) ugCornerAOInst.setMatrixAt(i, ugAoMats[i]);
+      ugCornerAOInst.instanceMatrix.needsUpdate = true;
+      ugGarageGroup.add(ugCornerAOInst);
+    }
 
     // Wave 27: Organic irregular dark oil/meltwater puddles (feathered PlaneGeometry — ZERO giant flat red-beige ovals!)
     const puddleGeo = new THREE.PlaneGeometry(3.4, 2.7);

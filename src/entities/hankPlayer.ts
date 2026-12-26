@@ -23,6 +23,8 @@ export class HankPlayer {
   public readonly position = new THREE.Vector3(0, 0, 12.5);
   public yaw = Math.PI; // Facing North toward the Christmas Tree!
   public cameraYaw = Math.PI;
+  public speedNorm = 0;
+  public isSprinting = false;
   public cameraPitch = 0.24;
 
   public hp = 100;
@@ -582,6 +584,8 @@ export class HankPlayer {
 
     const horizSpeed = Math.hypot(this.velX, this.velZ);
     const speedNorm = Math.min(1, horizSpeed / Math.max(0.1, maxSpeed));
+    this.speedNorm = speedNorm;
+    this.isSprinting = Boolean(input.sprint && speedNorm > 0.25);
     if (horizSpeed > 0.25 && this.grounded) {
       this.walkCycle += dt * (horizSpeed * 1.48);
     }
