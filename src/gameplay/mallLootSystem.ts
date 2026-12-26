@@ -4,6 +4,7 @@ import type { ZoneId } from "../types";
 import type { DR4GoreSystem } from "../vfx/dr4GoreSystem";
 import { ensureUV2 } from "../world/proceduralTextures";
 import { BreakableCrateSystem, CrateLootRules } from "./breakableCrateSystem";
+import { WALKABLE_SHOPS, shopLocalToWorld } from "../world/walkableShops";
 
 export type LootKind = "food_gluehwein" | "food_brezel" | "pp_bundle";
 
@@ -90,6 +91,12 @@ const CRATE_PLACEMENTS: { zone: ZoneId; pos: [number, number, number]; lootKind:
   { zone: "ug_warehouse", pos: [-24.0, -5.5, -14.0], lootKind: "pp_bundle", rotY: 1.7 },
   { zone: "parking_lot", pos: [-10.5, 0, 61.5], lootKind: "food_gluehwein", rotY: 0.5 },
   { zone: "holiday_market", pos: [5.2, 0, -68.0], lootKind: "pp_bundle", rotY: 1.25 },
+  // Wave 31: Shop-themed loot crates directly INSIDE the 6 walkable DR4 shops!
+  ...WALKABLE_SHOPS.map((s, idx) => {
+    const p = shopLocalToWorld(s, 5.2, idx % 2 === 0 ? -0.4 : 0.4, 0);
+    const kind: LootKind = s.id === "deli" ? "food_brezel" : s.id === "pharmacy" || s.id === "sports" ? "food_gluehwein" : "pp_bundle";
+    return { zone: s.zone, pos: [p.x, p.y, p.z] as [number, number, number], lootKind: kind, rotY: s.angle + 0.35 };
+  }),
 ];
 
 /**

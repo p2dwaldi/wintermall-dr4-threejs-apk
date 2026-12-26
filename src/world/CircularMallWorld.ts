@@ -8,6 +8,8 @@ import { ensureUV2, getContactShadowTexture, getCornerAOTexture, getPBRTextures,
 import { buildWave5WorldExpansion, CulledChunk } from "./Wave5WorldExpansion";
 import { buildWave12Expansion, Wave12ExpansionHandle } from "./Wave12Expansion";
 import { createWave13UndergroundWorld, getWave13FloorHeight, resolveWave13Collision, Wave13UndergroundHandle } from "./Wave13UndergroundWorld";
+import { WALKABLE_SHOPS, WalkableShopDef, buildWalkableMallShops, buildBalustradeGarlandsAndMoldings, getWalkableShopAt, resolveWalkableShopCollision, SHOP_FRONT_R } from "./walkableShops";
+export { WALKABLE_SHOPS, type WalkableShopDef, getWalkableShopAt } from "./walkableShops";
 
 export const ATRIUM_RADIUS = 26;
 export const BALCONY_INNER_RADIUS = 16.5;
@@ -159,6 +161,8 @@ export class CircularMallWorld {
 
     this.buildAtriumAndBalcony();
     this.buildChristmasTreeCenterpiece();
+    buildWalkableMallShops(this.group, this.indoorCoreObjects);
+    buildBalustradeGarlandsAndMoldings(this.group, this.indoorCoreObjects, BALCONY_INNER_RADIUS, OG1_HEIGHT);
     this.buildVolumetricLightShafts();
     this.buildRadialWings();
     this.buildBlackFridayChaosProps();
@@ -405,7 +409,10 @@ export class CircularMallWorld {
     const segArc = (Math.PI * 2) / wallSegments;
     const colMatrices: THREE.Matrix4[] = [];
     const shortWallMats: THREE.Matrix4[] = [];
+    const shortWallSegs: number[] = [];
     const tallWallMats: THREE.Matrix4[] = [];
+    const og1WalkableSegs = new Set(WALKABLE_SHOPS.filter(s => s.floor === "OG1").map(s => s.wallSegIndex));
+    const egWalkableSegs = new Set(WALKABLE_SHOPS.filter(s => s.floor === "EG").map(s => s.wallSegIndex));
     const dummy = new THREE.Object3D();
 
     for (let i = 0; i < wallSegments; i++) {
@@ -424,13 +431,13 @@ export class CircularMallWorld {
       dummy.updateMatrix();
       colMatrices.push(dummy.matrix.clone());
 
-      // Upper fascia wall (M4: batched into 2 InstancedMeshes instead of 12 individual Meshes!)
-      const wallY = nearWing ? 10.2 : 6.1;
+      // Upper fascia wall (Wave 31: lift fascia to y=11.8 on OG1 walkable shop bays so 3.2m open sliding-glass doorway + backlit sign are 100% unobstructed!)
+      const wallY = nearWing ? (og1WalkableSegs.has(i) ? 11.8 : 10.2) : 6.1;
       dummy.position.set(Math.cos(midAngle) * ATRIUM_RADIUS, wallY, Math.sin(midAngle) * ATRIUM_RADIUS);
       dummy.rotation.set(0, -midAngle + Math.PI / 2, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      if (nearWing) shortWallMats.push(dummy.matrix.clone());
+      if (nearWing) { shortWallMats.push(dummy.matrix.clone()); shortWallSegs.push(i); }
       else tallWallMats.push(dummy.matrix.clone());
     }
     const wallSegW = 2 * ATRIUM_RADIUS * Math.sin(segArc * 0.5) + 0.3;
@@ -608,49 +615,59 @@ export class CircularMallWorld {
         }
       }
       for (let idx = 0; idx < shortWallMats.length; idx++) {
+        const segIdx = shortWallSegs[idx];
         shortWallMats[idx].decompose(tmpPos, tmpQuat, tmpScale);
         inward.set(-tmpPos.x, 0, -tmpPos.z).normalize();
         const ang = Math.atan2(tmpPos.z, tmpPos.x);
         const tile = shopTileForAngle(ang);
         egLitCenters.push({ x: tmpPos.x + inward.x * 2.6, z: tmpPos.z + inward.z * 2.6, angle: ang });
-        const levelY = OG1_HEIGHT + 2.15;
-        dummy.position.set(tmpPos.x + inward.x * 0.50, levelY, tmpPos.z + inward.z * 0.50);
-        dummy.quaternion.copy(tmpQuat);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        frameInst.setMatrixAt(bi, dummy.matrix);
+        if (!og1WalkableSegs.has(segIdx)) {
+          const levelY = OG1_HEIGHT + 2.15;
+          dummy.position.set(tmpPos.x + inward.x * 0.50, levelY, tmpPos.z + inward.z * 0.50);
+          dummy.quaternion.copy(tmpQuat);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          frameInst.setMatrixAt(bi, dummy.matrix);
 
-        pushBayQuad(
-          tmpPos.x + inward.x * 0.46,
-          levelY,
-          tmpPos.z + inward.z * 0.46,
-          tmpQuat,
-          gw,
-          gh,
-          tile
-        );
+          pushBayQuad(
+            tmpPos.x + inward.x * 0.46,
+            levelY,
+            tmpPos.z + inward.z * 0.46,
+            tmpQuat,
+            gw,
+            gh,
+            tile
+          );
+          bi++;
+        } else {
+          dummy.position.set(0, -100, 0);
+          dummy.scale.set(0, 0, 0);
+          dummy.updateMatrix();
+          frameInst.setMatrixAt(bi++, dummy.matrix);
+        }
 
-        // Wave 30 (Kill Pitch-Black EG Under-Balcony Void): Warm backlit EG side-showcase vitrine flanking wing portal edges (0 extra DC!)
-        const tang = new THREE.Vector3(-inward.z, 0, inward.x);
-        pushBayQuad(
-          tmpPos.x + inward.x * 0.52 + tang.x * (gw * 0.42),
-          2.15,
-          tmpPos.z + inward.z * 0.52 + tang.z * (gw * 0.42),
-          tmpQuat,
-          1.45,
-          3.15,
-          (tile + 1) % 6
-        );
-        pushBayQuad(
-          tmpPos.x + inward.x * 0.52 - tang.x * (gw * 0.42),
-          2.15,
-          tmpPos.z + inward.z * 0.52 - tang.z * (gw * 0.42),
-          tmpQuat,
-          1.45,
-          3.15,
-          tile
-        );
-        bi++;
+        // Wave 30 (Kill Pitch-Black EG Under-Balcony Void): Warm backlit EG side-showcase vitrine flanking wing portal edges (skip on EG walkable shop doorways!)
+        if (!egWalkableSegs.has(segIdx)) {
+          const tang = new THREE.Vector3(-inward.z, 0, inward.x);
+          pushBayQuad(
+            tmpPos.x + inward.x * 0.52 + tang.x * (gw * 0.42),
+            2.15,
+            tmpPos.z + inward.z * 0.52 + tang.z * (gw * 0.42),
+            tmpQuat,
+            1.45,
+            3.15,
+            (tile + 1) % 6
+          );
+          pushBayQuad(
+            tmpPos.x + inward.x * 0.52 - tang.x * (gw * 0.42),
+            2.15,
+            tmpPos.z + inward.z * 0.52 - tang.z * (gw * 0.42),
+            tmpQuat,
+            1.45,
+            3.15,
+            tile
+          );
+        }
       }
 
       const mergedGlassGeo = new THREE.BufferGeometry();
@@ -1261,74 +1278,45 @@ export class CircularMallWorld {
     snowRim.position.y = 0.92;
     this.group.add(snowRim);
 
-    // Wave 29: Hero Centerpiece Christmas Tree Polish — warm blooming fairy-light clusters + rich metallic crimson/gold ornaments (+2 DC!)
+    // Wave 31: Subtle warm blooming micro-fairy halo fitted closely to Lena's sculpted 4.74m x 9.02m AAA Hero Tree (+1 DC, saves 1 DC!)
     {
-      const fairyCount = 110;
-      const fairyGeo = new THREE.OctahedronGeometry(0.068, 0);
+      const fairyCount = 64;
+      const fairyGeo = new THREE.OctahedronGeometry(0.056, 0);
       const fairyMat = new THREE.MeshStandardMaterial({
         color: 0xfff0cc,
         emissive: 0xffc65c,
-        emissiveIntensity: 1.65,
+        emissiveIntensity: 1.55,
         roughness: 0.22,
         metalness: 0.05,
       });
       const fairyInst = new THREE.InstancedMesh(fairyGeo, fairyMat, fairyCount);
-      fairyInst.name = "wave29_tree_fairy_lights";
+      fairyInst.name = "wave31_tree_fairy_lights";
       const tDum = new THREE.Object3D();
       for (let i = 0; i < fairyCount; i++) {
         const t = i / (fairyCount - 1);
-        const y = 1.75 + t * 7.85;
-        const coneR = THREE.MathUtils.lerp(3.05, 0.28, Math.pow(t, 0.92));
-        const ang = t * Math.PI * 19.0 + (i % 3) * 0.18;
-        const jitterR = coneR * (0.94 + ((i * 37) % 13) * 0.01);
-        tDum.position.set(Math.cos(ang) * jitterR, y, Math.sin(ang) * jitterR);
+        const y = 1.65 + t * 7.65;
+        const coneR = THREE.MathUtils.lerp(2.26, 0.24, Math.pow(t, 0.95));
+        const ang = t * Math.PI * 16.0 + (i % 3) * 0.22;
+        tDum.position.set(Math.cos(ang) * coneR, y, Math.sin(ang) * coneR);
         tDum.rotation.set(0, 0, 0);
-        const sc = 0.85 + (i % 4) * 0.14;
-        tDum.scale.setScalar(sc);
+        tDum.scale.setScalar(0.85 + (i % 4) * 0.12);
         tDum.updateMatrix();
         fairyInst.setMatrixAt(i, tDum.matrix);
       }
       fairyInst.instanceMatrix.needsUpdate = true;
-
-      const ornCount = 72;
-      const ornGeo = new THREE.IcosahedronGeometry(0.135, 0);
-      const ornMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.20,
-        metalness: 0.82,
-        envMapIntensity: 1.55,
-      });
-      const ornInst = new THREE.InstancedMesh(ornGeo, ornMat, ornCount);
-      ornInst.name = "wave29_tree_ornaments";
-      const ornPalette = [0xb81d24, 0xe5b84b, 0xd4222a, 0xd8dce6, 0xc99632];
-      const oCol = new THREE.Color();
-      for (let i = 0; i < ornCount; i++) {
-        const t = (i + 0.5) / ornCount;
-        const y = 1.90 + t * 7.15;
-        const coneR = THREE.MathUtils.lerp(2.95, 0.42, Math.pow(t, 0.92));
-        const ang = i * 2.399963;
-        tDum.position.set(Math.cos(ang) * coneR, y, Math.sin(ang) * coneR);
-        tDum.rotation.set(0, 0, 0);
-        tDum.scale.setScalar(0.85 + (i % 3) * 0.16);
-        tDum.updateMatrix();
-        ornInst.setMatrixAt(i, tDum.matrix);
-        ornInst.setColorAt(i, oCol.setHex(ornPalette[i % ornPalette.length]));
-      }
-      ornInst.instanceMatrix.needsUpdate = true;
-      if (ornInst.instanceColor) ornInst.instanceColor.needsUpdate = true;
-      this.group.add(fairyInst, ornInst);
-      this.indoorCoreObjects.push(fairyInst, ornInst);
+      this.group.add(fairyInst);
+      this.indoorCoreObjects.push(fairyInst);
     }
 
-    // Wave 19 AAA Layered Atrium Christmas Tree (Mila's 7.5m sculpted GLB, 100% AO, 0 transmission, em <= 0.40)
+    // Wave 31 AAA Hero Christmas Tree (Lena's sculpted 9.02m GLB, 3373 Tris, 100% AO, 0 transmission, exact min_y=0.0)
     const treeLoader = new GLTFLoader();
     treeLoader.load(
-      "/models/props/prop_atrium_christmas_tree_aaa.glb",
+      "/models/props/prop_mall_christmas_tree_aaa.glb",
       (gltf) => {
         const treeRoot = gltf.scene;
-        treeRoot.name = "AtriumChristmasTreeAAA";
-        treeRoot.position.set(0, 0.90, 0);
-        treeRoot.scale.setScalar(1.28);
+        treeRoot.name = "AtriumChristmasTreeAAA_Wave31";
+        treeRoot.position.set(0, 0.96, 0);
+        treeRoot.scale.setScalar(1.04);
         treeRoot.traverse((obj) => {
           const m = obj as THREE.Mesh;
           if (!m.isMesh) return;
@@ -2390,8 +2378,10 @@ export class CircularMallWorld {
     const radius = ATRIUM_RADIUS - 1.78;
     const signY = OG1_HEIGHT + 3.45;
 
+    const og1WalkableAngles = WALKABLE_SHOPS.filter(s => s.floor === "OG1").map(s => s.angle);
     shops.forEach((_, i) => {
       const a = (i / shops.length) * Math.PI * 2 + Math.PI / 8;
+      if (og1WalkableAngles.some(wa => Math.abs(Math.atan2(Math.sin(a - wa), Math.cos(a - wa))) < 0.30)) return;
       const cx = Math.cos(a) * radius;
       const cz = Math.sin(a) * radius;
       // Tangent pointing clockwise around atrium, facing inward (-cosA, 0, -sinA)
@@ -2827,6 +2817,19 @@ export class CircularMallWorld {
       }
     }
 
+    // Wave 31: Truly Walkable 3D DR4 Shops (OG1 & EG floors)
+    for (const shop of WALKABLE_SHOPS) {
+      if (Math.abs(currentY - shop.floorY) < 1.8) {
+        const cosA = Math.cos(shop.angle);
+        const sinA = Math.sin(shop.angle);
+        const along = x * cosA + z * sinA;
+        const perp = -x * sinA + z * cosA;
+        if (along >= SHOP_FRONT_R - 1.2 && along <= SHOP_FRONT_R + shop.roomDepth + 0.2 && Math.abs(perp) <= shop.roomWidth * 0.5 + 0.3) {
+          return shop.floorY;
+        }
+      }
+    }
+
     // OG1 Curved Gallery Balcony
     if (currentY > OG1_HEIGHT - 1.6 && r >= BALCONY_INNER_RADIUS + 0.3 && r <= ATRIUM_RADIUS - 0.4) {
       return OG1_HEIGHT;
@@ -2854,6 +2857,9 @@ export class CircularMallWorld {
       }
       return;
     }
+
+    // Wave 31: Open doorway & interior wall collision for the 6 Walkable DR4 Shops
+    if (resolveWalkableShopCollision(pos, radius)) return;
 
     // On OG1 balcony, clamp between inner railing and outer atrium wall
     if (pos.y >= OG1_HEIGHT - 1.2) {

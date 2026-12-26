@@ -1,3 +1,4 @@
+import { WALKABLE_SHOPS, shopLocalToWorld } from "../world/walkableShops";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -613,13 +614,12 @@ export class ZombieSystem {
     this.spawnZombie("security_guard", "radar_armored_convoy", new THREE.Vector3(21.5, 0, 86.5));
 
     // 1. Atrium: Shoppers/Normal + 4 matching retail_clerk staff at the 4 Atrium Holiday Kiosks (1:1 Shop-Staff!)
-    const kioskAngles = [Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.75, -Math.PI * 0.25];
+    const kioskAngles = [Math.PI * 0.25, -Math.PI * 0.75];
     kioskAngles.forEach((ka) => {
       this.spawnZombie("retail_clerk", "atrium", new THREE.Vector3(Math.cos(ka) * 13.8, 0, Math.sin(ka) * 13.8));
     });
     const atriumTypes: ZombieArchetype[] = [
-      "normal", "fresh", "holiday_shopper", "normal", "evo",
-      "holiday_shopper", "fresh", "normal", "brute", "holiday_shopper"
+      "normal", "fresh", "evo", "brute"
     ];
     atriumTypes.forEach((t, i) => {
       const a = (i / atriumTypes.length) * Math.PI * 2 + 0.3;
@@ -683,6 +683,20 @@ export class ZombieSystem {
     this.spawnZombie("zombie_warehouse_boss", "ug_warehouse", new THREE.Vector3(-42.0, -5.5, -26.0));
     this.spawnZombie("zombie_warehouse_boss", "loading_dock", new THREE.Vector3(-62.0, 0, 28.0));
     this.spawnZombie("retail_clerk", "backhouse_corridor", new THREE.Vector3(-57.0, 0, -6.0));
+
+    // 11. Wave 31: Shop-Matched Zombies INSIDE the 6 Truly Walkable DR4 Shops!
+    const shopArchetype: Record<string, ZombieArchetype> = {
+      hardware: "hardware_clerk",
+      toys: "santa_elf",
+      sports: "retail_clerk",
+      fashion: "holiday_shopper",
+      deli: "food_chef",
+      pharmacy: "pharmacy_clerk",
+    };
+    for (const shop of WALKABLE_SHOPS) {
+      const arch = shopArchetype[shop.id] ?? "retail_clerk";
+      this.spawnZombie(arch, "atrium", shopLocalToWorld(shop, 4.6, 0.75, 0));
+    }
 
   }
 

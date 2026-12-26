@@ -13,7 +13,8 @@ import { ContactShadowPool } from "./render/contactShadowPool";
 import { MeleeMagnetism } from "./entities/meleeMagnetism";
 import { PostProcessPipeline } from "./render/postProcessPipeline";
 import { AAACameraRig } from "./camera/aaaCameraRig";
-import { CircularMallWorld, OG1_HEIGHT } from "./world/CircularMallWorld";
+import { CircularMallWorld, OG1_HEIGHT, WALKABLE_SHOPS, getWalkableShopAt } from "./world/CircularMallWorld";
+import { shopLocalToWorld } from "./world/walkableShops";
 import { WORKBENCH_POSITIONS } from "./world/Wave5WorldExpansion";
 import { COMBO_WEAPONS, heroWeaponsReady, getLoadedHeroWeaponCount } from "./weapons/comboWeapons";
 import { DR4GoreSystem } from "./vfx/dr4GoreSystem";
@@ -1529,6 +1530,8 @@ declare global {
       setPlayerId: (id: string) => void;
       setScale: (scale: 100 | 125 | 150) => void;
       teleport: (zone: ZoneId, floor: FloorId) => TelemetrySnapshot;
+      getWalkableShops?: () => { id: string; title: string; floor: "EG" | "OG1"; floorY: number; angle: number; doorWorld: [number, number, number]; insideWorld: [number, number, number]; backWallTestWorld: [number, number, number] }[];
+      walkIntoShop?: (shopId: string, stepInside?: number) => { shopId: string; insideShop: boolean; detectedShopId: string | null; detectedShopTitle: string | null; pos: [number, number, number]; backWallBlocked: boolean };
       testSaveRoundtrip: () => Promise<{ autosaveOk: boolean; manualOk: boolean; tamperRejected: boolean; tamperError: string; versionRejected: boolean; nanRejected: boolean }>;
       testWave4Mechanics: () => {
         gmRejectedForGuest: boolean;
@@ -1823,6 +1826,52 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
   setScale: (scale) => {
     ui.applyScale(scale);
     stepFrame(0.016, true);
+  },
+  getWalkableShops: () => WALKABLE_SHOPS.map(s => {
+    const door = shopLocalToWorld(s, -1.5, 0, 0);
+    const inside = shopLocalToWorld(s, 3.6, 0, 0);
+    const backTest = shopLocalToWorld(s, s.roomDepth + 3.0, 0, 0);
+    return {
+      id: s.id, title: s.title, floor: s.floor, floorY: s.floorY, angle: s.angle,
+      doorWorld: [door.x, door.y, door.z],
+      insideWorld: [inside.x, inside.y, inside.z],
+      backWallTestWorld: [backTest.x, backTest.y, backTest.z],
+    };
+  }),
+  walkIntoShop: (shopId: string, stepInside = 3.4) => {
+    const s = WALKABLE_SHOPS.find(sh => sh.id === shopId) ?? WALKABLE_SHOPS[0];
+    // Start just outside the open automatic sliding glass doorway on the mall corridor
+    const startPos = shopLocalToWorld(s, -1.6, 0, 0);
+    const lookYaw = Math.atan2(Math.cos(s.angle), Math.sin(s.angle));
+    player.teleport(startPos, lookYaw);
+    // Simulate walking step-by-step straight through the open doorway with real world.resolveCollision!
+    const steps = 20;
+    const totalDist = 1.6 + stepInside;
+    const stepD = totalDist / steps;
+    const cosA = Math.cos(s.angle);
+    const sinA = Math.sin(s.angle);
+    for (let i = 0; i < steps; i++) {
+      player.position.x += cosA * stepD;
+      player.position.z += sinA * stepD;
+      player.position.y = world.getFloorHeight(player.position.x, player.position.z, player.position.y);
+      world.resolveCollision(player.position, 0.55);
+    }
+    const detected = getWalkableShopAt(player.position.x, player.position.y, player.position.z);
+    // Also test back-wall collision (ensure out-of-bounds clipping is strictly blocked!)
+    const probe = shopLocalToWorld(s, s.roomDepth + 4.0, 0, 0);
+    world.resolveCollision(probe, 0.55);
+    const probeAlong = probe.x * cosA + probe.z * sinA;
+    const backWallBlocked = probeAlong <= 25.85 + s.roomDepth - 0.5;
+    // Sync camera right behind Hank looking into the shop
+    player.teleport(player.position.clone(), lookYaw);
+    return {
+      shopId: s.id,
+      insideShop: detected !== null && detected.id === s.id,
+      detectedShopId: detected ? detected.id : null,
+      detectedShopTitle: detected ? detected.title : null,
+      pos: [Number(player.position.x.toFixed(2)), Number(player.position.y.toFixed(2)), Number(player.position.z.toFixed(2))],
+      backWallBlocked,
+    };
   },
   teleport: (zone, floor) => {
     showcaseCamLock = null;
@@ -2555,6 +2604,52 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       anaCompanion.clearProjectiles();
       for (const z of zombies.entities) { z.hitFlashTimer = 0; z.burnTimer = 0; z.emberPulseTimer = 0; }
       stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
+    } else if (angle === "w31_walk_into_shop_og1") {
+      // Wave 31 Panel 2: Walking straight through the open automatic sliding-glass doorway into WINTER HARDWARE (OG1)!
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      const hw = WALKABLE_SHOPS.find(s => s.id === "hardware") ?? WALKABLE_SHOPS[0];
+      const yawInto = Math.atan2(Math.cos(hw.angle), Math.sin(hw.angle));
+      const hankPos = shopLocalToWorld(hw, 0.75, -0.35, 0);
+      player.teleport(hankPos, yawInto);
+      anaCompanion.applySaveState({ unlocked: true, active: true, questStage: 3 });
+      const anaPos = shopLocalToWorld(hw, -0.85, 0.95, 0);
+      anaCompanion.position.copy(anaPos);
+      anaCompanion.yaw = yawInto;
+      anaCompanion.root.position.copy(anaPos);
+      anaCompanion.root.visible = true;
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      const camPos = shopLocalToWorld(hw, -4.6, -0.9, 2.55);
+      const lookAt = shopLocalToWorld(hw, 5.4, 0.35, 1.55);
+      showcaseCamLock = { pos: camPos, look: lookAt };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
+    } else if (angle === "w31_inside_shop_eg") {
+      // Wave 31 Panel 3: Deep inside walkable BUTCHER & DELI (EG) showing recessed room, ceiling lights, checkout counter, shelves, loot & shop zombie!
+      ui.applyScale(100);
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      const deli = WALKABLE_SHOPS.find(s => s.id === "deli") ?? WALKABLE_SHOPS[4];
+      const yawInto = Math.atan2(Math.cos(deli.angle), Math.sin(deli.angle));
+      const hankPos = shopLocalToWorld(deli, 3.1, -0.55, 0);
+      player.teleport(hankPos, yawInto - 0.32);
+      anaCompanion.applySaveState({ unlocked: true, active: true, questStage: 3 });
+      const anaPos = shopLocalToWorld(deli, 2.1, -1.6, 0);
+      anaCompanion.position.copy(anaPos);
+      anaCompanion.yaw = yawInto;
+      anaCompanion.root.position.copy(anaPos);
+      anaCompanion.root.visible = true;
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      const camPos = shopLocalToWorld(deli, 0.65, -2.55, 2.05);
+      const lookAt = shopLocalToWorld(deli, 5.6, 1.45, 1.35);
+      showcaseCamLock = { pos: camPos, look: lookAt };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
       anaCompanion.clearProjectiles();
     } else if (angle === "w26_og1_gallery") {
       // Wave 26 Panel 2: OG1 Galerie, Lit Storefronts, Arcade & Steel Skylight Dome!

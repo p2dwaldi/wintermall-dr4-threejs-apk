@@ -117,7 +117,8 @@ type TexturePreset =
   | "giftWrap"
   | "festiveBanner"
   | "snowyAsphalt"
-  | "mallFacade";
+  | "mallFacade"
+  | "shopWood";
 
 
 const POLYHAVEN_MAP: Partial<Record<TexturePreset, { prefix: string; tint?: string }>> = {
@@ -162,6 +163,122 @@ function overlayPolyHavenImage(targetTex: THREE.CanvasTexture, url: string, dark
 
 const baseCache = new Map<TexturePreset, PBRTextureSet>();
 const repeatCache = new Map<string, PBRTextureSet>();
+const presetClones = new Map<TexturePreset, PBRTextureSet[]>();
+
+interface PolyHavenScannedSpec {
+  baseUrl: string;
+  albedoTint?: string;
+  albedoTintAlpha?: number;
+  minRoughnessByte?: number; // prevent plastic sheen
+}
+
+const POLYHAVEN_SCANNED_PBR: Partial<Record<TexturePreset, PolyHavenScannedSpec>> = {
+  terrazzo: {
+    baseUrl: "/textures/polyhaven/marble_01",
+    albedoTint: "#3c424d",
+    albedoTintAlpha: 0.22,
+    minRoughnessByte: 76, // >= 0.30 matte-polished stone, never plastic mirror
+  },
+  concreteShelter: {
+    baseUrl: "/textures/polyhaven/concrete_floor_02",
+    albedoTint: "#2d323a",
+    albedoTintAlpha: 0.18,
+    minRoughnessByte: 155, // >= 0.61 weathered concrete
+  },
+  shopWood: {
+    baseUrl: "/textures/polyhaven/laminate_floor_02",
+    albedoTint: "#4a3826",
+    albedoTintAlpha: 0.14,
+    minRoughnessByte: 118, // >= 0.46 satin retail wood
+  },
+};
+
+function markPresetDirty(preset: TexturePreset, baseSet: PBRTextureSet, channel: keyof PBRTextureSet): void {
+  baseSet[channel].needsUpdate = true;
+  const clones = presetClones.get(preset);
+  if (clones) {
+    for (const cl of clones) cl[channel].needsUpdate = true;
+  }
+}
+
+function applyPolyHavenScannedPBR(preset: TexturePreset, baseSet: PBRTextureSet): void {
+  const spec = POLYHAVEN_SCANNED_PBR[preset];
+  if (!spec) return;
+
+  // 1) Diffuse (SRGBColorSpace)
+  _texLoader.load(
+    `${spec.baseUrl}_diff_512.jpg`,
+    (loaded) => {
+      const img = loaded.image as HTMLImageElement | undefined;
+      if (!img || !img.width) return;
+      const canvas = baseSet.map.image as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.save();
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      if (spec.albedoTint && spec.albedoTintAlpha && spec.albedoTintAlpha > 0) {
+        ctx.globalAlpha = spec.albedoTintAlpha;
+        ctx.fillStyle = spec.albedoTint;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.restore();
+      markPresetDirty(preset, baseSet, "map");
+      loaded.dispose();
+    },
+    undefined,
+    () => { /* fallback stays procedural */ }
+  );
+
+  // 2) Normal GL (Linear / NoColorSpace)
+  _texLoader.load(
+    `${spec.baseUrl}_nor_gl_512.jpg`,
+    (loaded) => {
+      const img = loaded.image as HTMLImageElement | undefined;
+      if (!img || !img.width) return;
+      const canvas = baseSet.normalMap.image as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      markPresetDirty(preset, baseSet, "normalMap");
+      loaded.dispose();
+    },
+    undefined,
+    () => {}
+  );
+
+  // 3) ARM (R=AO, G=Roughness, B=Metalness — native Three.js aoMap & roughnessMap layout!)
+  _texLoader.load(
+    `${spec.baseUrl}_arm_512.jpg`,
+    (loaded) => {
+      const img = loaded.image as HTMLImageElement | undefined;
+      if (!img || !img.width) return;
+      const rCanvas = baseSet.roughnessMap.image as HTMLCanvasElement;
+      const oCanvas = baseSet.aoMap.image as HTMLCanvasElement;
+      const rCtx = rCanvas.getContext("2d");
+      const oCtx = oCanvas.getContext("2d");
+      if (rCtx) {
+        rCtx.drawImage(img, 0, 0, rCanvas.width, rCanvas.height);
+        if (spec.minRoughnessByte && spec.minRoughnessByte > 0) {
+          const imd = rCtx.getImageData(0, 0, rCanvas.width, rCanvas.height);
+          const d = imd.data;
+          const minR = spec.minRoughnessByte;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 1] < minR) d[i + 1] = minR;
+          }
+          rCtx.putImageData(imd, 0, 0);
+        }
+        markPresetDirty(preset, baseSet, "roughnessMap");
+      }
+      if (oCtx) {
+        oCtx.drawImage(img, 0, 0, oCanvas.width, oCanvas.height);
+        markPresetDirty(preset, baseSet, "aoMap");
+      }
+      loaded.dispose();
+    },
+    undefined,
+    () => {}
+  );
+}
 
 function cloneSetWithRepeat(base: PBRTextureSet, rx: number, ry: number): PBRTextureSet {
   const cloneTex = (t: THREE.CanvasTexture): THREE.CanvasTexture => {
@@ -578,6 +695,9 @@ export function getPBRTextures(
   if (baseHit) {
     const cloned = cloneSetWithRepeat(baseHit, repeatX, repeatY);
     repeatCache.set(key, cloned);
+    const list = presetClones.get(preset) ?? [];
+    list.push(cloned);
+    presetClones.set(preset, list);
     return cloned;
   }
 
@@ -597,7 +717,13 @@ export function getPBRTextures(
     };
     baseCache.set(preset, baseSet);
     const set = (repeatX === 1 && repeatY === 1) ? baseSet : cloneSetWithRepeat(baseSet, repeatX, repeatY);
+    if (set !== baseSet) {
+      const list = presetClones.get(preset) ?? [];
+      list.push(set);
+      presetClones.set(preset, list);
+    }
     repeatCache.set(key, set);
+    applyPolyHavenScannedPBR(preset, baseSet);
     return set;
   }
 
@@ -630,7 +756,8 @@ export function getPBRTextures(
     giftWrap: 149,
     festiveBanner: 163,
     snowyAsphalt: 917,
-    mallFacade: 1031
+    mallFacade: 1031,
+    shopWood: 1237
   };
   const seed = seedMap[preset];
 
@@ -683,7 +810,7 @@ export function getPBRTextures(
           ao = 0.82 + n1 * 0.14 - grime * 0.10;
           h = 0.52 + n1 * 0.12 - scuff * 0.08;
         }
-      } else if (preset === "darkWood") {
+      } else if (preset === "darkWood" || preset === "shopWood") {
         const planks = 6;
         const py = (ny * planks) % 1;
         const plankIdx = Math.floor(ny * planks);
@@ -914,7 +1041,13 @@ export function getPBRTextures(
   };
   baseCache.set(preset, baseSet);
   const set = (repeatX === 1 && repeatY === 1) ? baseSet : cloneSetWithRepeat(baseSet, repeatX, repeatY);
+  if (set !== baseSet) {
+    const list = presetClones.get(preset) ?? [];
+    list.push(set);
+    presetClones.set(preset, list);
+  }
   repeatCache.set(key, set);
+  applyPolyHavenScannedPBR(preset, baseSet);
   return set;
 }
 
