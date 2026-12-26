@@ -1,7 +1,7 @@
 /**
  * Wave 23 (Thea): Capacitor Native Android Filesystem Save Bridge with clean Web fallback.
  * Zero static @capacitor/filesystem imports -> 100% clean Web/Vite build!
- * Preserves HMAC-SHA-256 SignedSaveEnvelope 1:1.
+ * Preserves SignedSaveEnvelope 1:1.
  */
 export type SaveSlotType = "autosave" | "manual";
 

@@ -4,3 +4,5 @@ dist/
 .qa_run.mjs
 *.log
 .github/workflows/
+qa_*.jpg
+qa_*.json
