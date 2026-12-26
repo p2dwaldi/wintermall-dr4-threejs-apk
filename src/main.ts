@@ -2168,31 +2168,85 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       if (z2) { z2.yaw = 0.6; z2.mesh.position.copy(z2.position); z2.mesh.rotation.y = z2.yaw; }
       showcaseCamLock = { pos: new THREE.Vector3(-5.8, 3.0, 15.8), look: new THREE.Vector3(-0.6, 2.8, 1.5) };
       for (let i = 0; i < 6; i++) stepFrame(0.016, true);
-    } else if (angle === "w19_dawn_exterior") {
-      // Panel 2: Morgengrauen Dawn Exterior with Lena's Round-Wheel Snowplow & Winter Sedans, Luna's Wet Winter Asphalt + Architectural Mall Facade, Alpine Ridge & Ferris Wheel
+    } else if (angle === "w19_dawn_exterior" || angle === "w20_dawn_exterior") {
+      // Wave 20 Fix: Always sync cinemaVfx.setWeather so ZERO snow falls during clear Morgengrauen dawn!
       ui.setMode("playing");
-      sceneTransitions.setWeatherPreset("morgengrauen", true);
+      const wp = sceneTransitions.setWeatherPreset("morgengrauen", true);
+      cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
       player.teleport(new THREE.Vector3(-11.0, 0, 62.0), 0.35);
       world.update(elapsedSec, player.position);
       cinemaVfx.setZone("parking_lot");
       showcaseCamLock = { pos: new THREE.Vector3(-2.5, 4.5, 56.5), look: new THREE.Vector3(-18.5, 2.2, 69.0) };
-      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
-    } else if (angle === "w19_simready_props") {
-      // Panel 3: NVIDIA SimReady CC-BY-4.0 Props (Low-Profile Pallet Jack & Steel Drums in UG Warehouse!)
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w19_simready_props" || angle === "w20_ug_arch_simready") {
+      // Wave 20 Panel 3: UG Warehouse with Mila B1 Concrete Pillars, Textured B1 Concrete Walls, Half-Shutter & Jana SimReady Pallet Jack, Steel Drums, Utility Cart & Wood Crates!
       ui.setMode("playing");
-      player.teleport(new THREE.Vector3(-33.5, UG_FLOOR_Y, -23.0), Math.PI);
+      player.teleport(new THREE.Vector3(-31.8, UG_FLOOR_Y, -22.5), Math.PI * 0.85);
       world.update(elapsedSec, player.position);
       cinemaVfx.setZone("ug_warehouse");
-      showcaseCamLock = { pos: new THREE.Vector3(-32.2, UG_FLOOR_Y + 2.1, -23.2), look: new THREE.Vector3(-36.2, UG_FLOOR_Y + 0.85, -26.4) };
-      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
-    } else if (angle === "w19_obsidian_altar") {
-      // Panel 4: Finja's Illuminated Obsidian Mirror Altar in UG Utility with Luna's Cool Moon-Silver-Blue Rune Rim Boost
+      showcaseCamLock = { pos: new THREE.Vector3(-30.5, UG_FLOOR_Y + 2.25, -21.8), look: new THREE.Vector3(-36.5, UG_FLOOR_Y + 1.15, -28.0) };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w19_obsidian_altar" || angle === "w20_ug_altar_cellar") {
+      // Wave 20 Panel 4: UG TECHNIK-KELLER banner + Finja's Obsidian Mirror Altar in Gritty Textured Concrete Cellar (0 extra PointLights!)
       ui.setMode("playing");
       player.teleport(new THREE.Vector3(-43.5, UG_FLOOR_Y, 17.5), Math.PI * 1.25);
       world.update(elapsedSec, player.position);
       cinemaVfx.setZone("ug_utility");
-      showcaseCamLock = { pos: new THREE.Vector3(-48.0, UG_FLOOR_Y + 1.75, 13.8), look: new THREE.Vector3(-50.6, UG_FLOOR_Y + 1.35, 11.2) };
-      for (let i = 0; i < 6; i++) stepFrame(0.016, true);
+      showcaseCamLock = { pos: new THREE.Vector3(-47.6, UG_FLOOR_Y + 1.85, 14.4), look: new THREE.Vector3(-50.8, UG_FLOOR_Y + 1.35, 11.2) };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w20_proof_hud") {
+      // Proof Panel 1: S23 Ultra 915x412 Live 150% HUD Gameplay in Atrium
+      ui.setMode("playing");
+      weaponIndex = 0;
+      player.equipWeapon(COMBO_WEAPONS[0]);
+      player.teleport(new THREE.Vector3(-3.2, 0, 12.2), Math.PI * 0.95);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("atrium");
+      showcaseCamLock = null;
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w20_proof_diorama") {
+      // Proof Panel 2: S23 Ultra 915x412 Enlarged 2.5D Diorama Map (EG)
+      player.teleport(new THREE.Vector3(-4.0, 0, 10.0), 0);
+      world.update(elapsedSec, player.position);
+      ui.mapFloor = "EG";
+      ui.setMode("map");
+      showcaseCamLock = null;
+      for (let i = 0; i < 4; i++) stepFrame(0.016, true);
+    } else if (angle === "w20_proof_staff") {
+      // Proof Panel 3: Shop-Matched Staff Showcase (Food Court Staff, Retail Clerk, Mall Security, Sector-51 Hazmat Tech)
+      ui.setMode("playing");
+      player.teleport(new THREE.Vector3(31.5, 0, 3.2), Math.PI * 0.65);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("shopping_gallery");
+      const s1 = zombies.spawnZombie("techzone_clerk", "shopping_gallery", new THREE.Vector3(34.8, 0, -0.5));
+      if (s1) { s1.yaw = -0.9; s1.mesh.position.copy(s1.position); s1.mesh.rotation.y = s1.yaw; }
+      const s2 = zombies.spawnZombie("pharmacy_clerk", "shopping_gallery", new THREE.Vector3(36.2, 0, 0.9));
+      if (s2) { s2.yaw = -1.2; s2.mesh.position.copy(s2.position); s2.mesh.rotation.y = s2.yaw; }
+      const s3 = zombies.spawnZombie("hardware_clerk", "shopping_gallery", new THREE.Vector3(37.6, 0, -0.2));
+      if (s3) { s3.yaw = -1.4; s3.mesh.position.copy(s3.position); s3.mesh.rotation.y = s3.yaw; }
+      const s4 = zombies.spawnZombie("sector51_tech", "shopping_gallery", new THREE.Vector3(36.4, 0, -2.0));
+      if (s4) { s4.yaw = -0.7; s4.mesh.position.copy(s4.position); s4.mesh.rotation.y = s4.yaw; }
+      const s5 = zombies.spawnZombie("crystal_jeweler", "shopping_gallery", new THREE.Vector3(34.8, 0, 1.4));
+      if (s5) { s5.yaw = -1.0; s5.mesh.position.copy(s5.position); s5.mesh.rotation.y = s5.yaw; }
+      showcaseCamLock = { pos: new THREE.Vector3(30.4, 2.4, 4.2), look: new THREE.Vector3(36.2, 1.1, -0.2) };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+    } else if (angle === "w20_proof_event_ana") {
+      // Proof Panel 4: Yara's Wave-19 Event (evt_ferris_flare) + Ana Companion in Action!
+      ui.setMode("playing");
+      const wp = sceneTransitions.setWeatherPreset("morgengrauen", true);
+      cinemaVfx.setWeather(wp.snowParkingCount, wp.snowAtriumCount, wp.windVx, wp.windVy);
+      player.teleport(new THREE.Vector3(2.2, 0, 82.0), 0.15);
+      world.update(elapsedSec, player.position);
+      cinemaVfx.setZone("ferris_wheel_ruin");
+      const ferrisEvt = quests.getDynamicEvents().find((e) => e.id === "evt_ferris_flare");
+      if (ferrisEvt) { ferrisEvt.active = true; ferrisEvt.completed = false; }
+      anaCompanion.applySaveState({ unlocked: true, active: true, questStage: 3 });
+      anaCompanion.update(0.016, player.position, player.yaw, "EG", zombies, cinemaVfx, audio);
+      const ez1 = zombies.spawnZombie("holiday_shopper", "ferris_wheel_ruin", new THREE.Vector3(4.5, 0, 87.5));
+      if (ez1) { ez1.yaw = Math.PI; ez1.mesh.position.copy(ez1.position); ez1.mesh.rotation.y = ez1.yaw; }
+      anaCompanion.triggerPhoenixSalve(new THREE.Vector3(4.5, 0.8, 87.5), zombies, cinemaVfx, audio);
+      showcaseCamLock = { pos: new THREE.Vector3(-2.5, 3.2, 77.5), look: new THREE.Vector3(4.2, 1.6, 85.8) };
+      for (let i = 0; i < 8; i++) stepFrame(0.016, true);
     } else if (angle === "s23_diorama_w12") {
       player.teleport(new THREE.Vector3(-16.0, 0, 86.0), 0);
       world.update(elapsedSec, player.position);

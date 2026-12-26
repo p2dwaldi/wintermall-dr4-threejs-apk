@@ -231,13 +231,25 @@ const PRESETS: Record<string, SceneLookdevPreset> = {
     id: "basement_garage",
     title: "TIEFGARAGE B1 & LAGER",
     subtitle: "Rotes Notlicht flackert, Motoren und Schatten.",
-    fogHex: 0x1a1216,
-    fogDensity: 0.0130,
-    exposure: 0.90,
-    hemiSkyHex: 0x7d4a4e,
-    hemiGroundHex: 0x242126,
-    hemiIntensity: 0.58,
+    fogHex: 0x1c171b,
+    fogDensity: 0.0118,
+    exposure: 0.94,
+    hemiSkyHex: 0x8f666a,
+    hemiGroundHex: 0x2e2b32,
+    hemiIntensity: 0.68,
     bannerAccent: "#C82630",
+  },
+  basement_utility: {
+    id: "basement_utility",
+    title: "UG TECHNIK-KELLER",
+    subtitle: "Wartungsgänge, Rohre & verborgene Nischen.",
+    fogHex: 0x1a1920,
+    fogDensity: 0.0112,
+    exposure: 0.96,
+    hemiSkyHex: 0x8e867c,
+    hemiGroundHex: 0x302c28,
+    hemiIntensity: 0.72,
+    bannerAccent: "#D4A024",
   },
 };
 
@@ -353,7 +365,8 @@ function zoneToPresetKey(zone: ZoneId): string {
   if (zone === "security_shelter") return "security_shelter";
   if (zone === "backhouse_corridor") return "staff_corridor";
   if (zone === "loading_dock") return "loading_bay";
-  if (zone === "ug_garage" || zone === "ug_utility" || zone === "ug_warehouse" || zone === "ug_secret_stash") return "basement_garage";
+  if (zone === "ug_utility") return "basement_utility";
+  if (zone === "ug_garage" || zone === "ug_warehouse" || zone === "ug_secret_stash") return "basement_garage";
   if (zone === "food_court") return "food_court";
   if (zone === "parking_lot" || zone === "holiday_market" || zone === "film_backlot") return "snow_parking";
   if (
@@ -474,11 +487,20 @@ export class SceneTransitionSystem {
     const weather = WEATHER_TIME_PRESETS[this.weatherId];
     const isExteriorPreset = key === "snow_parking" || key === "biohazard_bunker" || key === "loading_bay";
 
-    // Wave 16 Fix (Nora Veto #6): Instant zone banner reset on ANY zone change — old zone name NEVER lingers!
-    if (key !== this.currentPresetKey) {
-      this.currentPresetKey = key;
+    // Wave 16/20 Fix (Nora Veto #6 + Weather-reactive subtitle): Instant zone banner reset on ANY zone or weather change!
+    const dynamicSubtitle =
+      key === "snow_parking"
+        ? weather.id === "morgengrauen"
+          ? "Klare Morgenluft über dem Parkplatz."
+          : weather.id === "winternacht"
+            ? "Eisige Winternacht auf dem verschneiten Parkplatz."
+            : "Zugeschneite Ausfahrt, Sirenen im Schneesturm."
+        : target.subtitle;
+    const bannerKey = key === "snow_parking" ? `${key}:${weather.id}` : key;
+    if (bannerKey !== this.currentPresetKey) {
+      this.currentPresetKey = bannerKey;
       if (onBanner) {
-        onBanner(target.title, target.subtitle, target.bannerAccent);
+        onBanner(target.title, dynamicSubtitle, target.bannerAccent);
       }
     }
 
@@ -515,7 +537,7 @@ export class SceneTransitionSystem {
       if (camera) {
         this.skyDome.position.copy(camera.position);
       }
-      this.skyDome.visible = key !== "basement_garage";
+      this.skyDome.visible = key !== "basement_garage" && key !== "basement_utility";
       this.skyUniforms.uTime.value = elapsedSec;
       this.tmpZenith.setHex(weather.skyZenith);
       this.tmpMid.setHex(weather.skyMid);

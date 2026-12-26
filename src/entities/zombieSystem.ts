@@ -1357,9 +1357,17 @@ export class ZombieSystem {
       const arch: ZombieArchetype =
         currentZone === "biohazard_checkpoint" || currentZone === "doomsday_bunker"
           ? "zombie_hazmat_bio"
-          : currentZone === "atrium" || currentZone === "shopping_gallery"
-            ? "zombie_santa_mall"
-            : "normal";
+          : currentZone === "food_court"
+            ? "food_chef"
+            : currentZone === "shopping_gallery"
+              ? "retail_clerk"
+              : currentZone === "security_shelter" || currentZone === "backhouse_corridor" || currentZone === "ug_garage"
+                ? "security_guard"
+                : currentZone === "ug_utility" || currentZone === "ug_warehouse" || currentZone === "loading_dock"
+                  ? "sector51_tech"
+                  : currentZone === "atrium"
+                    ? "zombie_santa_mall"
+                    : "holiday_shopper";
       const spawned = this.spawnZombie(arch, currentZone, p);
       // Keep zone marked cleared if it was only a lone straggler!
       if (spawned && isCleared) this.clearedZones.add(currentZone);

@@ -272,14 +272,69 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     metalness: 0.06,
   });
 
+  const makeUgConcreteWallTexture = (): THREE.CanvasTexture => {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 512;
+    const ctx = c.getContext("2d")!;
+    // Base weathered light-warm concrete
+    ctx.fillStyle = "#6c737c";
+    ctx.fillRect(0, 0, 512, 512);
+    // Concrete panel joints & subtle mottling
+    for (let i = 0; i < 650; i++) {
+      const gx = (i * 73) % 512;
+      const gy = (i * 137) % 512;
+      const v = 92 + ((i * 29) % 34);
+      ctx.fillStyle = `rgba(${v},${v + 2},${v + 6},0.22)`;
+      ctx.fillRect(gx, gy, 18 + (i % 24), 10 + (i % 16));
+    }
+    ctx.strokeStyle = "rgba(32,36,42,0.52)";
+    ctx.lineWidth = 3;
+    for (let x = 0; x <= 512; x += 128) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 512);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(0, 256);
+    ctx.lineTo(512, 256);
+    ctx.stroke();
+    // Bottom damp concrete grime band
+    const grime = ctx.createLinearGradient(0, 390, 0, 512);
+    grime.addColorStop(0, "rgba(28,30,34,0)");
+    grime.addColorStop(1, "rgba(22,24,28,0.55)");
+    ctx.fillStyle = grime;
+    ctx.fillRect(0, 390, 512, 122);
+    // Painted B1 industrial amber-ochre & dark charcoal safety stripe band
+    ctx.fillStyle = "#2b3038";
+    ctx.fillRect(0, 338, 512, 46);
+    ctx.fillStyle = "#b88926";
+    ctx.fillRect(0, 344, 512, 10);
+    ctx.fillRect(0, 370, 512, 8);
+    ctx.fillStyle = "#d8dce2";
+    ctx.font = "bold 20px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SEKTOR B1 · UG", 128, 362);
+    ctx.fillText("SEKTOR B1 · UG", 384, 362);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(6, 1);
+    return tex;
+  };
+  const ugWallTex = makeUgConcreteWallTexture();
+
   const ugWallMat = new THREE.MeshStandardMaterial({
-    color: 0x56606e,
-    map: concretePbr.map,
+    color: 0x9aa4b2,
+    map: ugWallTex,
     aoMap: concretePbr.aoMap,
     normalMap: concretePbr.normalMap,
-    roughness: 0.76,
+    roughness: 0.72,
     metalness: 0.05,
-    envMapIntensity: 1.05,
+    envMapIntensity: 1.25,
   });
 
   const hazardMat = new THREE.MeshStandardMaterial({
@@ -489,11 +544,13 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     floor.receiveShadow = true;
     const ceil = new THREE.Mesh(new THREE.BoxGeometry(30, 0.3, 36), ugCeilingMat);
     ceil.position.set(-39, UG_CEILING_Y + 0.15, 26);
-    const wallW = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.6, 4.4, 36)), ugWallMat);
-    wallW.position.set(-54, UG_FLOOR_Y + 2.2, 26);
+    const wallW = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.6, 4.4, 37.2)), ugWallMat);
+    wallW.position.set(-53.98, UG_FLOOR_Y + 2.2, 26);
     const wallS = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(30, 4.4, 0.6)), ugWallMat);
     wallS.position.set(-39, UG_FLOOR_Y + 2.2, 44);
-    ugUtilityGroup.add(floor, ceil, wallW, wallS);
+    const wallAltarN = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(9.0, 4.4, 0.6)), ugWallMat);
+    wallAltarN.position.set(-49.5, UG_FLOOR_Y + 2.2, 8.2);
+    ugUtilityGroup.add(floor, ceil, wallW, wallS, wallAltarN);
 
     // Overhead pipes (1 InstancedMesh)
     const pipeGeo = new THREE.CylinderGeometry(0.16, 0.16, 28, 8);
@@ -698,6 +755,10 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       lampGlb,
       dumpsterGlb,
       cartGlb,
+      pillarB1Glb,
+      shutterGateGlb,
+      simReadyUtilityCartGlb,
+      simReadyWoodCrateGlb,
     ] = await Promise.all([
       loadGlb("/models/props/ug_warehouse_rack_loaded.glb"),
       loadGlb("/models/props/backhouse_swing_door_frame.glb"),
@@ -718,6 +779,10 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       loadGlb("/models/cc0/parking_streetlamp.glb"),
       loadGlb("/models/cc0/parking_dumpster.glb"),
       loadGlb("/models/cc0/parking_shopping_cart.glb"),
+      loadGlb("/models/props/prop_ug_concrete_pillar_b1.glb"),
+      loadGlb("/models/props/prop_mall_shutter_gate_half.glb"),
+      loadGlb("/models/props/simready_utility_cart.glb"),
+      loadGlb("/models/props/simready_warehouse_crate_wood.glb"),
     ]);
 
     let loaded = 0;
@@ -728,6 +793,7 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       rackGlb, swingDoorGlb, genGlb, minigolfGlb, rouletteGlb, palletJackGlb, simReadyDrumGlb,
       vanGlb, carGlb, barrierGlb, handtruckGlb, barrelGlb, crateGlb,
       workbenchGlb, cabinetGlb, suvGlb, lampGlb, dumpsterGlb, cartGlb,
+      pillarB1Glb, shutterGateGlb, simReadyUtilityCartGlb, simReadyWoodCrateGlb,
     ].forEach(count);
 
     // 1. UG Garage parked vans, compact cars & concrete barriers
@@ -741,8 +807,13 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     placeClone(barrierGlb, ugGarageGroup, -21, UG_FLOOR_Y, 2.0, Math.PI / 2, 0.65);
     placeClone(barrelGlb, ugGarageGroup, 27, UG_FLOOR_Y, 10, 0, 1.0);
     placeClone(barrelGlb, ugGarageGroup, 28, UG_FLOOR_Y, 11.2, 0.8, 1.0);
+    // Wave 20: Mila B1 Concrete Structural Pillars in UG Garage (floor-to-ceiling 4.42m)
+    placeClone(pillarB1Glb, ugGarageGroup, -10, UG_FLOOR_Y, 4, 0, 0.96);
+    placeClone(pillarB1Glb, ugGarageGroup, 10, UG_FLOOR_Y, 4, Math.PI, 0.96);
+    placeClone(pillarB1Glb, ugGarageGroup, -10, UG_FLOOR_Y, 20, Math.PI / 2, 0.96);
+    placeClone(pillarB1Glb, ugGarageGroup, 10, UG_FLOOR_Y, 20, -Math.PI / 2, 0.96);
 
-    // 2. UG Utility Room (Generator, Control Cabinets, Workbench, Oil Barrels)
+    // 2. UG Utility Room (Generator, Control Cabinets, Workbench, Oil Barrels, B1 Pillars & Half-Shutter)
     placeClone(genGlb, ugUtilityGroup, -44, UG_FLOOR_Y, 26, Math.PI / 2, 1.0);
     placeClone(cabinetGlb, ugUtilityGroup, -51, UG_FLOOR_Y, 16, Math.PI / 2, 1.0);
     placeClone(cabinetGlb, ugUtilityGroup, -51, UG_FLOOR_Y, 34, Math.PI / 2, 1.0);
@@ -750,6 +821,9 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     placeClone(barrelGlb, ugUtilityGroup, -30, UG_FLOOR_Y, 14, 0, 1.0);
     placeClone(barrelGlb, ugUtilityGroup, -31.2, UG_FLOOR_Y, 15, 0.5, 1.0);
     placeClone(barrelGlb, ugUtilityGroup, -48, UG_FLOOR_Y, 38, 0.2, 1.0);
+    placeClone(pillarB1Glb, ugUtilityGroup, -46.5, UG_FLOOR_Y, 18.5, Math.PI / 2, 0.96);
+    placeClone(pillarB1Glb, ugUtilityGroup, -36.0, UG_FLOOR_Y, 22.0, 0, 0.96);
+    placeClone(shutterGateGlb, ugUtilityGroup, -53.4, UG_FLOOR_Y, 22.0, Math.PI / 2, 1.0);
 
     // 3. UG Warehouse (Loaded High-Bay Racks, Pallets, Handtruck)
     placeClone(rackGlb, ugWarehouseGroup, -44, UG_FLOOR_Y, -34, 0, 1.0);
@@ -765,6 +839,14 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     placeClone(simReadyDrumGlb, ugWarehouseGroup, -36.8, UG_FLOOR_Y, -25.8, 0.2, 1.15);
     placeClone(simReadyDrumGlb, ugWarehouseGroup, -37.7, UG_FLOOR_Y, -26.4, 1.4, 1.15);
     placeClone(simReadyDrumGlb, ugWarehouseGroup, -31.0, UG_FLOOR_Y, -38.5, 0.8, 1.15);
+    // Wave 20: Mila B1 Concrete Pillars, Half-Closed Shutter Bay & Jana SimReady Utility Cart + Wood Crates
+    placeClone(pillarB1Glb, ugWarehouseGroup, -39.5, UG_FLOOR_Y, -28.0, 0, 0.96);
+    placeClone(pillarB1Glb, ugWarehouseGroup, -26.5, UG_FLOOR_Y, -28.0, Math.PI, 0.96);
+    placeClone(pillarB1Glb, ugWarehouseGroup, -39.5, UG_FLOOR_Y, -40.0, Math.PI / 2, 0.96);
+    placeClone(shutterGateGlb, ugWarehouseGroup, -35.0, UG_FLOOR_Y, -47.4, 0, 1.0);
+    placeClone(simReadyUtilityCartGlb, ugWarehouseGroup, -33.2, UG_FLOOR_Y, -25.6, -0.55, 1.15);
+    placeClone(simReadyWoodCrateGlb, ugWarehouseGroup, -35.6, UG_FLOOR_Y, -28.2, 0.25, 2.6);
+    placeClone(simReadyWoodCrateGlb, ugWarehouseGroup, -36.9, UG_FLOOR_Y, -28.6, -0.15, 2.6);
 
     // 4. Back-of-House Service Corridor (5 Mila Swing Doors "NUR PERSONAL")
     const doorSpots: [number, number, number][] = [
@@ -789,6 +871,9 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     placeClone(suvGlb, loadingDockGroup, -57.5, 0, 40.0, 0.15, 1.0);
     placeClone(lampGlb, loadingDockGroup, -55.5, 0, 26.0, 0, 1.0);
     placeClone(cartGlb, loadingDockGroup, -60.5, 0, 35.5, 1.1, 1.0);
+    placeClone(simReadyWoodCrateGlb, loadingDockGroup, -68.2, 1.1, 29.8, 0.3, 2.6);
+    placeClone(simReadyWoodCrateGlb, loadingDockGroup, -69.5, 1.1, 31.0, -0.2, 2.6);
+    placeClone(shutterGateGlb, loadingDockGroup, -54.4, 0, 29.5, Math.PI / 2, 1.0);
 
     // 6. Atrium Minigame Hero Props (Roulette Wheel & Christmas Minigolf)
     placeClone(rouletteGlb, atriumMinigamePropsGroup, ROULETTE_POS.x, 0, ROULETTE_POS.z, -0.55, 1.0);

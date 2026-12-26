@@ -1615,6 +1615,28 @@ export class MallUI {
       drawMapLabel(dl.text, dl.lx, dl.ly, dl.fg, dl.ax, dl.ay);
     }
 
+    // Wave 20: Crisp N compass & floor badge inside circular HUD minimap (100% legible at 84x84!)
+    if (!isFullMap) {
+      ctx.font = "bold 9px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      // North badge
+      ctx.fillStyle = "rgba(9, 13, 24, 0.88)";
+      ctx.fillRect(cx - 7, 3, 14, 11);
+      ctx.fillStyle = "#ff6b6b";
+      ctx.fillText("N", cx, 9);
+      // Floor badge (EG / OG1 / UG)
+      const flText = floor;
+      const fw = ctx.measureText(flText).width + 8;
+      ctx.fillStyle = "rgba(9, 13, 24, 0.90)";
+      ctx.strokeStyle = "rgba(255, 210, 125, 0.45)";
+      ctx.lineWidth = 0.8;
+      ctx.fillRect(cx - fw * 0.5, w - 15, fw, 12);
+      ctx.strokeRect(cx - fw * 0.5, w - 15, fw, 12);
+      ctx.fillStyle = "#ffd27d";
+      ctx.fillText(flText, cx, w - 8.5);
+    }
+
     ctx.restore();
   }
 }

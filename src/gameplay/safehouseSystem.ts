@@ -190,26 +190,26 @@ export class SafehouseSystem {
   private buildFinjaAltarAmbientGlow(): void {
     // Luna Wave-16 Spec: AdditiveBlending Front-Fill Decal Pair (0 PointLights, warm candle amber + muted sacral violet)
     const floorPoolMat = new THREE.MeshBasicMaterial({
-      map: this.makeSoftGlowTexture("rgba(232,155,66,0.92)", "rgba(232,155,66,0.22)"),
+      map: this.makeSoftGlowTexture("rgba(242,172,82,0.95)", "rgba(232,155,66,0.28)"),
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const floorPool = new THREE.Mesh(new THREE.CircleGeometry(1.75, 20), floorPoolMat);
+    const floorPool = new THREE.Mesh(new THREE.CircleGeometry(2.25, 20), floorPoolMat);
     floorPool.rotation.x = -Math.PI / 2;
     floorPool.position.set(-49.85, -5.46, 11.85);
     this.easterEggGroup.add(floorPool);
 
     const wallHaloMat = new THREE.MeshBasicMaterial({
-      map: this.makeSoftGlowTexture("rgba(139,184,232,0.92)", "rgba(122,85,158,0.24)"),
+      map: this.makeSoftGlowTexture("rgba(155,196,240,0.95)", "rgba(136,96,174,0.30)"),
       transparent: true,
-      opacity: 0.13,
+      opacity: 0.19,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const wallHalo = new THREE.Mesh(new THREE.CircleGeometry(1.35, 18), wallHaloMat);
+    const wallHalo = new THREE.Mesh(new THREE.CircleGeometry(1.75, 18), wallHaloMat);
     wallHalo.position.set(-50.85, -4.45, 10.85);
     wallHalo.rotation.y = Math.PI * 0.25;
     this.easterEggGroup.add(wallHalo);

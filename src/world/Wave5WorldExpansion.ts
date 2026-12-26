@@ -223,8 +223,8 @@ function buildOuterMallRing(parent: THREE.Group): THREE.Group {
     normalMap: snowFieldTex.normalMap,
     roughnessMap: snowFieldTex.roughnessMap,
     aoMap: snowFieldTex.aoMap,
-    color: 0x6f829a,
-    roughness: 0.94,
+    color: 0x3b485b,
+    roughness: 0.96,
     metalness: 0.02,
   });
   const snowFieldGeo = ensureUV2(new THREE.RingGeometry(24.0, 170.0, 48, 1));
@@ -272,20 +272,7 @@ function buildElenaVignettes(
   const velvetMat = new THREE.MeshStandardMaterial({ color: 0xa81c24, roughness: 0.72, metalness: 0.08 });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a66b, roughness: 0.32, metalness: 0.85 });
 
-  // --- V1 (Atrium): Broken Skylight Snowdrift + Alpha Glass Shards + Tipped "WET FLOOR" Sign ---
-  const snowMat = new THREE.MeshStandardMaterial({
-    color: 0xdcebf7,
-    emissive: 0x26415c,
-    emissiveIntensity: 0.25,
-    roughness: 0.78,
-    metalness: 0.04,
-  });
-  const driftGeo = ensureUV2(new THREE.SphereGeometry(3.4, 14, 10));
-  driftGeo.scale(1.15, 0.17, 0.92);
-  const drift = new THREE.Mesh(driftGeo, snowMat);
-  drift.position.set(-8.6, 0.08, 6.4);
-  drift.receiveShadow = true;
-  atriumParent.add(drift);
+  // --- V1 (Atrium): Wave 20 Clean Terrazzo Marble (removed pale-blue untextured snow dome) + Subtle Glass Shards & Tipped "WET FLOOR" Sign ---
 
   const shardGeo = ensureUV2(new THREE.ConeGeometry(0.18, 0.04, 3));
   const shardMat = new THREE.MeshStandardMaterial({
@@ -818,10 +805,11 @@ function buildExteriorDistricts(parent: THREE.Group): { chunks: CulledChunk[]; f
   splatterGeo.rotateX(-Math.PI / 2);
   const splatterMat = new THREE.MeshStandardMaterial({
     map: splatterTex,
-    color: 0xb81c24,
-    roughness: 0.16,
-    metalness: 0.08,
+    color: 0x6e1218,
+    roughness: 0.18,
+    metalness: 0.06,
     transparent: true,
+    opacity: 0.78,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -1290,21 +1278,47 @@ function loadCC0Props(
       ],
     },
     {
-      url: "./models/cc0/mall_fire_extinguisher.glb",
+      // Wave 20: Jana NVIDIA SimReady CC-BY-4.0 ABC Fire Extinguisher (3 Prims, 100% AO, 0 transmission)
+      url: "./models/props/simready_fire_extinguisher_abc.glb",
       placements: [
-        // Atrium pillar niches (4) — scale 0.1 per Jana CATALOG.md (~0.62m tall!)
-        { target: atriumParent, pos: [15.0, 0, 8.6], ry: -2.4, scale: 0.1 },
-        { target: atriumParent, pos: [-15.0, 0, 8.6], ry: 2.4, scale: 0.1 },
-        { target: atriumParent, pos: [15.0, 0, -8.6], ry: -0.7, scale: 0.1 },
-        { target: atriumParent, pos: [-15.0, 0, -8.6], ry: 0.7, scale: 0.1 },
+        // Atrium pillar niches (4) + visible hero edge near front-right pillar
+        { target: atriumParent, pos: [15.0, 0, 8.6], ry: -2.4, scale: 1.35 },
+        { target: atriumParent, pos: [-15.0, 0, 8.6], ry: 2.4, scale: 1.35 },
+        { target: atriumParent, pos: [15.0, 0, -8.6], ry: -0.7, scale: 1.35 },
+        { target: atriumParent, pos: [-15.0, 0, -8.6], ry: 0.7, scale: 1.35 },
+        { target: atriumParent, pos: [-7.4, 0, 10.6], ry: 0.65, scale: 1.45 },
         // Security Shelter (2)
-        { target: wingGroups.security_shelter, pos: [-25.0, 0, 24.5], ry: 0.78, scale: 0.1 },
-        { target: wingGroups.security_shelter, pos: [-28.8, 0, 28.8], ry: -0.78, scale: 0.1 },
+        { target: wingGroups.security_shelter, pos: [-25.0, 0, 24.5], ry: 0.78, scale: 1.35 },
+        { target: wingGroups.security_shelter, pos: [-28.8, 0, 28.8], ry: -0.78, scale: 1.35 },
         // Food Court & Shopping Gallery (4)
-        { target: wingGroups.food_court, pos: [-28.5, 0, 6.2], ry: Math.PI, scale: 0.1 },
-        { target: wingGroups.food_court, pos: [-44.5, 0, -6.2], ry: 0, scale: 0.1 },
-        { target: wingGroups.shopping_gallery, pos: [28.5, 0, 6.1], ry: Math.PI, scale: 0.1 },
-        { target: wingGroups.shopping_gallery, pos: [45.5, 0, -6.1], ry: 0, scale: 0.1 },
+        { target: wingGroups.food_court, pos: [-28.5, 0, 6.2], ry: Math.PI, scale: 1.35 },
+        { target: wingGroups.food_court, pos: [-44.5, 0, -6.2], ry: 0, scale: 1.35 },
+        { target: wingGroups.shopping_gallery, pos: [28.5, 0, 6.1], ry: Math.PI, scale: 1.35 },
+        { target: wingGroups.shopping_gallery, pos: [45.5, 0, -6.1], ry: 0, scale: 1.35 },
+      ],
+    },
+    {
+      // Wave 20: Jana NVIDIA SimReady CC-BY-4.0 Utility Cart (1 Prim, 100% AO) at Atrium / Gallery service edges
+      url: "./models/props/simready_utility_cart.glb",
+      placements: [
+        { target: atriumParent, pos: [-8.4, 0, 9.8], ry: 0.55, scale: 1.15 },
+        { target: wingGroups.shopping_gallery, pos: [27.2, 0, -5.6], ry: 0.15, scale: 1.15 },
+      ],
+    },
+    {
+      // Wave 20: Jana NVIDIA SimReady CC-BY-4.0 Toaster (1 Prim, 100% AO) on Food Court counters
+      url: "./models/props/simready_toaster.glb",
+      placements: [
+        { target: wingGroups.food_court, pos: [-32.4, 0.92, -6.0], ry: 0.15, scale: 1.25 },
+        { target: wingGroups.food_court, pos: [-38.8, 0.92, -6.0], ry: -0.25, scale: 1.25 },
+      ],
+    },
+    {
+      // Wave 20: Mila Half-Closed Mall Security Shutter Gate (3 Prims, 100% AO) at closed side evacuation bays (clear of walkways!)
+      url: "./models/props/prop_mall_shutter_gate_half.glb",
+      placements: [
+        { target: wingGroups.shopping_gallery, pos: [46.5, 0, -7.8], ry: 0, scale: 1.0 },
+        { target: wingGroups.medieval_wing, pos: [25.5, 0, -25.5], ry: Math.PI * 0.25, scale: 1.0 },
       ],
     },
     {
@@ -1452,8 +1466,39 @@ function loadCC0Props(
                       sm.emissiveIntensity = 0.36;
                       beaconMats.push(sm);
                     }
-                  } else if (sp.url.includes("prop_mall_info_kiosk") || sp.url.includes("prop_holiday_vending_deluxe") || sp.url.includes("prop_breakable_supply_crate")) {
+                  } else if (sp.url.includes("prop_mall_info_kiosk")) {
+                    sm.envMapIntensity = 1.25;
+                    if (sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.08 || sm.name.toLowerCase().includes("screen"))) {
+                      sm.emissiveIntensity = 0.40;
+                    }
+                  } else if (sp.url.includes("prop_holiday_vending_deluxe") || sp.url.includes("prop_breakable_supply_crate")) {
                     sm.envMapIntensity = 1.15;
+                  } else if (sp.url.includes("mall_barrier_sawhorse")) {
+                    // Wave 20: Replace pixelated sawhorse stripes with crisp 512x512 diagonal yellow/black hazard texture
+                    const hc = document.createElement("canvas");
+                    hc.width = 512;
+                    hc.height = 512;
+                    const hctx = hc.getContext("2d")!;
+                    hctx.fillStyle = "#e0a91f";
+                    hctx.fillRect(0, 0, 512, 512);
+                    hctx.fillStyle = "#171a20";
+                    for (let x = -512; x < 1024; x += 96) {
+                      hctx.beginPath();
+                      hctx.moveTo(x, 0);
+                      hctx.lineTo(x + 48, 0);
+                      hctx.lineTo(x - 208, 512);
+                      hctx.lineTo(x - 256, 512);
+                      hctx.closePath();
+                      hctx.fill();
+                    }
+                    const htex = new THREE.CanvasTexture(hc);
+                    htex.colorSpace = THREE.SRGBColorSpace;
+                    htex.wrapS = THREE.RepeatWrapping;
+                    htex.wrapT = THREE.RepeatWrapping;
+                    sm.map = htex;
+                    sm.roughness = 0.62;
+                    sm.metalness = 0.08;
+                    sm.needsUpdate = true;
                   }
                 }
                 const inst = new THREE.InstancedMesh(pr.geo, useMat, list.length);
@@ -1467,7 +1512,10 @@ function loadCC0Props(
                   sp.url.includes("parking_traffic_cone") ||
                   sp.url.includes("prop_mall_info_kiosk") ||
                   sp.url.includes("prop_holiday_vending_deluxe") ||
-                  sp.url.includes("mall_fire_extinguisher") ||
+                  sp.url.includes("simready_fire_extinguisher_abc") ||
+                  sp.url.includes("simready_utility_cart") ||
+                  sp.url.includes("simready_toaster") ||
+                  sp.url.includes("prop_mall_shutter_gate_half") ||
                   sp.url.includes("mall_gift_present") ||
                   sp.url.includes("atrium_lantern") ||
                   sp.url.includes("atrium_potted_plant") ||
