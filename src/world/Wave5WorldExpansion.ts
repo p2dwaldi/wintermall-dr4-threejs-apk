@@ -1933,35 +1933,7 @@ export function buildWave5WorldExpansion(
     if (bagInst.instanceColor) bagInst.instanceColor.needsUpdate = true;
     parent.add(bagInst);
 
-    const bulbGeo = new THREE.OctahedronGeometry(0.11, 0);
-    const bulbMat = new THREE.MeshStandardMaterial({ color: 0xffdf9a, emissive: 0xffc864, emissiveIntensity: 0.44, roughness: 0.25 });
-    const bulbPositions: [number, number, number][] = [];
-    for (let sIdx = 0; sIdx < 6; sIdx++) {
-      const a = (sIdx / 6) * Math.PI * 2 + 0.26;
-      for (let k = 0; k < 8; k++) {
-        const t = (k + 0.5) / 8;
-        const r = 5.2 + t * 14.5;
-        bulbPositions.push([Math.cos(a) * r, 8.65 - Math.sin(t * Math.PI) * 1.15, Math.sin(a) * r]);
-      }
-    }
-    for (let g = 0; g < 3; g++) {
-      const xBase = 28.5 + g * 7.2;
-      for (let k = 0; k < 6; k++) {
-        const t = k / 5;
-        bulbPositions.push([xBase + (t - 0.5) * 2.4, 5.95 - Math.sin(t * Math.PI) * 0.65, -5.8 + t * 11.6]);
-      }
-    }
-    const bulbInst = new THREE.InstancedMesh(bulbGeo, bulbMat, bulbPositions.length);
-    bulbInst.name = "Wave23_HolidayFestoonBulbs";
-    for (let i = 0; i < bulbPositions.length; i++) {
-      bDummy.position.set(bulbPositions[i][0], bulbPositions[i][1], bulbPositions[i][2]);
-      bDummy.rotation.set(0, i * 0.7, 0);
-      bDummy.scale.setScalar(1.0);
-      bDummy.updateMatrix();
-      bulbInst.setMatrixAt(i, bDummy.matrix);
-    }
-    bulbInst.instanceMatrix.needsUpdate = true;
-    parent.add(bulbInst);
+    // Wave 27 (Nora Veto #2): Removed unattached mid-air yellow diamond octahedra in OG1 air (-1 DC, -384 Tris!)
   }
   return { chunks: [...wingChunks, ...extChunks], flickerMats, beaconMats, propsReady };
 }

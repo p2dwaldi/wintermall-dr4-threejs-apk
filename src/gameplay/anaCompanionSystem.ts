@@ -155,7 +155,7 @@ export class AnaCompanionSystem {
 
     const tracerGeo = new THREE.SphereGeometry(0.085, 6, 5);
     const tracerMat = new THREE.MeshBasicMaterial({ color: 0xffd27d });
-    const phoenixGeo = new THREE.SphereGeometry(0.22, 8, 6);
+    const phoenixGeo = new THREE.SphereGeometry(0.10, 8, 6);
     const phoenixMat = new THREE.MeshBasicMaterial({ color: 0xff4b1f });
     for (let i = 0; i < 6; i++) {
       const isPhoenix = i >= 3;
@@ -183,7 +183,7 @@ export class AnaCompanionSystem {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    this.phoenixRing = new THREE.Mesh(new THREE.RingGeometry(0.65, 0.82, 20), this.phoenixRingMat);
+    this.phoenixRing = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.44, 18), this.phoenixRingMat);
     this.phoenixRing.rotation.x = -Math.PI / 2;
     this.phoenixRing.visible = false;
     scene.add(this.phoenixRing);
@@ -910,30 +910,30 @@ export class AnaCompanionSystem {
       if (this.glbNodes.LegL) {
         if (rq.LegL && Math.abs(rq.LegL.x) > 0.5) {
           this.glbNodes.LegL.quaternion.copy(rq.LegL);
-          this.glbNodes.LegL.rotateX(-swing);
+          this.glbNodes.LegL.rotateX(-swing - 0.08);
         } else {
-          this.glbNodes.LegL.rotation.x = -swing;
+          this.glbNodes.LegL.rotation.x = -swing - 0.08;
         }
       }
       if (this.glbNodes.LegR) {
         if (rq.LegR && Math.abs(rq.LegR.x) > 0.5) {
           this.glbNodes.LegR.quaternion.copy(rq.LegR);
-          this.glbNodes.LegR.rotateX(swing);
+          this.glbNodes.LegR.rotateX(swing + 0.09);
         } else {
-          this.glbNodes.LegR.rotation.x = swing;
+          this.glbNodes.LegR.rotation.x = swing + 0.09;
         }
       }
       if (this.glbNodes.ArmL) {
-        this._anaEuler.set(0.18 + swing * 0.45, 0.08, -0.46 + Math.sin(this.elapsed * 2.1) * 0.03);
+        this._anaEuler.set(0.16 + swing * 0.45, 0.06, -0.66 + Math.sin(this.elapsed * 2.1) * 0.025);
         this._anaQuat.setFromEuler(this._anaEuler);
         if (rq.ArmL) this.glbNodes.ArmL.quaternion.copy(this._anaQuat).multiply(rq.ArmL);
         else this.glbNodes.ArmL.quaternion.copy(this._anaQuat);
       }
       if (this.glbNodes.ArmR) {
         this._anaEuler.set(
-          this.shootAnimTimer > 0 ? 1.15 : 0.22 - swing * 0.38,
-          this.shootAnimTimer > 0 ? -0.10 : -0.06,
-          0.46 - (this.shootAnimTimer > 0 ? 0.12 : 0)
+          this.shootAnimTimer > 0 ? 1.15 : 0.24 - swing * 0.38,
+          this.shootAnimTimer > 0 ? -0.10 : -0.05,
+          0.64 - (this.shootAnimTimer > 0 ? 0.10 : 0)
         );
         this._anaQuat.setFromEuler(this._anaEuler);
         if (rq.ArmR) this.glbNodes.ArmR.quaternion.copy(this._anaQuat).multiply(rq.ArmR);
@@ -950,6 +950,16 @@ export class AnaCompanionSystem {
         this.glbNodes.Head.rotation.set(0.03, -0.06 + Math.sin(this.elapsed * 0.9) * 0.10, Math.sin(this.elapsed * 1.3) * 0.03);
       }
     }
+  }
+
+  public clearProjectiles(): void {
+    for (const p of this.projectiles) {
+      p.active = false;
+      p.mesh.visible = false;
+    }
+    this.phoenixRingAge = 99;
+    this.phoenixRing.visible = false;
+    this.phoenixRingMat.opacity = 0;
   }
 
   public getDebugStats() {

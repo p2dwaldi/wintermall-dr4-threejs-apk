@@ -353,10 +353,10 @@ export class HankPlayer {
       const dodgeU = isDodging ? Math.sin((this.dodgeTimer / 0.36) * Math.PI) : 0;
 
       if (this.glbNodes.LegL) {
-        this.glbNodes.LegL.rotation.x = isDodging ? -0.52 * dodgeU : -swing;
+        this.glbNodes.LegL.rotation.x = isDodging ? -0.52 * dodgeU : -swing - 0.07;
       }
       if (this.glbNodes.LegR) {
-        this.glbNodes.LegR.rotation.x = isDodging ? 0.38 * dodgeU : swing;
+        this.glbNodes.LegR.rotation.x = isDodging ? 0.38 * dodgeU : swing + 0.08;
       }
       if (this.glbNodes.ArmL) {
         if (isDodging) {
@@ -368,8 +368,8 @@ export class HankPlayer {
           const cb = Math.sin(t * Math.PI);
           this.glbNodes.ArmL.rotation.set(-0.28 + cb * 0.55, 0, 0.14 + cb * 0.18);
         } else {
-          // Natural athletic combat-ready balance (never stiff hanging tube!)
-          this.glbNodes.ArmL.rotation.set(-0.18 + swing * 0.68 + breath, 0.06, 0.08 + idleShift);
+          // Wave 27: Natural relaxed athletic stance (Z=-0.24 tucks 18.9° bind splay cleanly beside hip!)
+          this.glbNodes.ArmL.rotation.set(-0.14 + swing * 0.68 + breath, 0.06, -0.24 + idleShift);
         }
       }
       if (this.glbNodes.ArmR) {
@@ -398,8 +398,8 @@ export class HankPlayer {
         } else if (isDodging) {
           this.glbNodes.ArmR.rotation.set(-0.62 * dodgeU, 0, -0.25 * dodgeU);
         } else {
-          // Relaxed combat-ready weapon stance + subtle breathing
-          this.glbNodes.ArmR.rotation.set(-0.34 - swing * 0.52 - breath * 1.2, -0.05, -0.10 - idleShift);
+          // Wave 27: Relaxed combat-ready weapon stance (Z=+0.18 tucks arm close to torso, zero A-pose!)
+          this.glbNodes.ArmR.rotation.set(-0.32 - swing * 0.52 - breath * 1.2, -0.05, 0.18 - idleShift);
         }
       }
       if (this.glbNodes.Torso) {

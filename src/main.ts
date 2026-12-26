@@ -2478,6 +2478,10 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       }
       showcaseCamLock = { pos: new THREE.Vector3(0.4, 4.6, 19.6), look: new THREE.Vector3(0.8, 2.2, 1.5) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
+      for (const z of zombies.entities) { z.hitFlashTimer = 0; z.burnTimer = 0; z.emberPulseTimer = 0; }
+      stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
     } else if (angle === "w26_og1_gallery") {
       // Wave 26 Panel 2: OG1 Galerie, Lit Storefronts, Arcade & Steel Skylight Dome!
       ui.applyScale(100);
@@ -2492,7 +2496,7 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       anaCompanion.root.visible = true;
       world.update(elapsedSec, player.position);
       cinemaVfx.setZone("atrium");
-      showcaseCamLock = { pos: new THREE.Vector3(-16.2, 7.6, 11.4), look: new THREE.Vector3(4.5, 6.3, 16.5) };
+      showcaseCamLock = { pos: new THREE.Vector3(-14.6, 7.25, 13.4), look: new THREE.Vector3(5.2, 6.45, 16.2) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
     } else if (angle === "w26_ug_catacombs") {
       // Wave 26 Panel 3: UG Katakomben / Tiefgarage / Technik-Keller (Flickering Fluorescents, Wet Puddles, Emergency Red Glow, Vent Ducts & Blood Trails!)
@@ -2524,10 +2528,13 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
         ugShop.mesh.position.copy(ugShop.position);
         ugShop.mesh.visible = true;
       }
-      showcaseCamLock = { pos: new THREE.Vector3(-6.2, -3.1, 17.8), look: new THREE.Vector3(2.2, -4.3, 1.8) };
+      // Wave 27: Frame Mila's Diesel Generator (-3.2, 5.2), Industrial Pallet Racks (5.6, 5.8 & 8.8, 10.6), concrete ceiling beams & hunched UG zombies!
+      showcaseCamLock = { pos: new THREE.Vector3(-6.4, -2.95, 16.8), look: new THREE.Vector3(1.8, -4.05, 4.2) };
       for (let i = 0; i < 6; i++) stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
       for (const z of zombies.entities) { z.hitFlashTimer = 0; z.burnTimer = 0; z.emberPulseTimer = 0; }
       stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
     } else if (angle === "w26_char_weapon_closeup") {
       // Wave 26 Panel 4: Next-Gen Character & Weapon Close-Up (Matte Hank v3 + Flammenschwert v2 + Ana v2 + Shopper v2 + Security v2 + Chef Gino holding Lena Cleaver!)
       ui.applyScale(100);
@@ -2542,39 +2549,51 @@ if (import.meta.env.DEV) window.__WINTERMALL_QA__ = {
       anaCompanion.root.visible = true;
       world.update(elapsedSec, player.position);
       cinemaVfx.setZone("atrium");
-      const secZ = zombies.entities.find((z) => z.alive && z.archetype === "security_guard") || zombies.spawnZombie("security_guard", "atrium", new THREE.Vector3(3.45, 0, 10.2));
+      // Wave 27 (Nora Veto #4): Clear any stray zombies out of Panel 4 framing box so ZERO zombies clip into Chef Gino!
+      const secZ = zombies.entities.find((z) => z.alive && z.archetype === "security_guard") || zombies.spawnZombie("security_guard", "atrium", new THREE.Vector3(3.05, 0, 10.25));
+      const shopZ = zombies.entities.find((z) => z.alive && z.archetype === "holiday_shopper" && z !== secZ) || zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(7.45, 0, 10.15));
+      let gino = zombies.entities.find((z) => z.alive && z.archetype === "food_chef" && z.isBoss);
+      if (!gino) gino = zombies.spawnZombie("food_chef", "atrium", new THREE.Vector3(9.35, 0, 10.55)) ?? undefined;
+      for (const z of zombies.entities) {
+        if (!z.alive || z === secZ || z === shopZ || z === gino) continue;
+        if (z.zone === "atrium" && z.position.z > 4.5 && z.position.x > 0.0 && z.position.x < 14.0) {
+          z.position.set(-12.5, 0, -8.5);
+          z.mesh.position.copy(z.position);
+        }
+      }
       if (secZ) {
         secZ.zone = "atrium";
-        secZ.position.set(3.45, 0, 10.2);
-        secZ.yaw = 0.25;
+        secZ.position.set(3.05, 0, 10.25);
+        secZ.yaw = 0.28;
         secZ.walkPhase = 1.1;
         secZ.mesh.position.copy(secZ.position);
         secZ.mesh.rotation.y = secZ.yaw;
         secZ.mesh.visible = true;
       }
-      const shopZ = zombies.entities.find((z) => z.alive && z.archetype === "holiday_shopper") || zombies.spawnZombie("holiday_shopper", "atrium", new THREE.Vector3(7.25, 0, 10.2));
       if (shopZ) {
         shopZ.zone = "atrium";
-        shopZ.position.set(7.25, 0, 10.2);
-        shopZ.yaw = -0.25;
+        shopZ.position.set(7.45, 0, 10.15);
+        shopZ.yaw = -0.22;
         shopZ.walkPhase = 2.4;
         shopZ.mesh.position.copy(shopZ.position);
         shopZ.mesh.rotation.y = shopZ.yaw;
         shopZ.mesh.visible = true;
       }
-      let gino = zombies.entities.find((z) => z.alive && z.archetype === "food_chef" && z.isBoss);
-      if (!gino) gino = zombies.spawnZombie("food_chef", "atrium", new THREE.Vector3(8.55, 0, 9.9)) ?? undefined;
       if (gino) {
         gino.zone = "atrium";
-        gino.position.set(8.35, 0, 10.65);
-        gino.yaw = -0.32;
+        gino.position.set(9.35, 0, 10.55);
+        gino.yaw = -0.35;
         gino.walkPhase = 0.6;
         gino.mesh.position.copy(gino.position);
         gino.mesh.rotation.y = gino.yaw;
         gino.mesh.visible = true;
       }
-      showcaseCamLock = { pos: new THREE.Vector3(5.85, 1.56, 15.25), look: new THREE.Vector3(5.85, 1.05, 10.2) };
+      showcaseCamLock = { pos: new THREE.Vector3(6.15, 1.56, 15.85), look: new THREE.Vector3(6.15, 1.05, 10.25) };
       for (let i = 0; i < 8; i++) stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
+      for (const z of zombies.entities) { z.hitFlashTimer = 0; z.burnTimer = 0; z.emberPulseTimer = 0; }
+      stepFrame(0.016, true);
+      anaCompanion.clearProjectiles();
     } else if (angle === "w23_s23_pause_legend_150") {
       // Wave 23 Panel 4: S23 Ultra 915x412 Pause Menu Brand-Free Controller Legend + 150% HUD Scale Proof!
       ui.applyScale(150);

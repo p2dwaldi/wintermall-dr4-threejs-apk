@@ -269,9 +269,15 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
   });
 
   const ugCeilingMat = new THREE.MeshStandardMaterial({
-    color: 0x181c22,
-    roughness: 0.88,
-    metalness: 0.06,
+    color: 0x4b5563,
+    map: concretePbr.map,
+    aoMap: concretePbr.aoMap,
+    normalMap: concretePbr.normalMap,
+    emissive: 0x262e3a,
+    emissiveIntensity: 0.52,
+    roughness: 0.90,
+    metalness: 0.04,
+    envMapIntensity: 0.90,
   });
 
   const makeUgConcreteWallTexture = (): THREE.CanvasTexture => {
@@ -359,11 +365,34 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     envMapIntensity: 0.85,
   });
 
+  const puddleCanvas = document.createElement("canvas");
+  puddleCanvas.width = 128;
+  puddleCanvas.height = 128;
+  const pCtx = puddleCanvas.getContext("2d")!;
+  pCtx.clearRect(0, 0, 128, 128);
+  const lobes: [number, number, number][] = [
+    [62, 64, 42], [44, 54, 28], [82, 70, 26], [56, 82, 24], [74, 48, 22],
+  ];
+  for (const [lx, ly, lr] of lobes) {
+    const g = pCtx.createRadialGradient(lx, ly, lr * 0.15, lx, ly, lr);
+    g.addColorStop(0.0, "rgba(18, 24, 30, 0.82)");
+    g.addColorStop(0.65, "rgba(14, 19, 25, 0.45)");
+    g.addColorStop(1.0, "rgba(14, 19, 25, 0.0)");
+    pCtx.fillStyle = g;
+    pCtx.beginPath();
+    pCtx.arc(lx, ly, lr, 0, Math.PI * 2);
+    pCtx.fill();
+  }
+  const puddleTex = new THREE.CanvasTexture(puddleCanvas);
   const puddleMat = new THREE.MeshStandardMaterial({
-    color: 0x192028,
-    roughness: 0.12,
-    metalness: 0.08,
-    envMapIntensity: 1.4,
+    color: 0x080c12,
+    map: puddleTex,
+    transparent: true,
+    opacity: 0.68,
+    roughness: 0.28,
+    metalness: 0.22,
+    envMapIntensity: 0.42,
+    depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -471,24 +500,24 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     });
     ugGarageGroup.add(pillarInst, bandInst);
 
-    // Instanced oil / meltwater puddles (1 DrawCall!)
-    const puddleGeo = new THREE.CircleGeometry(1.9, 12);
+    // Wave 27: Organic irregular dark oil/meltwater puddles (feathered PlaneGeometry — ZERO giant flat red-beige ovals!)
+    const puddleGeo = new THREE.PlaneGeometry(3.4, 2.7);
     puddleGeo.rotateX(-Math.PI / 2);
     const puddleCoords: [number, number, number][] = [
-      [-6, 10, 1.2], [8, 18, 1.4], [16, 2, 1.1], [-14, -4, 1.3],
-      [4, -6, 1.0], [20, 14, 1.25], [-2, 24, 1.15], [10, 6, 0.95],
+      [-5.5, 9.2, 1.05], [7.5, 16.5, 1.15], [16, 2, 1.0], [-14, -4, 1.1],
+      [4, -6, 0.95], [20, 14, 1.1], [-2, 23, 1.0], [10, 6, 0.9],
     ];
     const puddleInst = new THREE.InstancedMesh(puddleGeo, puddleMat, puddleCoords.length);
     puddleCoords.forEach(([px, pz, sc], i) => {
-      dummy.position.set(px, UG_FLOOR_Y + 0.02, pz);
-      dummy.rotation.set(0, i * 0.7, 0);
-      dummy.scale.set(sc, 1, sc * 0.75);
+      dummy.position.set(px, UG_FLOOR_Y + 0.018, pz);
+      dummy.rotation.set(0, i * 0.85, 0);
+      dummy.scale.set(sc, 1, sc * 0.82);
       dummy.updateMatrix();
       puddleInst.setMatrixAt(i, dummy.matrix);
     });
     ugGarageGroup.add(puddleInst);
 
-    // Instanced red emergency light strips + additive fake-bounce decals (2 DrawCalls, 0 PointLights!)
+    // Wave 27: Instanced red emergency ceiling light strips (removed giant flat red floor bounce ovals -> cleaner floor & -1 DC!)
     const emCoords: [number, number][] = [
       [-16, -8], [0, -8], [16, -8],
       [-16, 8], [4, 8], [22, 8],
@@ -496,20 +525,34 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     ];
     const emStripGeo = new THREE.BoxGeometry(2.6, 0.12, 0.24);
     const emInst = new THREE.InstancedMesh(emStripGeo, emergencyLightMat, emCoords.length);
-    const bounceGeo = new THREE.PlaneGeometry(5.8, 5.8);
-    bounceGeo.rotateX(-Math.PI / 2);
-    const bounceInst = new THREE.InstancedMesh(bounceGeo, emergencyBounceMat, emCoords.length);
     emCoords.forEach(([ex, ez], i) => {
       dummy.position.set(ex, UG_CEILING_Y - 0.12, ez);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       emInst.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(ex, UG_FLOOR_Y + 0.03, ez);
-      dummy.updateMatrix();
-      bounceInst.setMatrixAt(i, dummy.matrix);
     });
-    ugGarageGroup.add(emInst, bounceInst);
+    ugGarageGroup.add(emInst);
+
+    // Wave 27: Industrial Concrete Ceiling Cross-Beams (+1 DC — breaks pitch-black UG ceiling void!)
+    const ugBeamGeo = ensureUV2(new THREE.BoxGeometry(54, 0.44, 0.56));
+    const ugBeamZ = [-8, 4, 16, 28];
+    const ugBeamInst = new THREE.InstancedMesh(ugBeamGeo, ugWallMat, ugBeamZ.length);
+    ugBeamZ.forEach((bz, i) => {
+      dummy.position.set(4, UG_CEILING_Y - 0.22, bz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      ugBeamInst.setMatrixAt(i, dummy.matrix);
+    });
+    ugGarageGroup.add(ugBeamInst);
+
+    // Wave 27 (@Voxyz_ai Atmosphere Pass): Industrial sodium-amber + red emergency rim lights in UG Garage (0 extra DC!)
+    const ugAmberLight = new THREE.PointLight(0xffb86c, 22, 22, 1.5);
+    ugAmberLight.position.set(1.5, UG_CEILING_Y - 0.8, 7.5);
+    const ugRedLight = new THREE.PointLight(0xff3b30, 14, 16, 1.6);
+    ugRedLight.position.set(-7.5, UG_CEILING_Y - 0.9, 6.5);
+    ugGarageGroup.add(ugAmberLight, ugRedLight);
 
     // Wave 26 Next-Gen UG Katakomben & Tiefgarage: Overhead industrial vent ducts, flickering fluorescents & wet arterial blood drag trails (+3 DC)
     const ugDuctGeo = ensureUV2(new THREE.BoxGeometry(0.95, 0.42, 42.0));
@@ -854,9 +897,9 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
       simReadyUtilityCartGlb,
       simReadyWoodCrateGlb,
     ] = await Promise.all([
-      loadGlb("/models/props/ug_warehouse_rack_loaded.glb"),
+      loadGlb("/models/props/prop_ug_industrial_rack_pallet.glb"),
       loadGlb("/models/props/backhouse_swing_door_frame.glb"),
-      loadGlb("/models/props/ug_generator_unit.glb"),
+      loadGlb("/models/props/prop_ug_generator_unit.glb"),
       loadGlb("/models/props/mall_minigolf_christmas_hole.glb"),
       loadGlb("/models/props/prop_roulette_wheel_mall.glb"),
       loadGlb("/models/props/simready_pallet_jack_lowprofile.glb"),
@@ -901,6 +944,10 @@ export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13Un
     placeClone(barrierGlb, ugGarageGroup, -21, UG_FLOOR_Y, 2.0, Math.PI / 2, 0.65);
     placeClone(barrelGlb, ugGarageGroup, 27, UG_FLOOR_Y, 10, 0, 1.0);
     placeClone(barrelGlb, ugGarageGroup, 28, UG_FLOOR_Y, 11.2, 0.8, 1.0);
+    // Wave 27 (Nora Veto #1 + Mila UG Katakomben Pack): Diesel Generator & Industrial Pallet Racks in UG Garage!
+    placeClone(genGlb, ugGarageGroup, -3.2, UG_FLOOR_Y, 5.2, 0.48, 1.0);
+    placeClone(rackGlb, ugGarageGroup, 5.6, UG_FLOOR_Y, 5.8, -0.35, 1.0);
+    placeClone(rackGlb, ugGarageGroup, 8.8, UG_FLOOR_Y, 10.6, -1.15, 1.0);
     // Wave 20: Mila B1 Concrete Structural Pillars in UG Garage (floor-to-ceiling 4.42m)
     placeClone(pillarB1Glb, ugGarageGroup, -10, UG_FLOOR_Y, 4, 0, 0.96);
     placeClone(pillarB1Glb, ugGarageGroup, 10, UG_FLOOR_Y, 4, Math.PI, 0.96);

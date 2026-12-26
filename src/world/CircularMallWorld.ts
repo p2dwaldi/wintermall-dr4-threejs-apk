@@ -488,17 +488,18 @@ export class CircularMallWorld {
         map: bayGlassTex,
         emissive: 0xffe4b8,
         emissiveMap: bayGlassTex,
-        emissiveIntensity: 0.88,
+        emissiveIntensity: 1.14,
         roughness: 0.18,
         metalness: 0.10,
         envMapIntensity: 1.35,
         side: THREE.DoubleSide,
       });
 
-      const bayCount = tallWallMats.length * 2;
+      // Wave 27 (Nora Veto #2): Populate BOTH tallWallMats (EG + OG1) AND shortWallMats (OG1 above wing entrances!) so ZERO pitch-black shop voids remain on OG1!
+      const bayCount = tallWallMats.length * 2 + shortWallMats.length;
       const frameInst = new THREE.InstancedMesh(frameGeo, mullionMat, bayCount);
       const glassInst = new THREE.InstancedMesh(bayGlassGeo, bayGlassMat, bayCount);
-      const bayTintPalette = [0xffcf82, 0xe8b468, 0xffdba0, 0x7cb8a4, 0xd49a58, 0x62262a];
+      const bayTintPalette = [0xffe0a3, 0xffcc7a, 0xffdfa8, 0x9ed4c2, 0xf2ba72, 0xffd18c];
       const bCol = new THREE.Color();
       let bi = 0;
       const tmpPos = new THREE.Vector3();
@@ -517,11 +518,30 @@ export class CircularMallWorld {
 
           dummy.position.set(tmpPos.x + inward.x * 0.46, levelY, tmpPos.z + inward.z * 0.46);
           dummy.quaternion.copy(tmpQuat);
+          dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
           glassInst.setMatrixAt(bi, dummy.matrix);
           glassInst.setColorAt(bi, bCol.setHex(bayTintPalette[bi % bayTintPalette.length]));
           bi++;
         }
+      }
+      for (let idx = 0; idx < shortWallMats.length; idx++) {
+        shortWallMats[idx].decompose(tmpPos, tmpQuat, tmpScale);
+        inward.set(-tmpPos.x, 0, -tmpPos.z).normalize();
+        const levelY = OG1_HEIGHT + 2.15;
+        dummy.position.set(tmpPos.x + inward.x * 0.50, levelY, tmpPos.z + inward.z * 0.50);
+        dummy.quaternion.copy(tmpQuat);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        frameInst.setMatrixAt(bi, dummy.matrix);
+
+        dummy.position.set(tmpPos.x + inward.x * 0.46, levelY, tmpPos.z + inward.z * 0.46);
+        dummy.quaternion.copy(tmpQuat);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        glassInst.setMatrixAt(bi, dummy.matrix);
+        glassInst.setColorAt(bi, bCol.setHex(bayTintPalette[bi % bayTintPalette.length]));
+        bi++;
       }
       frameInst.instanceMatrix.needsUpdate = true;
       glassInst.instanceMatrix.needsUpdate = true;
@@ -625,13 +645,14 @@ export class CircularMallWorld {
       side: THREE.FrontSide,
       envMapIntensity: 0.95
     });
-    const bannerGeo = ensureUV2(new THREE.PlaneGeometry(2.2, 2.8));
+    // Wave 27 (Nora Veto #2): Offset -70% SALE banners by 22.5° onto columns BETWEEN shop signs + slim/raise so 100% of shop signs (incl. WINTER HARDWARE) are unobstructed!
+    const bannerGeo = ensureUV2(new THREE.PlaneGeometry(1.75, 2.25));
     const bannerInst = new THREE.InstancedMesh(bannerGeo, bannerMat, 16);
     for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI * 2) / 8 + Math.PI / 8;
+      const a = (i * Math.PI * 2) / 8;
       const bx = Math.cos(a) * (BALCONY_INNER_RADIUS - 0.35);
       const bz = Math.sin(a) * (BALCONY_INNER_RADIUS - 0.35);
-      const by = 9.4;
+      const by = 9.75;
       // Front face (readable from atrium center)
       dummy.position.set(bx - Math.cos(a) * 0.015, by, bz - Math.sin(a) * 0.015);
       dummy.rotation.set(0, -a - Math.PI / 2, 0);
@@ -1587,7 +1608,7 @@ export class CircularMallWorld {
       map: storefrontGlowTex,
       emissive: 0xffffff,
       emissiveMap: storefrontGlowTex,
-      emissiveIntensity: 0.38,
+      emissiveIntensity: 0.78,
       roughness: 0.18,
       metalness: 0.16,
       envMapIntensity: 1.35,

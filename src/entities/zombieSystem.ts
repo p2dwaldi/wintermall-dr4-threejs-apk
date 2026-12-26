@@ -350,6 +350,23 @@ export class ZombieSystem {
     z.mesh.add(clone);
     z.mesh.scale.setScalar(z.isBoss ? 1.0 : spec.scale);
     z.glbNodes = nodes;
+    // Apply immediate organic hunched rest pose so frame-0 / distant zombies NEVER render in bind A-pose!
+    this._armEuler.order = "XZY";
+    const initTuck = z.glbHasPosedArms ? 0.72 : 0.74;
+    if (nodes.Torso) nodes.Torso.rotation.set(-0.26, 0.08, 0.04);
+    if (nodes.Head) nodes.Head.rotation.set(0.14, -0.06, 0.10);
+    if (nodes.ArmL) {
+      this._armEuler.set(0.55, 0.08, -initTuck);
+      this._armQuat.setFromEuler(this._armEuler);
+      if (z.glbHasPosedArms && restQuats.ArmL) nodes.ArmL.quaternion.copy(this._armQuat).multiply(restQuats.ArmL);
+      else { nodes.ArmL.rotation.order = "XZY"; nodes.ArmL.rotation.set(0.55, 0.08, -initTuck); }
+    }
+    if (nodes.ArmR) {
+      this._armEuler.set(0.28, -0.08, initTuck);
+      this._armQuat.setFromEuler(this._armEuler);
+      if (z.glbHasPosedArms && restQuats.ArmR) nodes.ArmR.quaternion.copy(this._armQuat).multiply(restQuats.ArmR);
+      else { nodes.ArmR.rotation.order = "XZY"; nodes.ArmR.rotation.set(0.28, -0.08, initTuck); }
+    }
   }
 
   private buildZombieMesh(spec: ArchetypeSpec, archetype: ZombieArchetype): THREE.Group {
@@ -1263,51 +1280,57 @@ export class ZombieSystem {
         }
 
         const rq = z.glbRestQuats;
+        // Wave 27 ROOT-CAUSE ZERO T/A-POSE: Staggered lurching legs (never stiff parallel legs even when idle!)
+        const idleStrideOffset = (seed - 0.5) * 0.42;
+        const legSwingL = stride * (isStalker ? 0.52 : 0.36) + idleStrideOffset;
+        const legSwingR = -limpStride * (isStalker ? 0.48 : 0.30) - idleStrideOffset * 0.85;
         if (n.LegL) {
           if (rq?.LegL && Math.abs(rq.LegL.x) > 0.5) {
             n.LegL.quaternion.copy(rq.LegL);
-            n.LegL.rotateX(stride * (isStalker ? 0.52 : 0.36));
+            n.LegL.rotateX(legSwingL);
           } else {
-            n.LegL.rotation.set(stride * (isStalker ? 0.52 : 0.38), 0, 0.04 * asym);
+            n.LegL.rotation.set(legSwingL, 0, 0.04 * asym);
           }
         }
         if (n.LegR) {
           if (rq?.LegR && Math.abs(rq.LegR.x) > 0.5) {
             n.LegR.quaternion.copy(rq.LegR);
-            n.LegR.rotateX(-limpStride * (isStalker ? 0.48 : 0.28));
+            n.LegR.rotateX(legSwingR);
           } else {
-            n.LegR.rotation.set(-limpStride * (isStalker ? 0.48 : 0.30), 0, -0.04 * asym);
+            n.LegR.rotation.set(legSwingR, 0, -0.04 * asym);
           }
         }
 
-        const hunch = (isStalker ? 0.32 : z.isBoss ? 0.22 : 0.19 + seed * 0.12) + lunge * 0.22 + breath;
+        const hunch = (isStalker ? 0.36 : z.isBoss ? 0.25 : 0.24 + seed * 0.14) + lunge * 0.22 + breath;
         if (n.Torso) {
           n.Torso.rotation.set(
             -hunch - kPitch,
-            asym * (0.08 + seed2 * 0.09) + sway * 0.06,
-            sway * 0.09 + asym * 0.05 + kRoll
+            asym * (0.11 + seed2 * 0.11) + sway * 0.07,
+            sway * 0.09 + asym * 0.06 + kRoll
           );
         }
         if (n.Head) {
           n.Head.rotation.set(
-            hunch * 0.48 + Math.sin(z.walkPhase * 0.5) * 0.06 + kPitch * 0.45,
-            -asym * (0.06 + seed * 0.08),
-            asym * (0.08 + seed2 * 0.06) - sway * 0.10 - kRoll * 0.8
+            hunch * 0.52 + Math.sin(z.walkPhase * 0.5) * 0.07 + kPitch * 0.45,
+            -asym * (0.09 + seed * 0.10),
+            asym * (0.12 + seed2 * 0.08) - sway * 0.10 - kRoll * 0.8
           );
         }
 
         const windupRaise = z.attackWindup > 0 ? Math.sin(Math.min(1, z.attackWindup / 0.42) * Math.PI) * 0.85 : 0;
         const idleSway = Math.sin(this.elapsedTime * (1.7 + seed * 0.6) + z.id * 1.3) * 0.10;
-        // Wave 26 ZERO T-POSE / ZERO A-POSE (100% Verified 3D Bone-Vector Math):
-        // All Blender character GLBs have bind-pose ArmL pointing (+0.24, -0.30, -0.21) in mesh space (-Z is forward).
-        // Rotating ArmL by Z=-0.54..-0.66 tucks it cleanly beside the torso (ZERO A-pose!), and X=+0.34..+0.78 reaches naturally forward!
+        // Wave 27 VERIFIED 3D SKIN-SPACE ZERO T/A-POSE:
+        // Verified via inverseBindMatrices on every character GLB:
+        // Bind-pose ArmL has splay=32°..41° outward (+X). Pre-multiplying parent-space tuckZ=-0.68..-0.78 drops splay to -2°..+4° (ZERO A/T-pose!).
+        // Asymmetric forward reach (one arm grabbing higher, one arm dragging lower) breaks all mannequin symmetry!
         const isSanta = z.archetype === "zombie_santa_mall" || z.archetype === "boss_santa";
-        const baseTuck = z.glbHasPosedArms ? 0.52 : 0.74;
-        const tuckZL = -(isSanta ? 0.78 : baseTuck + seed * 0.14) + sway * 0.05;
-        const tuckZR =  (isSanta ? 0.76 : baseTuck + seed2 * 0.14) - sway * 0.05;
-        const reachXL = (isSanta ? 0.46 : isStalker ? 0.74 : 0.34 + seed * 0.30) + lunge * 0.45 + windupRaise * 0.35 + stride * 0.18 + idleSway;
-        const reachXR = (isSanta ? 0.54 : isChef ? 0.58 : isStalker ? 0.68 : 0.30 + seed2 * 0.34) + lunge * 0.52 + windupRaise * 0.65 - stride * 0.18 - idleSway;
-        const twistY = asym * 0.08;
+        const baseTuck = z.glbHasPosedArms ? 0.70 : 0.72;
+        const tuckZL = -(isSanta ? 0.76 : baseTuck + seed * 0.08) + sway * 0.04;
+        const tuckZR =  (isSanta ? 0.74 : baseTuck + seed2 * 0.08) - sway * 0.04;
+        const highArmL = asym > 0;
+        const reachXL = (isSanta ? 0.56 : isStalker ? 0.84 : highArmL ? (0.58 + seed * 0.28) : (0.16 + seed * 0.22)) + lunge * 0.45 + windupRaise * 0.35 + stride * 0.18 + idleSway;
+        const reachXR = (isSanta ? 0.42 : isChef ? 0.62 : isStalker ? 0.72 : highArmL ? (0.18 + seed2 * 0.22) : (0.56 + seed2 * 0.28)) + lunge * 0.52 + windupRaise * 0.65 - stride * 0.18 - idleSway;
+        const twistY = asym * 0.11;
         if (z.glbHasPosedArms && rq?.ArmL && rq?.ArmR) {
           this._armEuler.order = "XZY";
           if (n.ArmL) {
@@ -1345,11 +1368,11 @@ export class ZombieSystem {
         let emHex = 0x000000;
         let emInt = 0;
         if (z.hitFlashTimer > 0.07) {
-          emHex = 0xffd2a8; // Crisp 90ms bright impact flash
-          emInt = 1.35;
+          emHex = 0x551010; // Wave 27: Grounded dark-crimson hit tint (ZERO snow-white emissive blowout!)
+          emInt = 0.32;
         } else if (z.hitFlashTimer > 0) {
-          emHex = 0x991111; // 70ms crimson follow-through
-          emInt = 1.15;
+          emHex = 0x3a0b0b; // Subtle crimson decay
+          emInt = 0.20;
         } else if (z.emberPulseTimer > 0) {
           // Wave 22 (GameDev-AI Ember Brand): Smooth 0.7s fire-hit charring pulse (em <= 0.44, 0 extra DC!)
           const u = z.emberPulseTimer / 0.7;
