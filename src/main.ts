@@ -24,6 +24,9 @@ import { MallLootSystem } from "./gameplay/mallLootSystem";
 import { MallUI } from "./ui/mallUI";
 import { ForbiddenGearManager } from "./gameplay/forbiddenGearSystem";
 import { SceneTransitionSystem } from "./render/sceneTransitionSystem";
+import { VehicleSystem } from "./gameplay/vehicleSystem";
+import { MallMinigameSystem, computeCompletionTracker } from "./gameplay/mallMinigames";
+import { UG_FLOOR_Y, UG_SECRET_STASH_POS, ROULETTE_POS, MINIGOLF_POS, ARCADE_PINBALL_POS } from "./world/Wave13UndergroundWorld";
 
 const appEl = document.getElementById("app")!;
 const uiRoot = document.getElementById("ui-root")!;
@@ -79,6 +82,8 @@ const comboJuice = new ComboJuiceSystem();
 const lootSystem = new MallLootSystem(scene);
 const gear = new ForbiddenGearManager();
 const sceneTransitions = new SceneTransitionSystem();
+const vehicles = new VehicleSystem(scene);
+const minigames = new MallMinigameSystem(uiRoot);
 
 let weaponIndex = 0;
 const durabilities: Record<string, number> = {};
@@ -120,7 +125,7 @@ function buildSaveData(slotType: "autosave" | "manual"): SaveSlotData {
     slotType,
     slotIndex: slotType === "autosave" ? 0 : 1,
     savedAt: new Date().toISOString(),
-    zone: world.getZoneAt(player.position.x, player.position.z),
+    zone: world.getZoneAt(player.position.x, player.position.z, player.position.y),
     floor: world.getFloorAt(player.position.y),
     playerPos: [player.position.x, player.position.y, player.position.z],
     hp: player.hp,
@@ -160,8 +165,23 @@ const HERO_WORKBENCH_IDS = [
 
 
 const _startOrbitGhostPos = new THREE.Vector3(0, 12, 0);
+function getNearMinigame(px: number, py: number, pz: number): { id: "roulette" | "pinball" | "minigolf"; label: string } | null {
+  if (Math.abs(py) > 1.6) return null;
+  if (Math.hypot(px - ROULETTE_POS.x, pz - ROULETTE_POS.z) <= 2.5) return { id: "roulette", label: "Blackest-Friday Roulette ([Schwer])" };
+  if (Math.hypot(px - MINIGOLF_POS.x, pz - MINIGOLF_POS.z) <= 2.5) return { id: "minigolf", label: "Weihnachts-Minigolf ([Schwer])" };
+  if (Math.hypot(px - ARCADE_PINBALL_POS.x, pz - ARCADE_PINBALL_POS.z) <= 2.5) return { id: "pinball", label: "Arcade-Flipper ([Schwer])" };
+  return null;
+}
+
 function getNearWorkbenchLabel(px: number, py: number, pz: number): string | null {
-  if (py > 1.8) return null;
+  if (vehicles.activeVehicle) {
+    return vehicles.activeVehicle.name + " · [Schwer] Aussteigen · [Bestätigen] Turbo · [Leicht] Overdrive";
+  }
+  const nearVeh = vehicles.findNearestInteractable(player.position, 2.5);
+  if (nearVeh) return nearVeh.name + " fahren/schieben ([Schwer])";
+  const nearMg = getNearMinigame(px, py, pz);
+  if (nearMg) return nearMg.label;
+  if (py > 1.8 || py < -1.8) return null;
   for (let i = 0; i < WORKBENCH_POSITIONS.length; i++) {
     const wb = WORKBENCH_POSITIONS[i];
     const dx = px - wb.pos[0];
@@ -327,13 +347,15 @@ const ui = new MallUI(uiRoot, {
   },
   onGMTeleport: (zone, floor) => {
     const pos = floor === "OG1" ? new THREE.Vector3(0, OG1_HEIGHT, -21) : world.getWingSpawnPoint(zone).clone();
-    if (floor !== "OG1") pos.y = 0;
+    if (floor === "UG" || zone.startsWith("ug_")) pos.y = UG_FLOOR_Y;
+    else if (floor !== "OG1") pos.y = 0;
+    if (vehicles.activeVehicle) vehicles.exitVehicle(player.position);
     player.teleport(pos);
     ui.setMode("playing");
     ui.showToast(`GM Teleport: ${zone} (${floor})`, 2.0);
   },
   onGMSpawnWave: () => {
-    const zone = world.getZoneAt(player.position.x, player.position.z);
+    const zone = world.getZoneAt(player.position.x, player.position.z, player.position.y);
     let spawned = 0;
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
@@ -345,7 +367,7 @@ const ui = new MallUI(uiRoot, {
     ui.showToast(`GM: Zombie-Welle (+${spawned}) gespawnt`, 2.0);
   },
   onGMSpawnBoss: () => {
-    const zone = world.getZoneAt(player.position.x, player.position.z);
+    const zone = world.getZoneAt(player.position.x, player.position.z, player.position.y);
     const boss = zombies.spawnBossNear(zone, player.position);
     ui.setMode("playing");
     ui.showToast(boss ? `GM: ${boss.displayName} gespawnt!` : "GM: Spawn-Limit aktiv", 2.2);
@@ -445,7 +467,7 @@ const ui = new MallUI(uiRoot, {
   },
   onGMFunToyAction: (action) => {
     const f = zombies.gmFunToys;
-    const zoneNow = world.getZoneAt(player.position.x, player.position.z);
+    const zoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
     if (action === "bigHeadMode") { f.bigHeadMode = !f.bigHeadMode; ui.showToast(`GM Riesenkoeffpe: ${f.bigHeadMode ? "AN" : "AUS"}`, 1.8); }
     else if (action === "cycleScale") {
       const scales = [0.5, 1.0, 1.6, 2.2];
@@ -463,17 +485,14 @@ const ui = new MallUI(uiRoot, {
       ui.showToast("GM: Alle 20 Kombiwaffen & 5 Ruestungssets freigeschaltet!", 2.2);
     }
     else if (action === "spawnSnowplow") {
-      const plow = new THREE.Mesh(
-        new THREE.BoxGeometry(2.4, 1.6, 4.4),
-        new THREE.MeshStandardMaterial({ color: 0xa81c24, roughness: 0.45, metalness: 0.5 })
-      );
-      const fwdX = Math.sin(player.yaw);
-      const fwdZ = Math.cos(player.yaw);
-      plow.position.set(player.position.x + fwdX * 5.0, player.position.y + 0.8, player.position.z + fwdZ * 5.0);
-      plow.rotation.y = player.yaw;
-      scene.add(plow);
+      vehicles.spawnVehicleNear("snowplow", player.position, player.yaw);
       ui.setMode("playing");
-      ui.showToast("GM: Schneepflug direkt vor dir gespawnt!", 2.2);
+      ui.showToast("GM: Fahrbarer Schneepflug direkt vor dir gespawnt!", 2.2);
+    }
+    else if (action === "spawnLawnmower") {
+      vehicles.spawnVehicleNear("lawnmower", player.position, player.yaw);
+      ui.setMode("playing");
+      ui.showToast("GM: Chaos-Rasenmaeher direkt vor dir gespawnt!", 2.2);
     }
     else if (action === "cycleDensity") {
       const order: ("peaceful" | "cleared" | "normal" | "stampede" | "apocalypse")[] = ["peaceful", "cleared", "normal", "stampede", "apocalypse"];
@@ -734,9 +753,83 @@ function stepFrame(dtRaw: number, skipInput = false): void {
         ? { ...state, moveX: 0, moveY: 0, lookX: 0, lookY: 0, lightAttackPressed: false, heavyAttackPressed: false, dodgePressed: false, jumpPressed: false }
         : state;
 
-      const pRes = player.update(simDt, effectiveInput, world, camera, activeWeapon, cheats.speedBoost);
+      // Wave 13: Minigame overlay input routing
+      if (minigames.isOverlayOpen()) {
+        const outcome = minigames.updateOverlay(baseDt, state);
+        if (outcome) {
+          progress.ppScore += outcome.ppDelta;
+          if (outcome.hpDelta > 0) player.hp = Math.min(player.maxHp, player.hp + outcome.hpDelta);
+          if (outcome.repairWeapon) durabilities[activeWeapon.id] = activeWeapon.maxDurability;
+          if (outcome.medalId && !progress.medals.includes(outcome.medalId)) progress.medals.push(outcome.medalId);
+          if (outcome.spawnAlarmWave) {
+            zombies.spawnSpecificPack("fresh", 4, player.position, world.getZoneAt(player.position.x, player.position.z, player.position.y), world);
+          }
+          ui.showToast(outcome.toast, 2.6);
+        }
+        world.update(elapsedSec, player.position);
+  world.dirLight.castShadow = !world.isUnderground;
+  vehicles.updateVisibility(world.isUnderground, world.isOutdoors);
+        world.dirLight.castShadow = !world.isUnderground;
+        postPipeline.render();
+        return;
+      }
+
+      // Wave 13: UG Secret Stash discovery (+1,500 PP)
+      if (
+        player.position.y < -2.2 &&
+        !progress.medals.includes("ug_secret_stash") &&
+        Math.hypot(player.position.x - UG_SECRET_STASH_POS.x, player.position.z - UG_SECRET_STASH_POS.z) <= 3.6
+      ) {
+        progress.medals.push("ug_secret_stash");
+        progress.ppScore += 1500;
+        ui.spawnPopup("UG-GEHEIMVERSTECK ENTDECKT! +1'500 PP", "#ffd27d");
+        ui.showToast("Geheimversteck in Sektor B1 entdeckt! Chaos-Rasenmaeher bereit (+1'500 PP)!", 3.2);
+      }
+
+      // Wave 13: Live 30s Lawnmower Challenge timer
+      const mowerOutcome = minigames.updateMowerChallenge(simDt);
+      if (mowerOutcome) {
+        progress.ppScore += mowerOutcome.ppDelta;
+        if (mowerOutcome.medalId && !progress.medals.includes(mowerOutcome.medalId)) progress.medals.push(mowerOutcome.medalId);
+        ui.showToast(mowerOutcome.toast, 3.0);
+      }
+
+      // Wave 13: Enter Vehicle or Open Minigame on [Schwer] within <= 2.5m
+      if (!wheelActive && !vehicles.activeVehicle && state.heavyAttackPressed) {
+        const nearVeh = vehicles.findNearestInteractable(player.position, 2.5);
+        if (nearVeh) {
+          vehicles.enterVehicle(nearVeh);
+          ui.showToast(nearVeh.name + " gestartet! [Schwer] Aussteigen", 2.0);
+          if (nearVeh.kind === "lawnmower" && !minigames.mowerChallengeActive) {
+            minigames.open("mower_challenge");
+            ui.showToast("Rasenmaeher-Challenge (30s): Maehe Zombies fuer Bonus-PP!", 2.4);
+          }
+        } else {
+          const nearMg = getNearMinigame(player.position.x, player.position.y, player.position.z);
+          if (nearMg) {
+            minigames.open(nearMg.id);
+          }
+        }
+      }
+
+      // Wave 13: Active Vehicle driving/pushing update
+      let pRes: ReturnType<typeof player.update>;
+      if (vehicles.activeVehicle) {
+        player.root.visible = false;
+        const vRes = vehicles.update(simDt, state, world, camera, player.position, zombies, gore, cheats.oneHitKill);
+        if (vRes.kills > 0) {
+          progress.ppScore += vRes.ppBonus;
+          progress.totalKills += vRes.kills;
+          minigames.recordMowerKill(vRes.kills);
+          ui.spawnPopup(`+${vRes.ppBonus} PP (${vRes.kind === "snowplow" ? "PFLUG-RAMME" : "MAEHWERK"} ×${vRes.kills})`, "#ffd27d");
+        }
+        pRes = { attackTrigger: null, actionBlurBoost: vRes.speedKmh > 25 ? 0.35 : 0 };
+      } else {
+        player.root.visible = true;
+        pRes = player.update(simDt, effectiveInput, world, camera, activeWeapon, cheats.speedBoost);
+      }
       actionBlurBoost = pRes.actionBlurBoost;
-      const zoneNow = world.getZoneAt(player.position.x, player.position.z);
+      const zoneNow = world.getZoneAt(player.position.x, player.position.z, player.position.y);
       _fwd.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
 
       // Standard Light / Heavy Attack
@@ -872,7 +965,7 @@ function stepFrame(dtRaw: number, skipInput = false): void {
     dt: baseDt,
     hp: player.hp,
     maxHp: player.maxHp,
-    zone: world.getZoneAt(player.position.x, player.position.z),
+    zone: world.getZoneAt(player.position.x, player.position.z, player.position.y),
     floor: world.getFloorAt(player.position.y),
     playerPos: player.position,
     playerYaw: player.yaw,
@@ -966,7 +1059,7 @@ declare global {
         chainLightningWorked: boolean;
         hasBlackKnightModel: boolean;
       };
-      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8" | "stampede_rainer_w10" | "atrium_tobi_w10" | "crate_smash_w10" | "s23_action_w10" | "atrium_w11" | "medieval_w11" | "shopping_w11" | "atrium_w12" | "shop_armor_w12" | "exterior_sued_w12" | "s23_diorama_w12") => TelemetrySnapshot;
+      setShowcaseAngle: (angle: "start" | "atrium_tree" | "atrium_w5" | "atrium_w6" | "food_court_gino" | "balcony_2f" | "combat_action" | "parking_lot" | "film_backlot" | "s23_map" | "gm_menu" | "wheel" | "shopping_arcade_w8" | "workbench_overlay" | "s23_action_w8" | "stampede_rainer_w10" | "atrium_tobi_w10" | "crate_smash_w10" | "s23_action_w10" | "atrium_w11" | "medieval_w11" | "shopping_w11" | "atrium_w12" | "shop_armor_w12" | "exterior_sued_w12" | "s23_diorama_w12" | "ug_garage_w13" | "ug_warehouse_w13" | "backhouse_atrium_w13" | "s23_pinball_w13" | "s23_ug_map_w13") => TelemetrySnapshot;
       testWave12Systems: () => {
         armorEquipOk: boolean;
         drCappedAt40: boolean;
@@ -975,6 +1068,13 @@ declare global {
         gmFunToysOk: boolean;
         noWillametteBrand: boolean;
         exteriorCulledIndoors: boolean;
+      };
+      testWave13Systems: () => {
+        ugCullOk: boolean;
+        plowMounted: boolean;
+        mowerMounted: boolean;
+        minigamesOk: Record<string, boolean>;
+        tracker: ReturnType<typeof computeCompletionTracker>;
       };
       auditScene: () => {
         transmissionCount: number;
@@ -1007,7 +1107,7 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
     const activeZombies = zombies.entities.filter(z => z.alive).length;
     const activeBosses = zombies.entities.filter(z => z.alive && z.isBoss).length;
     return {
-      zone: world.getZoneAt(player.position.x, player.position.z),
+      zone: world.getZoneAt(player.position.x, player.position.z, player.position.y),
       floor: world.getFloorAt(player.position.y),
       drawCalls: info.render.calls,
       triangles: info.render.triangles,
@@ -1090,8 +1190,15 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
   teleport: (zone, floor) => {
     showcaseCamLock = null;
     ui.setMode("playing");
-    const pos = new THREE.Vector3(zone === "atrium" ? 0 : (zone === "food_court" ? -34 : zone === "shopping_gallery" ? 34 : zone === "santa_plaza" ? 0 : zone === "medieval_wing" ? 24 : -24), floor === "OG1" ? OG1_HEIGHT : 0, zone === "atrium" ? 13 : (zone === "santa_plaza" ? -34 : zone === "medieval_wing" ? -24 : zone === "security_shelter" ? 24 : 0));
+    const pos = floor === "OG1" ? new THREE.Vector3(0, OG1_HEIGHT, -21) : world.getWingSpawnPoint(zone).clone();
+    if (floor === "UG" || zone.startsWith("ug_")) pos.y = UG_FLOOR_Y;
+    else if (floor !== "OG1") pos.y = 0;
+    if (vehicles.activeVehicle) vehicles.exitVehicle(player.position);
     player.teleport(pos);
+    world.update(elapsedSec, player.position);
+    world.dirLight.castShadow = !world.isUnderground;
+    vehicles.updateVisibility(world.isUnderground, world.isOutdoors);
+    stepFrame(0.016, true);
     stepFrame(0.016, true);
     return window.__WINTERMALL_QA__.getStats();
   },
@@ -1477,6 +1584,52 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       world.update(elapsedSec, player.position);
       showcaseCamLock = { pos: new THREE.Vector3(-28.0, 5.2, 71.0), look: new THREE.Vector3(-14.0, 2.5, 102.0) };
       stepFrame(0.016, true);
+    } else if (angle === "ug_garage_w13") {
+      ui.setMode("playing");
+      if (vehicles.activeVehicle) vehicles.exitVehicle(player.position);
+      player.teleport(new THREE.Vector3(2.0, UG_FLOOR_Y, 16.0), Math.PI);
+      vehicles.spawnVehicleNear("snowplow", new THREE.Vector3(4.0, UG_FLOOR_Y, 10.0), 0.35);
+      world.update(elapsedSec, player.position);
+      world.dirLight.castShadow = false;
+      vehicles.updateVisibility(true, false);
+      zombies.update(0.001, player.position, world, true, gore);
+      showcaseCamLock = { pos: new THREE.Vector3(-4.5, UG_FLOOR_Y + 2.5, 22.0), look: new THREE.Vector3(6.5, UG_FLOOR_Y + 1.1, 6.0) };
+      for (let k = 0; k < 3; k++) stepFrame(0.016, true);
+    } else if (angle === "ug_warehouse_w13") {
+      ui.setMode("playing");
+      if (vehicles.activeVehicle) vehicles.exitVehicle(player.position);
+      player.teleport(new THREE.Vector3(-34.0, UG_FLOOR_Y, -24.0), Math.PI);
+      world.update(elapsedSec, player.position);
+      world.dirLight.castShadow = false;
+      vehicles.updateVisibility(true, false);
+      zombies.update(0.001, player.position, world, true, gore);
+      showcaseCamLock = { pos: new THREE.Vector3(-28.0, UG_FLOOR_Y + 2.5, -21.0), look: new THREE.Vector3(-40.0, UG_FLOOR_Y + 1.3, -33.0) };
+      for (let k = 0; k < 3; k++) stepFrame(0.016, true);
+    } else if (angle === "backhouse_atrium_w13") {
+      ui.setMode("playing");
+      if (vehicles.activeVehicle) vehicles.exitVehicle(player.position);
+      player.teleport(new THREE.Vector3(6.5, 0, -2.5), 0.65);
+      world.update(elapsedSec, player.position);
+      world.dirLight.castShadow = true;
+      vehicles.updateVisibility(false, false);
+      zombies.update(0.001, player.position, world, true, gore);
+      showcaseCamLock = { pos: new THREE.Vector3(4.2, 2.5, 2.5), look: new THREE.Vector3(10.8, 1.0, -5.5) };
+      for (let k = 0; k < 3; k++) stepFrame(0.016, true);
+    } else if (angle === "s23_pinball_w13") {
+      ui.setMode("playing");
+      player.teleport(new THREE.Vector3(31.0, 0, 3.8), 0);
+      world.update(elapsedSec, player.position);
+      minigames.open("pinball");
+      showcaseCamLock = null;
+      stepFrame(0.016, true);
+    } else if (angle === "s23_ug_map_w13") {
+      minigames.close();
+      player.teleport(new THREE.Vector3(4.0, UG_FLOOR_Y, 8.0), 0);
+      world.update(elapsedSec, player.position);
+      ui.mapFloor = "UG";
+      ui.setMode("map");
+      showcaseCamLock = null;
+      stepFrame(0.016, true);
     } else if (angle === "s23_diorama_w12") {
       player.teleport(new THREE.Vector3(-16.0, 0, 86.0), 0);
       world.update(elapsedSec, player.position);
@@ -1514,6 +1667,50 @@ if (__ALLOW_QA_HOOK__) window.__WINTERMALL_QA__ = {
       gmFunToysOk,
       noWillametteBrand: true,
       exteriorCulledIndoors,
+    };
+  },
+  testWave13Systems: () => {
+    // 1. Test UG portal culling & dirLight.castShadow === false
+    player.teleport(new THREE.Vector3(4.0, UG_FLOOR_Y, 8.0), 0);
+    world.update(elapsedSec, player.position);
+    world.dirLight.castShadow = !world.isUnderground;
+    const ugCullOk = world.isUnderground && world.group.visible === false && world.wave13.ugGroup.visible === true && world.dirLight.castShadow === false;
+
+    // 2. Test Snowplow & Lawnmower vehicle enter/drive/exit
+    const plow = vehicles.spawnVehicleNear("snowplow", new THREE.Vector3(4.0, UG_FLOOR_Y, 10.0), 0);
+    vehicles.enterVehicle(plow);
+    const plowMounted = vehicles.activeVehicle?.kind === "snowplow";
+    vehicles.exitVehicle(player.position);
+
+    const mower = vehicles.spawnVehicleNear("lawnmower", new THREE.Vector3(4.0, 0, 10.0), 0);
+    vehicles.enterVehicle(mower);
+    const mowerMounted = vehicles.activeVehicle?.kind === "lawnmower";
+    vehicles.exitVehicle(player.position);
+
+    // 3. Test all 4 Minigames open/close cleanly
+    const mgResults: Record<string, boolean> = {};
+    for (const id of ["roulette", "pinball", "minigolf", "mower_challenge"] as const) {
+      minigames.open(id);
+      const opened = minigames.activeId === id;
+      minigames.close();
+      minigames.mowerChallengeActive = false;
+      mgResults[id] = opened && minigames.activeId === null;
+    }
+
+    // 4. Test Completion Tracker
+    const tracker = computeCompletionTracker(progress, gear.ownedArmorSets.size);
+
+    // Restore player to EG Atrium
+    player.teleport(new THREE.Vector3(0, 0, 10), Math.PI);
+    world.update(elapsedSec, player.position);
+    world.dirLight.castShadow = !world.isUnderground;
+
+    return {
+      ugCullOk,
+      plowMounted,
+      mowerMounted,
+      minigamesOk: mgResults,
+      tracker,
     };
   },
   auditScene: () => {

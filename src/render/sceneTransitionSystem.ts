@@ -78,9 +78,48 @@ const PRESETS: Record<string, SceneLookdevPreset> = {
     hemiIntensity: 0.78,
     bannerAccent: "#5FA88A",
   },
+  staff_corridor: {
+    id: "staff_corridor",
+    title: "PERSONAL- & LIEFERGANG",
+    subtitle: "Kaltes Neonlicht, Stahltueren — nur Personal.",
+    fogHex: 0x172320,
+    fogDensity: 0.0118,
+    exposure: 0.94,
+    hemiSkyHex: 0x7cb8a4,
+    hemiGroundHex: 0x1e2524,
+    hemiIntensity: 0.72,
+    bannerAccent: "#8CC7B2",
+  },
+  loading_bay: {
+    id: "loading_bay",
+    title: "ANLIEFERUNG & LADERAMPE",
+    subtitle: "Rolltor defekt, Paletten im Schneewind.",
+    fogHex: 0x18212d,
+    fogDensity: 0.0112,
+    exposure: 0.96,
+    hemiSkyHex: 0x86aac9,
+    hemiGroundHex: 0x20262e,
+    hemiIntensity: 0.78,
+    bannerAccent: "#7CA7CC",
+  },
+  basement_garage: {
+    id: "basement_garage",
+    title: "TIEFGARAGE B1 & LAGER",
+    subtitle: "Rotes Notlicht flackert, Motoren und Schatten.",
+    fogHex: 0x1a1216,
+    fogDensity: 0.0135,
+    exposure: 0.88,
+    hemiSkyHex: 0x8c444c,
+    hemiGroundHex: 0x16181e,
+    hemiIntensity: 0.62,
+    bannerAccent: "#C82630",
+  },
 };
 
 function zoneToPresetKey(zone: ZoneId): string {
+  if (zone === "backhouse_corridor") return "staff_corridor";
+  if (zone === "loading_dock") return "loading_bay";
+  if (zone === "ug_garage" || zone === "ug_utility" || zone === "ug_warehouse" || zone === "ug_secret_stash") return "basement_garage";
   if (zone === "food_court") return "food_court";
   if (zone === "parking_lot" || zone === "holiday_market" || zone === "film_backlot") return "snow_parking";
   if (

@@ -89,7 +89,7 @@ function buildForbiddenShopBooths(interiorGroup: THREE.Group, culledItems: Culle
     booth.add(sign);
 
     interiorGroup.add(booth);
-    culledItems.push({ obj: booth, x: shop.pos[0], z: shop.pos[2], radius: 30 });
+    culledItems.push({ obj: booth, x: shop.pos[0], z: shop.pos[2], radius: 17 });
   }
 }
 
@@ -256,7 +256,7 @@ export function buildWave12Expansion(parent: THREE.Group): Wave12ExpansionHandle
               clone.scale.set(sc, sc, sc);
               spec.target.add(clone);
               if (spec.target === interiorGroup) {
-                culledInteriorItems.push({ obj: clone, x: inst.pos[0], z: inst.pos[2], radius: 30 });
+                culledInteriorItems.push({ obj: clone, x: inst.pos[0], z: inst.pos[2], radius: 17 });
               }
             }
             resolve(true);

@@ -68,6 +68,8 @@ const ARCHETYPE_SPECS: Record<ZombieArchetype, ArchetypeSpec> = {
   retail_clerk: { name: "Boutique Clerk", hp: 82, speed: 2.6, damage: 9, scale: 0.98, shirtColor: 0x7a2b4a, pantsColor: 0x222228, skinColor: 0x85947e },
   zombie_santa_mall: { name: "Mall-Santa", hp: 115, speed: 2.45, damage: 13, scale: 1.06, shirtColor: 0xa81c24, pantsColor: 0x222228, skinColor: 0x82917b, hatColor: 0xa81c24 },
   zombie_hazmat_bio: { name: "Hazmat Bio-Zombie", hp: 135, speed: 2.65, damage: 14, scale: 1.04, shirtColor: 0xc9a66b, pantsColor: 0x2b3038, skinColor: 0x6f8470, hatColor: 0xd9a520 },
+  zombie_warehouse_boss: { name: "Lager-Vorarbeiter", hp: 240, speed: 2.35, damage: 17, scale: 1.16, shirtColor: 0xd4a024, pantsColor: 0x242830, skinColor: 0x778675, hatColor: 0xe6b800 },
+  zombie_vault_guard: { name: "Tresor-Wache", hp: 195, speed: 2.55, damage: 16, scale: 1.12, shirtColor: 0x1a2638, pantsColor: 0x141a24, skinColor: 0x7b8979, hatColor: 0x1f2d42 },
   boss_santa: { name: "SANTA MANIAC", hp: 780, speed: 2.85, damage: 19, scale: 1.48, shirtColor: 0xb81d2a, pantsColor: 0x961722, skinColor: 0xc79b88, hatColor: 0xc9202e, isBoss: true },
   boss_black_knight: { name: "BLACK KNIGHT MANIAC", hp: 860, speed: 2.65, damage: 22, scale: 1.52, shirtColor: 0x1e2129, pantsColor: 0x15171d, skinColor: 0x30333b, hatColor: 0x262a33, isBoss: true }
 };
@@ -87,7 +89,7 @@ export class ZombieSystem {
   private readonly group = new THREE.Group();
   private readonly contactShadows: THREE.InstancedMesh;
   private readonly maxEntities = 64;
-  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio", THREE.Group>> = {};
+  private glbTemplates: Partial<Record<"shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard", THREE.Group>> = {};
   public gmFunToys: GMFunToysState = {
     spawnDensity: "normal",
     respawnMode: "normal",
@@ -144,7 +146,7 @@ export class ZombieSystem {
     this.spawnInitialMallPopulation();
 
     const loader = new GLTFLoader();
-    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio", url: string) =>
+    const loadOne = (key: "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard", url: string) =>
       new Promise<boolean>((resolve) => {
         loader.load(
           url,
@@ -176,6 +178,8 @@ export class ZombieSystem {
       loadOne("boss_tueftler_tobi", "./models/boss_tueftler_tobi.glb"),
       loadOne("zombie_santa_mall", "./models/characters/zombie_santa_mall.glb"),
       loadOne("zombie_hazmat_bio", "./models/characters/zombie_hazmat_bio.glb"),
+      loadOne("zombie_warehouse_boss", "./models/characters/zombie_warehouse_boss.glb"),
+      loadOne("zombie_vault_guard", "./models/characters/zombie_vault_guard.glb"),
     ]).then((results) => {
       // Upgrade already-spawned zombies seamlessly to sculpted Blender GLBs
       for (const z of this.entities) {
@@ -186,13 +190,15 @@ export class ZombieSystem {
     });
   }
 
-  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" {
+  private getTemplateKey(archetype: ZombieArchetype, isBoss: boolean): "shopper" | "staff" | "boss" | "black_knight" | "evo_stalker" | "boss_chef_gino" | "boss_rabatt_rainer" | "boss_tueftler_tobi" | "zombie_santa_mall" | "zombie_hazmat_bio" | "zombie_warehouse_boss" | "zombie_vault_guard" {
     if (archetype === "boss_black_knight") return "black_knight";
     if (archetype === "food_chef" && isBoss) return "boss_chef_gino";
     if (archetype === "retail_clerk" && isBoss) return "boss_rabatt_rainer";
     if (archetype === "santa_elf" && isBoss) return "boss_tueftler_tobi";
     if (archetype === "zombie_santa_mall") return "zombie_santa_mall";
     if (archetype === "zombie_hazmat_bio") return "zombie_hazmat_bio";
+    if (archetype === "zombie_warehouse_boss") return "zombie_warehouse_boss";
+    if (archetype === "zombie_vault_guard") return "zombie_vault_guard";
     if (archetype === "evo") return "evo_stalker";
     if (isBoss) return "boss";
     if (
@@ -471,7 +477,7 @@ export class ZombieSystem {
   private spawnInitialMallPopulation(): void {
     // 0. Wave 12: 5 Forbidden-Places 1:1 Shop Staff + Mall-Santa & Hazmat Bio-Zombies!
     for (const shop of FORBIDDEN_SHOPS) {
-      const arch: ZombieArchetype = shop.id === "fs_prepper" ? "zombie_hazmat_bio" : "retail_clerk";
+      const arch: ZombieArchetype = shop.id === "fs_prepper" ? "zombie_hazmat_bio" : shop.id === "fs_bank_vault" ? "zombie_vault_guard" : "retail_clerk";
       this.spawnZombie(arch, shop.zone, new THREE.Vector3(shop.pos[0], 0, shop.pos[2] + (shop.pos[2] >= 0 ? -2.2 : 2.2)));
     }
     // Mall-Santas in Atrium (near Santa Throne) & Shopping Gallery
@@ -545,6 +551,17 @@ export class ZombieSystem {
     // 9. North Exterior: Outdoor Holiday Market Zombies
     this.spawnZombie("santa_elf", "holiday_market", new THREE.Vector3(-5, 0, -68));
     this.spawnZombie("holiday_shopper", "holiday_market", new THREE.Vector3(6, 0, -72));
+
+    // 10. Wave 13: 1:1 Zone-Staff Underground, Loading Dock, Backhouse & Vault Guard Zombies
+    this.spawnZombie("zombie_vault_guard", "radar_armored_convoy", new THREE.Vector3(24.0, 0, 85.0));
+    this.spawnZombie("zombie_vault_guard", "ug_garage", new THREE.Vector3(6.0, -5.5, 4.0));
+    this.spawnZombie("security_guard", "ug_garage", new THREE.Vector3(-8.0, -5.5, 14.0));
+    this.spawnZombie("fresh", "ug_garage", new THREE.Vector3(14.0, -5.5, 12.0));
+    this.spawnZombie("zombie_hazmat_bio", "ug_utility", new THREE.Vector3(-38.0, -5.5, 24.0));
+    this.spawnZombie("zombie_warehouse_boss", "ug_warehouse", new THREE.Vector3(-34.0, -5.5, -30.0));
+    this.spawnZombie("zombie_warehouse_boss", "ug_warehouse", new THREE.Vector3(-42.0, -5.5, -26.0));
+    this.spawnZombie("zombie_warehouse_boss", "loading_dock", new THREE.Vector3(-62.0, 0, 28.0));
+    this.spawnZombie("retail_clerk", "backhouse_corridor", new THREE.Vector3(-57.0, 0, -6.0));
   }
 
   public spawnBossNear(zone: ZoneId, pos: THREE.Vector3): ZombieEntity | null {
@@ -852,6 +869,11 @@ export class ZombieSystem {
         continue;
       }
 
+      if (Math.abs(playerPos.y - z.position.y) > 3.2) {
+        z.mesh.visible = false;
+        this.contactShadows.setMatrixAt(i, this._zeroMat);
+        continue;
+      }
       const dx = playerPos.x - z.position.x;
       const dz = playerPos.z - z.position.z;
       const dist = Math.hypot(dx, dz);
@@ -895,7 +917,7 @@ export class ZombieSystem {
       const inRenderRange = dist < 32 || (z.isBoss && dist < 44);
       z.mesh.visible = inRenderRange;
       if (!inRenderRange) continue;
-      const regCap = playerPos.y > 3.0 ? 3 : 4;
+      const regCap = (playerPos.y > 3.0 || Math.hypot(playerPos.x, playerPos.z) > 26) ? 3 : 4;
       const visibleNow = z.isBoss ? dist < 30 : (dist < 16.5 && visibleRegularCount < regCap);
       if (visibleNow && !z.isBoss) visibleRegularCount++;
       z.mesh.visible = visibleNow;

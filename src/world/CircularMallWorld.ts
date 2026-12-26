@@ -4,6 +4,7 @@ import { WingInfo, ZoneId, FloorId } from "../types";
 import { ensureUV2, getContactShadowTexture, getPBRTextures } from "./proceduralTextures";
 import { buildWave5WorldExpansion, CulledChunk } from "./Wave5WorldExpansion";
 import { buildWave12Expansion, Wave12ExpansionHandle } from "./Wave12Expansion";
+import { createWave13UndergroundWorld, getWave13FloorHeight, resolveWave13Collision, Wave13UndergroundHandle } from "./Wave13UndergroundWorld";
 
 export const ATRIUM_RADIUS = 26;
 export const BALCONY_INNER_RADIUS = 16.5;
@@ -25,7 +26,13 @@ export const WINGS: WingInfo[] = [
   { id: "biohazard_checkpoint", name: "Biohazard-Checkpoint", shortName: "Checkpoint", angleRad: Math.PI * 0.56, centerX: -16, centerZ: 98, colorHex: "#5fa88a" },
   { id: "doomsday_bunker", name: "Doomsday-Bunker", shortName: "Bunker", angleRad: Math.PI * 0.72, centerX: -56, centerZ: 84, colorHex: "#ff7a1a" },
   { id: "radar_armored_convoy", name: "Geldtransporter & Radar", shortName: "Radar-Konvoi", angleRad: Math.PI * 0.38, centerX: 28, centerZ: 84, colorHex: "#6eaed9" },
-  { id: "ferris_wheel_ruin", name: "Riesenrad-Ruine", shortName: "Riesenrad", angleRad: Math.PI * 0.47, centerX: 10, centerZ: 124, colorHex: "#8ac4f2" }
+  { id: "ferris_wheel_ruin", name: "Riesenrad-Ruine", shortName: "Riesenrad", angleRad: Math.PI * 0.47, centerX: 10, centerZ: 124, colorHex: "#8ac4f2" },
+  { id: "backhouse_corridor", name: "Personal- & Liefergang", shortName: "Personalgang", angleRad: Math.PI * 0.85, centerX: -57, centerZ: -4, colorHex: "#8cc7b2" },
+  { id: "loading_dock", name: "Anlieferung & Laderampe", shortName: "Anlieferung", angleRad: Math.PI * 0.82, centerX: -64, centerZ: 30, colorHex: "#7ca7cc" },
+  { id: "ug_garage", name: "UG Tiefgarage B1", shortName: "UG Garage", angleRad: 0.4, centerX: 4, centerZ: 8, colorHex: "#c82630" },
+  { id: "ug_utility", name: "UG Technik-Keller", shortName: "UG Technik", angleRad: 2.5, centerX: -39, centerZ: 26, colorHex: "#d4a024" },
+  { id: "ug_warehouse", name: "UG Hochregal-Lager", shortName: "UG Lager", angleRad: -2.4, centerX: -34, centerZ: -32, colorHex: "#b85a24" },
+  { id: "ug_secret_stash", name: "UG Geheimversteck", shortName: "Geheimversteck", angleRad: -2.35, centerX: -51.5, centerZ: -45.5, colorHex: "#c9a66b" }
 ];
 
 interface RampDef {
@@ -68,7 +75,11 @@ export class CircularMallWorld {
   public readonly hemiLight: THREE.HemisphereLight;
   private readonly pointLightBaseIntensity: number[] = [];
   private readonly wave12: Wave12ExpansionHandle;
+  private indoorCoreObjects: THREE.Object3D[] = [];
   public isOutdoors = false;
+  public wave13Group = new THREE.Group();
+  public wave13!: Wave13UndergroundHandle;
+  public isUnderground = false;
   private readonly _indoorSky = new THREE.Color(0x1b2638);
   private readonly _indoorGround = new THREE.Color(0x121620);
   private readonly _outdoorSky = new THREE.Color(0x638bc2);
@@ -148,8 +159,20 @@ export class CircularMallWorld {
     this.exteriorChunks.push(...w5.chunks);
     this.flickerMats = w5.flickerMats;
     this.wave12 = buildWave12Expansion(this.group);
-    this.propsReady = Promise.all([w5.propsReady, this.wave12.ready]).then(([a, b]) => a + b);
+    this.wave13Group.name = "Wave13Root";
+    scene.add(this.wave13Group);
+    this.wave13 = createWave13UndergroundWorld(this.wave13Group);
+    this.propsReady = Promise.all([w5.propsReady, this.wave12.ready, this.wave13.ready]).then(([a, b, c]) => a + b + c);
     this.buildStaticContactShadows();
+    // Collect direct indoor-core children of this.group (excluding exteriorChunks, lights, and Wave12 groups)
+    const chunkGroups = new Set<THREE.Object3D>(this.exteriorChunks.map((c) => c.group));
+    chunkGroups.add(this.wave12.interiorGroup);
+    chunkGroups.add(this.wave12.exteriorGroup);
+    for (const child of this.group.children) {
+      if (chunkGroups.has(child)) continue;
+      if ((child as THREE.Light).isLight) continue;
+      this.indoorCoreObjects.push(child);
+    }
   }
 
   private makePBRMat(
@@ -782,7 +805,7 @@ export class CircularMallWorld {
     const dummy = new THREE.Object3D();
 
     for (const wing of WINGS) {
-      if (wing.id === "atrium" || wing.id === "parking_lot" || wing.id === "film_backlot" || wing.id === "holiday_market") continue;
+      if (wing.id === "atrium" || wing.id === "parking_lot" || wing.id === "film_backlot" || wing.id === "holiday_market" || wing.id === "biohazard_checkpoint" || wing.id === "doomsday_bunker" || wing.id === "radar_armored_convoy" || wing.id === "ferris_wheel_ruin" || wing.id === "backhouse_corridor" || wing.id === "loading_dock" || wing.id === "ug_garage" || wing.id === "ug_utility" || wing.id === "ug_warehouse" || wing.id === "ug_secret_stash") continue;
 
       const wg = new THREE.Group();
       wg.name = `wing_${wing.id}`;
@@ -793,7 +816,7 @@ export class CircularMallWorld {
       // Local +Z points outward along wing direction, local +X is perpendicular width
       wg.rotation.y = Math.atan2(cosA, sinA);
       this.group.add(wg);
-      this.exteriorChunks.push({ zone: wing.id, group: wg, center: new THREE.Vector3(cosA * midR, 0, sinA * midR), cullRadius: 42 });
+      this.exteriorChunks.push({ zone: wing.id, group: wg, center: new THREE.Vector3(cosA * midR, 0, sinA * midR), cullRadius: 25 });
 
       const floorMat =
         wing.id === "medieval_wing"
@@ -1819,16 +1842,31 @@ export class CircularMallWorld {
       this.godRayMat.uniforms.uOpacity.value = 0.088 + Math.sin(elapsed * 0.8) * 0.014;
     }
 
-    // Hard Indoor <-> Outdoor Portal Separation with 3.5m hysteresis (Mira 60-FPS budget fix!)
+    // Strict 3-Level Floor/Portal Culling (UG y < -2.2 hides ALL EG/OG1/Exterior Mall!)
     const px = playerPos.x;
     const pz = playerPos.z;
-    if (!this.isOutdoors) {
-      if (pz > 52.0 || px > 52.0 || pz < -52.0) this.isOutdoors = true;
-    } else {
-      if (pz < 48.5 && px < 48.5 && pz > -48.5) this.isOutdoors = false;
+    const py = playerPos.y;
+    this.isUnderground = py < -2.2;
+    this.group.visible = !this.isUnderground;
+
+    if (this.isUnderground) {
+      this.isOutdoors = false;
+      for (let i = 0; i < this.pointLights.length; i++) {
+        this.pointLights[i].intensity = 0;
+      }
+      const ugZone = this.getZoneAt(px, pz, py);
+      this.wave13.update(elapsed, true, false, ugZone, playerPos);
+      return;
     }
 
-    const activeZone = this.getZoneAt(px, pz);
+    // Hard Indoor <-> Outdoor Portal Separation with 3.5m hysteresis (Mira 60-FPS budget fix!)
+    if (!this.isOutdoors) {
+      if (pz > 52.0 || px > 52.0 || pz < -52.0 || (px < -53.5 && pz >= 15.5 && pz <= 48.5)) this.isOutdoors = true;
+    } else {
+      if (pz < 48.5 && px < 48.5 && pz > -48.5 && !(px < -52.5 && pz >= 15.5 && pz <= 48.5)) this.isOutdoors = false;
+    }
+
+    const activeZone = this.getZoneAt(px, pz, py);
     const isExtZone = (z: ZoneId) =>
       z === "parking_lot" || z === "film_backlot" || z === "holiday_market" ||
       z === "biohazard_checkpoint" || z === "doomsday_bunker" || z === "radar_armored_convoy" || z === "ferris_wheel_ruin";
@@ -1855,15 +1893,39 @@ export class CircularMallWorld {
       this.pointLights[i].intensity = this.isOutdoors ? 0 : this.pointLightBaseIntensity[i];
     }
 
+    // Cull indoor Atrium core when player is deep outdoors (cuts exterior Tris by ~55k!)
+    const hideIndoorCore = this.isOutdoors && Math.hypot(px, pz) > 54.0;
+    for (let i = 0; i < this.indoorCoreObjects.length; i++) {
+      this.indoorCoreObjects[i].visible = !hideIndoorCore;
+    }
+
     // Wave 12 interior hero props vs. Sued-Faecher exterior landmarks
     this.wave12.update(elapsed, this.isOutdoors, playerPos);
+    // Wave 13 Backhouse / Loading Dock / Ramp / Atrium Minigames
+    this.wave13.update(elapsed, false, this.isOutdoors, activeZone, playerPos);
     if (this.flickerMats.length > 0) {
       const flick = 1.85 + Math.sin(elapsed * 19.0) * 0.35 + (Math.sin(elapsed * 47.0) > 0.82 ? -0.9 : 0);
       this.flickerMats[0].emissiveIntensity = Math.max(0.5, flick);
     }
   }
 
-  public getZoneAt(x: number, z: number): ZoneId {
+  public getZoneAt(x: number, z: number, y = 0): ZoneId {
+    // 1. UG Level zones (y < -2.2)
+    if (y < -2.2) {
+      if (x <= -49.0 && z <= -43.0) return "ug_secret_stash";
+      if (z < -16.0) return "ug_warehouse";
+      if (x < -24.0 && z >= 8.0) return "ug_utility";
+      return "ug_garage";
+    }
+    // 2. Loading Dock (EG West-South)
+    if (x >= -75.0 && x <= -53.5 && z >= 15.5 && z <= 48.5) {
+      return "loading_dock";
+    }
+    // 3. Back-of-House Service Corridor Ring (EG r = 54.4..60.2, excluding exterior exits)
+    const rRing = Math.hypot(x, z);
+    if (rRing >= 54.4 && rRing <= 60.2 && !(z > 52.0 && x > -36 && x < 24) && !(x > 52.0 && Math.abs(z) < 22) && !(z < -52.0 && Math.abs(x) < 22)) {
+      return "backhouse_corridor";
+    }
     // Sued-Faecher exterior zones (strictly checked before parking_lot fallback, never falls back to atrium!)
     if (z > 52.0) {
       if (Math.hypot(x - (-56), z - 84) <= 22) return "doomsday_bunker";
@@ -1883,7 +1945,7 @@ export class CircularMallWorld {
     for (const w of WINGS) {
       if (
         w.id === "atrium" || w.id === "parking_lot" || w.id === "film_backlot" || w.id === "holiday_market" ||
-        w.id === "biohazard_checkpoint" || w.id === "doomsday_bunker" || w.id === "radar_armored_convoy" || w.id === "ferris_wheel_ruin"
+        w.id === "biohazard_checkpoint" || w.id === "doomsday_bunker" || w.id === "radar_armored_convoy" || w.id === "ferris_wheel_ruin" || w.id === "backhouse_corridor" || w.id === "loading_dock" || w.id === "ug_garage" || w.id === "ug_utility" || w.id === "ug_warehouse" || w.id === "ug_secret_stash"
       ) continue;
       const cosA = Math.cos(w.angleRad);
       const sinA = Math.sin(w.angleRad);
@@ -1900,6 +1962,7 @@ export class CircularMallWorld {
   }
 
   public getFloorAt(y: number): FloorId {
+    if (y < -2.2) return "UG";
     return y >= OG1_HEIGHT * 0.55 ? "OG1" : "EG";
   }
 
@@ -1907,6 +1970,8 @@ export class CircularMallWorld {
    * Computes walkable floor elevation (handles EG y=0, curved OG1 balcony y=5.5, and 2 ramps).
    */
   public getFloorHeight(x: number, z: number, currentY: number): number {
+    const w13Y = getWave13FloorHeight(x, z, currentY);
+    if (w13Y !== null) return w13Y;
     const r = Math.hypot(x, z);
     const angle = Math.atan2(z, x);
 
@@ -1937,6 +2002,7 @@ export class CircularMallWorld {
    * circular atrium perimeter, wing corridors, and OG1 balcony railing.
    */
   public resolveCollision(pos: THREE.Vector3, radius: number): void {
+    if (resolveWave13Collision(pos, radius)) return;
     const r = Math.hypot(pos.x, pos.z);
 
     // Central Christmas Tree planter obstacle on EG
@@ -2044,6 +2110,12 @@ export class CircularMallWorld {
     if (zone === "ferris_wheel_ruin") return new THREE.Vector3(10, 0, 114);
     if (zone === "film_backlot") return new THREE.Vector3(70, 0, 0);
     if (zone === "holiday_market") return new THREE.Vector3(0, 0, -68);
+    if (zone === "backhouse_corridor") return new THREE.Vector3(-57, 0, -4);
+    if (zone === "loading_dock") return new THREE.Vector3(-62, 0, 30);
+    if (zone === "ug_garage") return new THREE.Vector3(4, -5.5, 8);
+    if (zone === "ug_utility") return new THREE.Vector3(-39, -5.5, 26);
+    if (zone === "ug_warehouse") return new THREE.Vector3(-34, -5.5, -32);
+    if (zone === "ug_secret_stash") return new THREE.Vector3(-51.5, -5.5, -45.5);
     const w = WINGS.find(x => x.id === zone) ?? WINGS[0];
     const cosA = Math.cos(w.angleRad);
     const sinA = Math.sin(w.angleRad);

@@ -11,9 +11,15 @@ export type ZoneId =
   | "biohazard_checkpoint"
   | "doomsday_bunker"
   | "radar_armored_convoy"
-  | "ferris_wheel_ruin";
+  | "ferris_wheel_ruin"
+  | "backhouse_corridor"
+  | "loading_dock"
+  | "ug_garage"
+  | "ug_utility"
+  | "ug_warehouse"
+  | "ug_secret_stash";
 
-export type FloorId = "EG" | "OG1";
+export type FloorId = "UG" | "EG" | "OG1";
 
 export type ZoneClearStatus = "SICHER" | "AKTIV" | "GEFAHR" | "BOSS";
 
@@ -60,6 +66,8 @@ export type ZombieArchetype =
   | "retail_clerk"
   | "zombie_santa_mall"
   | "zombie_hazmat_bio"
+  | "zombie_warehouse_boss"
+  | "zombie_vault_guard"
   | "boss_santa"
   | "boss_black_knight";
 
@@ -226,4 +234,23 @@ export interface TelemetrySnapshot {
   activeZombies: number;
   activeBosses: number;
   playerPos: [number, number, number];
+}
+
+export type MinigameId = "roulette" | "pinball" | "minigolf" | "mower_challenge";
+
+export type VehicleKind = "snowplow" | "lawnmower";
+
+export interface CompletionTrackerSummary {
+  shopsVisited: number;
+  shopsTotal: number;
+  armorOwned: number;
+  armorTotal: number;
+  eventsDone: number;
+  eventsTotal: number;
+  minigamesDone: number;
+  minigamesTotal: number;
+  weaponsTotal: number;
+  ugSecretFound: boolean;
+  percent: number;
+  mastered: boolean;
 }

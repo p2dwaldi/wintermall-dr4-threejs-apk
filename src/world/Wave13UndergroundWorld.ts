@@ -1,0 +1,836 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { ensureUV2, getPBRTextures } from "./proceduralTextures";
+
+export const UG_FLOOR_Y = -5.5;
+export const UG_CEILING_Y = -1.1;
+
+export const UG_SECRET_STASH_POS = new THREE.Vector3(-51.5, UG_FLOOR_Y, -45.5);
+export const ROULETTE_POS = new THREE.Vector3(10.5, 0, -6.5);
+export const MINIGOLF_POS = new THREE.Vector3(11.0, 0, 10.5);
+export const ARCADE_PINBALL_POS = new THREE.Vector3(32.5, 0, 3.8);
+
+export interface Wave13UndergroundHandle {
+  ugGroup: THREE.Group;
+  backhouseGroup: THREE.Group;
+  loadingDockGroup: THREE.Group;
+  rampEntryGroup: THREE.Group;
+  atriumMinigamePropsGroup: THREE.Group;
+  ready: Promise<number>;
+  update: (
+    elapsed: number,
+    isUnderground: boolean,
+    isOutdoors: boolean,
+    activeZone: string,
+    playerPos: THREE.Vector3
+  ) => void;
+}
+
+/**
+ * Deterministic Zero-GC red emergency light flicker (Luna Lookdev spec: max emissive <= 0.44).
+ */
+export function sampleEmergencyFlicker(elapsed: number, phase = 0): number {
+  const t = elapsed + phase;
+  const base = 0.36 + Math.sin(t * 2.4) * 0.05;
+  const dip = Math.sin(t * 17.3) > 0.91 && Math.sin(t * 41.7) > 0.65 ? -0.18 : 0;
+  return THREE.MathUtils.clamp(base + dip, 0.14, 0.44);
+}
+
+/**
+ * Walkable height for UG floor (-5.5), Snowplow Ramp (ug_ramp), 2 Service Stairs, and Loading Dock.
+ * Returns null if (x, z, currentY) is not on a Wave 13 walkable surface.
+ */
+export function getWave13FloorHeight(x: number, z: number, currentY: number): number | null {
+  // 1. Snowplow-ready Parking Lot -> UG Garage Ramp (x in [4.2, 11.8], z in [24.0, 58.0])
+  if (x >= 3.8 && x <= 12.2 && z >= 23.5 && z <= 58.5) {
+    const t = THREE.MathUtils.clamp((58.0 - z) / 34.0, 0, 1);
+    const rampY = UG_FLOOR_Y * t;
+    if (Math.abs(currentY - rampY) < 2.6 || currentY < -1.0) {
+      return rampY;
+    }
+  }
+
+  // 2. NW Service Staircase (-44, 0..-5.5, -36): z from -43 (EG) to -31 (UG)
+  if (x >= -46.8 && x <= -41.2 && z >= -43.5 && z <= -30.5) {
+    const t = THREE.MathUtils.clamp((z - (-43.0)) / 12.0, 0, 1);
+    const stairY = UG_FLOOR_Y * t;
+    if (Math.abs(currentY - stairY) < 2.4) return stairY;
+  }
+
+  // 3. SW Service Staircase (-36, 0..-5.5, +42): z from +48 (EG) to +36 (UG)
+  if (x >= -38.8 && x <= -33.2 && z >= 35.5 && z <= 48.5) {
+    const t = THREE.MathUtils.clamp((48.0 - z) / 12.0, 0, 1);
+    const stairY = UG_FLOOR_Y * t;
+    if (Math.abs(currentY - stairY) < 2.4) return stairY;
+  }
+
+  // 4. UG Level (y < -2.2)
+  if (currentY < -2.2) {
+    return UG_FLOOR_Y;
+  }
+
+  // 5. Loading Dock elevated deck (x in [-74, -64], z in [18, 42]) with smooth ramp x in [-64, -58.5]
+  if (x >= -74.0 && x <= -58.5 && z >= 18.0 && z <= 42.0 && currentY > -1.5) {
+    if (x <= -64.0) return 1.1;
+    const t = THREE.MathUtils.clamp((-58.5 - x) / 5.5, 0, 1);
+    return 1.1 * t;
+  }
+
+  return null;
+}
+
+/**
+ * Collision resolver for UG rooms, ug_ramp, backhouse_corridor, and loading_dock.
+ * Returns true if it handled collision.
+ */
+export function resolveWave13Collision(pos: THREE.Vector3, radius: number): boolean {
+  // On UG Ramp
+  if (pos.x >= 3.8 && pos.x <= 12.2 && pos.z >= 24.0 && pos.z <= 58.0 && pos.y < -0.35) {
+    pos.x = THREE.MathUtils.clamp(pos.x, 4.2 + radius, 11.8 - radius);
+    return true;
+  }
+
+  // Underground level (y < -2.2)
+  if (pos.y < -2.2) {
+    // Allow staying within the 3 connected UG rooms:
+    // ug_garage: x [-24..32], z [-16..32]
+    // ug_utility: x [-54..-24], z [8..44]
+    // ug_warehouse: x [-54..-14], z [-48..-16]
+    // Connecting portals:
+    // garage <-> utility: x ~ -24, z in [16..28]
+    // garage <-> warehouse: z ~ -16, x in [-22..-10]
+    // utility <-> warehouse: x in [-48..-30], z in [-16..8] (service link)
+    pos.x = THREE.MathUtils.clamp(pos.x, -53.5 + radius, 31.5 - radius);
+    pos.z = THREE.MathUtils.clamp(pos.z, -47.5 + radius, 43.5 - radius);
+
+    // Keep out of unexcavated NE void (x > -14 && z < -16)
+    if (pos.x > -14.0 && pos.z < -16.0) {
+      const dx = pos.x - (-14.0);
+      const dz = (-16.0) - pos.z;
+      if (dx < dz) pos.x = -14.0 - radius;
+      else pos.z = -16.0 + radius;
+    }
+    // Keep out of unexcavated SE void (x > -24 && z > 32) except ramp entry x in [4.2..11.8]
+    if (pos.x > -24.0 && pos.z > 32.0 && !(pos.x >= 4.2 && pos.x <= 11.8)) {
+      const dx = pos.x - (-24.0);
+      const dz = pos.z - 32.0;
+      if (dx < dz) pos.x = -24.0 - radius;
+      else pos.z = 32.0 - radius;
+    }
+
+    // Concrete pillar grid inside ug_garage (12x12m spacing)
+    if (pos.x >= -20 && pos.x <= 28 && pos.z >= -12 && pos.z <= 28) {
+      const pxGrid = [-12, 0, 12, 24];
+      const pzGrid = [-8, 4, 16, 28];
+      for (let i = 0; i < pxGrid.length; i++) {
+        for (let j = 0; j < pzGrid.length; j++) {
+          const cx = pxGrid[i];
+          const cz = pzGrid[j];
+          // Leave ramp mouth clear at (12, 28) and (0, 28)
+          if (cz === 28 && (cx === 0 || cx === 12)) continue;
+          const dx = pos.x - cx;
+          const dz = pos.z - cz;
+          const d = Math.hypot(dx, dz);
+          const minR = 0.65 + radius;
+          if (d < minR) {
+            const inv = d > 0.001 ? minR / d : 1;
+            pos.x = cx + (d > 0.001 ? dx * inv : minR);
+            pos.z = cz + (d > 0.001 ? dz * inv : 0);
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  // Loading Dock (EG, x in [-74..-54], z in [16..48]) + driveway to Parking Lot (x in [-54..-36], z in [44..54])
+  if (pos.x >= -74.5 && pos.x <= -53.5 && pos.z >= 15.5 && pos.z <= 48.5) {
+    pos.x = THREE.MathUtils.clamp(pos.x, -73.5 + radius, -53.5);
+    pos.z = THREE.MathUtils.clamp(pos.z, 16.5 + radius, 47.5 - radius);
+    return true;
+  }
+
+  // Back-of-House Service Ring (EG, r in [54.6..59.8])
+  const r = Math.hypot(pos.x, pos.z);
+  if (r >= 54.4 && r <= 60.0) {
+    const minR = 55.2 + radius;
+    const maxR = 59.2 - radius;
+    if (r < minR) {
+      pos.x = (pos.x / r) * minR;
+      pos.z = (pos.z / r) * minR;
+    } else if (r > maxR) {
+      pos.x = (pos.x / r) * maxR;
+      pos.z = (pos.z / r) * maxR;
+    }
+    return true;
+  }
+
+  return false;
+}
+
+function makeSignTexture(lines: string[], bg: string, border: string, fg: string): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(5, 5, 502, 118);
+  ctx.fillStyle = fg;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  if (lines.length === 1) {
+    ctx.font = "800 34px system-ui, -apple-system, sans-serif";
+    ctx.fillText(lines[0], 256, 64);
+  } else {
+    ctx.font = "800 28px system-ui, -apple-system, sans-serif";
+    ctx.fillText(lines[0], 256, 44);
+    ctx.font = "600 20px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(lines[1], 256, 86);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function sanitizeGlb(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (!m) continue;
+      const phys = m as THREE.MeshPhysicalMaterial;
+      if ("transmission" in phys && phys.transmission > 0) {
+        phys.transmission = 0;
+        phys.transparent = true;
+        phys.opacity = Math.min(phys.opacity || 0.45, 0.48);
+      }
+      const std = m as THREE.MeshStandardMaterial;
+      if (std.emissiveIntensity !== undefined && std.emissiveIntensity > 0.44) {
+        std.emissiveIntensity = 0.44;
+      }
+    }
+  });
+}
+
+export function createWave13UndergroundWorld(parentGroup: THREE.Group): Wave13UndergroundHandle {
+  const ugGroup = new THREE.Group();
+  ugGroup.name = "Wave13_UG_Level";
+  ugGroup.visible = false;
+
+  const ugGarageGroup = new THREE.Group();
+  ugGarageGroup.name = "Wave13_UG_Garage";
+  const ugUtilityGroup = new THREE.Group();
+  ugUtilityGroup.name = "Wave13_UG_Utility";
+  const ugWarehouseGroup = new THREE.Group();
+  ugWarehouseGroup.name = "Wave13_UG_Warehouse";
+  ugGroup.add(ugGarageGroup, ugUtilityGroup, ugWarehouseGroup);
+
+  const backhouseGroup = new THREE.Group();
+  backhouseGroup.name = "Wave13_Backhouse_Ring";
+  backhouseGroup.visible = false;
+
+  const loadingDockGroup = new THREE.Group();
+  loadingDockGroup.name = "Wave13_Loading_Dock";
+  loadingDockGroup.visible = false;
+
+  const rampEntryGroup = new THREE.Group();
+  rampEntryGroup.name = "Wave13_UG_Ramp_Entry";
+  rampEntryGroup.visible = false;
+
+  const atriumMinigamePropsGroup = new THREE.Group();
+  atriumMinigamePropsGroup.name = "Wave13_Atrium_Minigames";
+
+  parentGroup.add(ugGroup, backhouseGroup, loadingDockGroup, rampEntryGroup, atriumMinigamePropsGroup);
+
+  const concretePbr = getPBRTextures("concreteShelter", 10, 10);
+  const metalPbr = getPBRTextures("gunmetal", 4, 4);
+  const snowPbr = getPBRTextures("snowyAsphalt", 6, 6);
+
+  const ugFloorMat = new THREE.MeshStandardMaterial({
+    color: 0x4b5159,
+    map: concretePbr.map,
+    aoMap: concretePbr.aoMap,
+    normalMap: concretePbr.normalMap,
+    roughnessMap: concretePbr.roughnessMap,
+    roughness: 0.78,
+    metalness: 0.02,
+  });
+
+  const ugCeilingMat = new THREE.MeshStandardMaterial({
+    color: 0x181c22,
+    roughness: 0.88,
+    metalness: 0.06,
+  });
+
+  const ugWallMat = new THREE.MeshStandardMaterial({
+    color: 0x3b414a,
+    map: concretePbr.map,
+    aoMap: concretePbr.aoMap,
+    normalMap: concretePbr.normalMap,
+    roughness: 0.82,
+    metalness: 0.04,
+  });
+
+  const hazardMat = new THREE.MeshStandardMaterial({
+    color: 0xd4a024,
+    roughness: 0.62,
+    metalness: 0.02,
+  });
+
+  const puddleMat = new THREE.MeshStandardMaterial({
+    color: 0x192028,
+    roughness: 0.12,
+    metalness: 0.08,
+    envMapIntensity: 1.4,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const emergencyLightMat = new THREE.MeshStandardMaterial({
+    color: 0x8a1820,
+    emissive: 0xc82630,
+    emissiveIntensity: 0.42,
+    roughness: 0.28,
+    metalness: 0.05,
+  });
+
+  const emergencyBounceMat = new THREE.MeshBasicMaterial({
+    color: 0xc82630,
+    transparent: true,
+    opacity: 0.14,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const fluoroMat = new THREE.MeshStandardMaterial({
+    color: 0xc8ded6,
+    emissive: 0x8cc7b2,
+    emissiveIntensity: 0.38,
+    roughness: 0.25,
+    metalness: 0.05,
+  });
+
+  const shutterMat = new THREE.MeshStandardMaterial({
+    color: 0x525b66,
+    map: metalPbr.map,
+    aoMap: metalPbr.aoMap,
+    normalMap: metalPbr.normalMap,
+    roughness: 0.46,
+    metalness: 0.78,
+  });
+
+  const pipeMat = new THREE.MeshStandardMaterial({
+    color: 0x6f7882,
+    roughness: 0.42,
+    metalness: 0.74,
+  });
+
+  const dummy = new THREE.Object3D();
+
+  // =========================================================================
+  // A. UG TIEFGAARAGE (ug_garage: x -24..32, z -16..32, y = -5.5)
+  // =========================================================================
+  {
+    const floorGeo = ensureUV2(new THREE.BoxGeometry(56, 0.3, 48));
+    const floor = new THREE.Mesh(floorGeo, ugFloorMat);
+    floor.position.set(4, UG_FLOOR_Y - 0.15, 8);
+    floor.receiveShadow = true;
+    ugGarageGroup.add(floor);
+
+    const ceil = new THREE.Mesh(new THREE.BoxGeometry(56, 0.3, 48), ugCeilingMat);
+    ceil.position.set(4, UG_CEILING_Y + 0.15, 8);
+    ugGarageGroup.add(ceil);
+
+    // Perimeter walls (East x=32, North z=-16 partial, South z=32 partial)
+    const wallEast = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.6, 4.4, 48)), ugWallMat);
+    wallEast.position.set(32, UG_FLOOR_Y + 2.2, 8);
+    const wallNorth = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(42, 4.4, 0.6)), ugWallMat);
+    wallNorth.position.set(11, UG_FLOOR_Y + 2.2, -16);
+    const wallSouthL = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(28, 4.4, 0.6)), ugWallMat);
+    wallSouthL.position.set(-10, UG_FLOOR_Y + 2.2, 32);
+    const wallSouthR = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(20, 4.4, 0.6)), ugWallMat);
+    wallSouthR.position.set(22, UG_FLOOR_Y + 2.2, 32);
+    ugGarageGroup.add(wallEast, wallNorth, wallSouthL, wallSouthR);
+
+    // Instanced concrete pillars + hazard bands (12x12m grid -> 14 pillars = 2 DrawCalls!)
+    const pillarPositions: [number, number][] = [];
+    for (const cx of [-12, 0, 12, 24]) {
+      for (const cz of [-8, 4, 16, 28]) {
+        if (cz === 28 && (cx === 0 || cx === 12)) continue;
+        pillarPositions.push([cx, cz]);
+      }
+    }
+    const pillarGeo = ensureUV2(new THREE.BoxGeometry(1.1, 4.4, 1.1));
+    const pillarInst = new THREE.InstancedMesh(pillarGeo, ugWallMat, pillarPositions.length);
+    const bandGeo = new THREE.BoxGeometry(1.16, 0.55, 1.16);
+    const bandInst = new THREE.InstancedMesh(bandGeo, hazardMat, pillarPositions.length);
+    pillarPositions.forEach(([cx, cz], i) => {
+      dummy.position.set(cx, UG_FLOOR_Y + 2.2, cz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pillarInst.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(cx, UG_FLOOR_Y + 1.15, cz);
+      dummy.updateMatrix();
+      bandInst.setMatrixAt(i, dummy.matrix);
+    });
+    ugGarageGroup.add(pillarInst, bandInst);
+
+    // Instanced oil / meltwater puddles (1 DrawCall!)
+    const puddleGeo = new THREE.CircleGeometry(1.9, 12);
+    puddleGeo.rotateX(-Math.PI / 2);
+    const puddleCoords: [number, number, number][] = [
+      [-6, 10, 1.2], [8, 18, 1.4], [16, 2, 1.1], [-14, -4, 1.3],
+      [4, -6, 1.0], [20, 14, 1.25], [-2, 24, 1.15], [10, 6, 0.95],
+    ];
+    const puddleInst = new THREE.InstancedMesh(puddleGeo, puddleMat, puddleCoords.length);
+    puddleCoords.forEach(([px, pz, sc], i) => {
+      dummy.position.set(px, UG_FLOOR_Y + 0.02, pz);
+      dummy.rotation.set(0, i * 0.7, 0);
+      dummy.scale.set(sc, 1, sc * 0.75);
+      dummy.updateMatrix();
+      puddleInst.setMatrixAt(i, dummy.matrix);
+    });
+    ugGarageGroup.add(puddleInst);
+
+    // Instanced red emergency light strips + additive fake-bounce decals (2 DrawCalls, 0 PointLights!)
+    const emCoords: [number, number][] = [
+      [-16, -8], [0, -8], [16, -8],
+      [-16, 8], [4, 8], [22, 8],
+      [-12, 24], [8, 24], [24, 24],
+    ];
+    const emStripGeo = new THREE.BoxGeometry(2.6, 0.12, 0.24);
+    const emInst = new THREE.InstancedMesh(emStripGeo, emergencyLightMat, emCoords.length);
+    const bounceGeo = new THREE.PlaneGeometry(5.8, 5.8);
+    bounceGeo.rotateX(-Math.PI / 2);
+    const bounceInst = new THREE.InstancedMesh(bounceGeo, emergencyBounceMat, emCoords.length);
+    emCoords.forEach(([ex, ez], i) => {
+      dummy.position.set(ex, UG_CEILING_Y - 0.12, ez);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      emInst.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(ex, UG_FLOOR_Y + 0.03, ez);
+      dummy.updateMatrix();
+      bounceInst.setMatrixAt(i, dummy.matrix);
+    });
+    ugGarageGroup.add(emInst, bounceInst);
+
+    // Diegetic UG Garage sign
+    const signTex = makeSignTexture(
+      ["TIEFGARAGE B1 · AUSFAHRT BLOCKIERT", "SCHEINWERFER AN — TUEREN ZU"],
+      "#181216",
+      "#C82630",
+      "#f4efe6"
+    );
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.4, 1.3),
+      new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0.34, roughness: 0.45 })
+    );
+    sign.position.set(8, UG_FLOOR_Y + 3.2, 31.5);
+    sign.rotation.y = Math.PI;
+    ugGarageGroup.add(sign);
+
+    // Snowplow Ramp geometry inside UG (x = 8, z = 24..58, y = -5.5..0)
+    const rampLen = Math.hypot(34, 5.5);
+    const rampSlope = Math.atan2(5.5, 34.0);
+    const rampDeck = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(7.6, 0.35, rampLen)), ugFloorMat);
+    rampDeck.position.set(8.0, UG_FLOOR_Y * 0.5 - 0.17, 41.0);
+    rampDeck.rotation.x = -rampSlope;
+    rampDeck.receiveShadow = true;
+    const rampWallL = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.45, 4.4, rampLen)), ugWallMat);
+    rampWallL.position.set(4.0, UG_FLOOR_Y * 0.5 + 2.0, 41.0);
+    rampWallL.rotation.x = -rampSlope;
+    const rampWallR = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.45, 4.4, rampLen)), ugWallMat);
+    rampWallR.position.set(12.0, UG_FLOOR_Y * 0.5 + 2.0, 41.0);
+    rampWallR.rotation.x = -rampSlope;
+    ugGarageGroup.add(rampDeck, rampWallL, rampWallR);
+
+    // Exterior visible ramp mouth on Parking Lot (so player sees where to drive down!)
+    const entryPortal = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(8.8, 0.9, 1.2)), hazardMat);
+    entryPortal.position.set(8.0, 3.6, 58.0);
+    const entryPillarL = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.7, 3.8, 1.2)), ugWallMat);
+    entryPillarL.position.set(3.9, 1.9, 58.0);
+    const entryPillarR = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.7, 3.8, 1.2)), ugWallMat);
+    entryPillarR.position.set(12.1, 1.9, 58.0);
+    const entrySignTex = makeSignTexture(
+      ["TIEFGARAGE B1 · EINFAHRT", "SCHNEEPFLUG-RAMPE (34m)"],
+      "#141820",
+      "#D4A024",
+      "#f8fafc"
+    );
+    const entrySign = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.8, 1.4),
+      new THREE.MeshStandardMaterial({ map: entrySignTex, emissiveMap: entrySignTex, emissive: 0xffffff, emissiveIntensity: 0.36, roughness: 0.4 })
+    );
+    entrySign.position.set(8.0, 3.6, 58.65);
+    const entryDeck = rampDeck.clone();
+    rampEntryGroup.add(entryPortal, entryPillarL, entryPillarR, entrySign, entryDeck);
+  }
+
+  // =========================================================================
+  // B. UG TECHNIK-KELLER (ug_utility: x -54..-24, z 8..44, y = -5.5)
+  // =========================================================================
+  {
+    const floor = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(30, 0.3, 36)), ugFloorMat);
+    floor.position.set(-39, UG_FLOOR_Y - 0.15, 26);
+    floor.receiveShadow = true;
+    const ceil = new THREE.Mesh(new THREE.BoxGeometry(30, 0.3, 36), ugCeilingMat);
+    ceil.position.set(-39, UG_CEILING_Y + 0.15, 26);
+    const wallW = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.6, 4.4, 36)), ugWallMat);
+    wallW.position.set(-54, UG_FLOOR_Y + 2.2, 26);
+    const wallS = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(30, 4.4, 0.6)), ugWallMat);
+    wallS.position.set(-39, UG_FLOOR_Y + 2.2, 44);
+    ugUtilityGroup.add(floor, ceil, wallW, wallS);
+
+    // Overhead pipes (1 InstancedMesh)
+    const pipeGeo = new THREE.CylinderGeometry(0.16, 0.16, 28, 8);
+    pipeGeo.rotateZ(Math.PI / 2);
+    const pipeInst = new THREE.InstancedMesh(pipeGeo, pipeMat, 4);
+    [14, 20, 28, 36].forEach((pz, i) => {
+      dummy.position.set(-39, UG_CEILING_Y - 0.35, pz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pipeInst.setMatrixAt(i, dummy.matrix);
+    });
+    ugUtilityGroup.add(pipeInst);
+
+    const utilSignTex = makeSignTexture(
+      ["TECHNIK-KELLER · NOTSTROM", "HOCHSPANNUNG — FINGER WEG"],
+      "#181414",
+      "#D4A024",
+      "#f8fafc"
+    );
+    const utilSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.8, 1.15),
+      new THREE.MeshStandardMaterial({ map: utilSignTex, emissiveMap: utilSignTex, emissive: 0xffffff, emissiveIntensity: 0.34 })
+    );
+    utilSign.position.set(-53.4, UG_FLOOR_Y + 3.0, 26);
+    utilSign.rotation.y = Math.PI / 2;
+    ugUtilityGroup.add(utilSign);
+  }
+
+  // =========================================================================
+  // C. UG HOCHREGAL-LAGER + GEHEIMVERSTECK (ug_warehouse: x -54..-14, z -48..-16)
+  // =========================================================================
+  {
+    const floor = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(40, 0.3, 56)), ugFloorMat);
+    floor.position.set(-34, UG_FLOOR_Y - 0.15, -20);
+    floor.receiveShadow = true;
+    const ceil = new THREE.Mesh(new THREE.BoxGeometry(40, 0.3, 56), ugCeilingMat);
+    ceil.position.set(-34, UG_CEILING_Y + 0.15, -20);
+    const wallW = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.6, 4.4, 56)), ugWallMat);
+    wallW.position.set(-54, UG_FLOOR_Y + 2.2, -20);
+    const wallN = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(40, 4.4, 0.6)), ugWallMat);
+    wallN.position.set(-34, UG_FLOOR_Y + 2.2, -48);
+    ugWarehouseGroup.add(floor, ceil, wallW, wallN);
+
+    // Secret Stash Alcove floor highlight & diegetic sign at (-51.5, -5.5, -45.5)
+    const stashPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.2, 4.2),
+      new THREE.MeshStandardMaterial({ color: 0x3b2e18, emissive: 0xc9a66b, emissiveIntensity: 0.28, roughness: 0.5 })
+    );
+    stashPad.rotation.x = -Math.PI / 2;
+    stashPad.position.set(UG_SECRET_STASH_POS.x, UG_FLOOR_Y + 0.03, UG_SECRET_STASH_POS.z);
+    const stashSignTex = makeSignTexture(
+      ["GEHEIMVERSTECK · SEKTOR B1", "SONDER-BEUTE & CHAOS-MAEHWERK"],
+      "#1c1610",
+      "#C9A66B",
+      "#ffe8b3"
+    );
+    const stashSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.8, 0.95),
+      new THREE.MeshStandardMaterial({ map: stashSignTex, emissiveMap: stashSignTex, emissive: 0xffffff, emissiveIntensity: 0.38 })
+    );
+    stashSign.position.set(-51.5, UG_FLOOR_Y + 2.6, -47.4);
+    ugWarehouseGroup.add(stashPad, stashSign);
+  }
+
+  // =========================================================================
+  // D. PERSONAL- & LIEFERGANG (backhouse_corridor, y = 0, ring r = 55.2..59.2)
+  // =========================================================================
+  {
+    const segs = 28;
+    const floorGeo = ensureUV2(new THREE.BoxGeometry(4.2, 0.25, 13.5));
+    const floorInst = new THREE.InstancedMesh(floorGeo, ugFloorMat, segs);
+    const wallInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(0.45, 3.8, 13.5)), ugWallMat, segs);
+    const lightInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.28, 0.1, 2.8), fluoroMat, segs);
+
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const rMid = 57.2;
+      const cx = Math.cos(a) * rMid;
+      const cz = Math.sin(a) * rMid;
+      dummy.position.set(cx, -0.125, cz);
+      dummy.rotation.set(0, -a, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      floorInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(Math.cos(a) * 59.4, 1.9, Math.sin(a) * 59.4);
+      dummy.updateMatrix();
+      wallInst.setMatrixAt(i, dummy.matrix);
+
+      // Every 4th fluorescent tube dead/dark (scaled to 0) for authentic DR4 horror look
+      dummy.position.set(cx, 3.65, cz);
+      dummy.scale.setScalar(i % 4 === 0 ? 0.001 : 1);
+      dummy.updateMatrix();
+      lightInst.setMatrixAt(i, dummy.matrix);
+    }
+    backhouseGroup.add(floorInst, wallInst, lightInst);
+  }
+
+  // =========================================================================
+  // E. ANLIEFERUNG / LADERAMPE (loading_dock, y = 0, x -74..-54, z 16..44)
+  // =========================================================================
+  {
+    const dockGround = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(22, 0.3, 30)), new THREE.MeshStandardMaterial({
+      color: 0xbac8d6,
+      map: snowPbr.map,
+      aoMap: snowPbr.aoMap,
+      normalMap: snowPbr.normalMap,
+      roughness: 0.84,
+      metalness: 0.04,
+    }));
+    dockGround.position.set(-64, -0.15, 30);
+    dockGround.receiveShadow = true;
+
+    const dockPlatform = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(10, 1.1, 24)), ugFloorMat);
+    dockPlatform.position.set(-69, 0.55, 30);
+    dockPlatform.receiveShadow = true;
+
+    // Smooth loading ramp connecting y=0 to y=1.1
+    const dockRamp = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(5.6, 0.25, 6.0)), ugFloorMat);
+    dockRamp.position.set(-61.2, 0.5, 30);
+    dockRamp.rotation.z = -Math.atan2(1.1, 5.5);
+
+    // 3 industrial corrugated roll-up shutters along x = -74
+    const shutterInst = new THREE.InstancedMesh(ensureUV2(new THREE.BoxGeometry(0.4, 3.6, 5.6)), shutterMat, 3);
+    [22, 30, 38].forEach((sz, i) => {
+      dummy.position.set(-73.8, i === 0 ? 3.2 : i === 1 ? 2.4 : 1.9, sz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      shutterInst.setMatrixAt(i, dummy.matrix);
+    });
+
+    const dockSignTex = makeSignTexture(
+      ["ANLIEFERUNG & LADERAMPE", "ROLLTOR DEFEKT · PALETTEN FREIHALTEN"],
+      "#18212d",
+      "#D4A024",
+      "#f8fafc"
+    );
+    const dockSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.2, 1.3),
+      new THREE.MeshStandardMaterial({ map: dockSignTex, emissiveMap: dockSignTex, emissive: 0xffffff, emissiveIntensity: 0.34 })
+    );
+    dockSign.position.set(-73.3, 4.6, 30);
+    dockSign.rotation.y = Math.PI / 2;
+
+    loadingDockGroup.add(dockGround, dockPlatform, dockRamp, shutterInst, dockSign);
+  }
+
+  // =========================================================================
+  // F. LOAD VERIFIED WAVE 13 COMPRESSED PBR GLBS (100% AO, 0 transmission)
+  // =========================================================================
+  const loader = new GLTFLoader();
+  const loadGlb = (url: string): Promise<THREE.Group | null> =>
+    new Promise((resolve) => {
+      loader.load(
+        url,
+        (gltf) => {
+          sanitizeGlb(gltf.scene);
+          resolve(gltf.scene);
+        },
+        undefined,
+        () => resolve(null)
+      );
+    });
+
+  const placeClone = (
+    tpl: THREE.Group | null,
+    target: THREE.Group,
+    x: number,
+    y: number,
+    z: number,
+    rotY = 0,
+    scale = 1.0
+  ): void => {
+    if (!tpl) return;
+    const c = tpl.clone(true);
+    c.position.set(x, y, z);
+    c.rotation.y = rotY;
+    c.scale.setScalar(scale);
+    target.add(c);
+  };
+
+  const ready = (async () => {
+    const [
+      rackGlb,
+      swingDoorGlb,
+      genGlb,
+      minigolfGlb,
+      rouletteGlb,
+      palletJackGlb,
+      vanGlb,
+      carGlb,
+      barrierGlb,
+      handtruckGlb,
+      barrelGlb,
+      crateGlb,
+      workbenchGlb,
+      cabinetGlb,
+      suvGlb,
+      lampGlb,
+      dumpsterGlb,
+      cartGlb,
+    ] = await Promise.all([
+      loadGlb("/models/props/ug_warehouse_rack_loaded.glb"),
+      loadGlb("/models/props/backhouse_swing_door_frame.glb"),
+      loadGlb("/models/props/ug_generator_unit.glb"),
+      loadGlb("/models/props/mall_minigolf_christmas_hole.glb"),
+      loadGlb("/models/props/prop_roulette_wheel_mall.glb"),
+      loadGlb("/models/props/prop_loading_dock_pallet_jack.glb"),
+      loadGlb("/models/cc0/garage_delivery_van.glb"),
+      loadGlb("/models/cc0/garage_compact_car.glb"),
+      loadGlb("/models/cc0/garage_concrete_barrier.glb"),
+      loadGlb("/models/cc0/delivery_handtruck_or_forklift.glb"),
+      loadGlb("/models/cc0/storage_oil_barrel.glb"),
+      loadGlb("/models/cc0/storage_wood_crate_pallet.glb"),
+      loadGlb("/models/cc0/basement_workbench.glb"),
+      loadGlb("/models/cc0/basement_control_cabinet.glb"),
+      loadGlb("/models/cc0/parking_winter_suv.glb"),
+      loadGlb("/models/cc0/parking_streetlamp.glb"),
+      loadGlb("/models/cc0/parking_dumpster.glb"),
+      loadGlb("/models/cc0/parking_shopping_cart.glb"),
+    ]);
+
+    let loaded = 0;
+    const count = (g: THREE.Group | null) => {
+      if (g) loaded++;
+    };
+    [
+      rackGlb, swingDoorGlb, genGlb, minigolfGlb, rouletteGlb, palletJackGlb,
+      vanGlb, carGlb, barrierGlb, handtruckGlb, barrelGlb, crateGlb,
+      workbenchGlb, cabinetGlb, suvGlb, lampGlb, dumpsterGlb, cartGlb,
+    ].forEach(count);
+
+    // 1. UG Garage parked vans, compact cars & concrete barriers
+    placeClone(vanGlb, ugGarageGroup, -16, UG_FLOOR_Y, 12, 0.15, 1.0);
+    placeClone(vanGlb, ugGarageGroup, 20, UG_FLOOR_Y, -6, Math.PI - 0.1, 1.0);
+    placeClone(carGlb, ugGarageGroup, -6, UG_FLOOR_Y, -6, 0.2, 1.0);
+    placeClone(carGlb, ugGarageGroup, 18, UG_FLOOR_Y, 18, -Math.PI * 0.5, 1.0);
+    placeClone(carGlb, ugGarageGroup, -14, UG_FLOOR_Y, 24, 1.4, 1.0);
+    placeClone(barrierGlb, ugGarageGroup, 2.2, UG_FLOOR_Y, 26.5, 0.1, 0.65);
+    placeClone(barrierGlb, ugGarageGroup, 14.2, UG_FLOOR_Y, 26.5, -0.1, 0.65);
+    placeClone(barrierGlb, ugGarageGroup, -21, UG_FLOOR_Y, 2.0, Math.PI / 2, 0.65);
+    placeClone(barrelGlb, ugGarageGroup, 27, UG_FLOOR_Y, 10, 0, 1.0);
+    placeClone(barrelGlb, ugGarageGroup, 28, UG_FLOOR_Y, 11.2, 0.8, 1.0);
+
+    // 2. UG Utility Room (Generator, Control Cabinets, Workbench, Oil Barrels)
+    placeClone(genGlb, ugUtilityGroup, -44, UG_FLOOR_Y, 26, Math.PI / 2, 1.0);
+    placeClone(cabinetGlb, ugUtilityGroup, -51, UG_FLOOR_Y, 16, Math.PI / 2, 1.0);
+    placeClone(cabinetGlb, ugUtilityGroup, -51, UG_FLOOR_Y, 34, Math.PI / 2, 1.0);
+    placeClone(workbenchGlb, ugUtilityGroup, -34, UG_FLOOR_Y, 38, Math.PI, 1.0);
+    placeClone(barrelGlb, ugUtilityGroup, -30, UG_FLOOR_Y, 14, 0, 1.0);
+    placeClone(barrelGlb, ugUtilityGroup, -31.2, UG_FLOOR_Y, 15, 0.5, 1.0);
+    placeClone(barrelGlb, ugUtilityGroup, -48, UG_FLOOR_Y, 38, 0.2, 1.0);
+
+    // 3. UG Warehouse (Loaded High-Bay Racks, Pallets, Handtruck)
+    placeClone(rackGlb, ugWarehouseGroup, -44, UG_FLOOR_Y, -34, 0, 1.0);
+    placeClone(rackGlb, ugWarehouseGroup, -32, UG_FLOOR_Y, -34, Math.PI, 1.0);
+    placeClone(rackGlb, ugWarehouseGroup, -22, UG_FLOOR_Y, -26, Math.PI / 2, 1.0);
+    placeClone(rackGlb, ugWarehouseGroup, -44, UG_FLOOR_Y, -22, 0, 1.0);
+    placeClone(crateGlb, ugWarehouseGroup, -36, UG_FLOOR_Y, -22, 0.2, 1.0);
+    placeClone(crateGlb, ugWarehouseGroup, -28, UG_FLOOR_Y, -40, -0.3, 1.0);
+    placeClone(crateGlb, ugWarehouseGroup, -49, UG_FLOOR_Y, -42, 0.4, 1.0);
+    placeClone(handtruckGlb, ugWarehouseGroup, -38, UG_FLOOR_Y, -29, 0.7, 1.0);
+
+    // 4. Back-of-House Service Corridor (5 Mila Swing Doors "NUR PERSONAL")
+    const doorSpots: [number, number, number][] = [
+      [-55.2, -3.5, Math.PI / 2],
+      [3.5, -55.2, 0],
+      [39.0, -39.0, -Math.PI / 4],
+      [46.0, -11.0, 0],
+      [-39.0, 39.0, (3 * Math.PI) / 4],
+    ];
+    for (const [dx, dz, rot] of doorSpots) {
+      placeClone(swingDoorGlb, backhouseGroup, dx, 0, dz, rot, 1.0);
+    }
+
+    // 5. Loading Dock (Pallet Jack, Dumpsters, Crates, Handtruck, Streetlamp, SUV, Cart)
+    placeClone(palletJackGlb, loadingDockGroup, -67.5, 1.1, 28.0, 0.35, 1.0);
+    placeClone(handtruckGlb, loadingDockGroup, -65.5, 1.1, 33.5, -0.5, 1.0);
+    placeClone(crateGlb, loadingDockGroup, -70.5, 1.1, 22.0, 0.1, 1.0);
+    placeClone(crateGlb, loadingDockGroup, -70.5, 1.1, 37.5, -0.2, 1.0);
+    placeClone(dumpsterGlb, loadingDockGroup, -58.0, 0, 19.5, Math.PI / 2, 1.0);
+    placeClone(suvGlb, loadingDockGroup, -57.5, 0, 40.0, 0.15, 1.0);
+    placeClone(lampGlb, loadingDockGroup, -55.5, 0, 26.0, 0, 1.0);
+    placeClone(cartGlb, loadingDockGroup, -60.5, 0, 35.5, 1.1, 1.0);
+
+    // 6. Atrium Minigame Hero Props (Roulette Wheel & Christmas Minigolf)
+    placeClone(rouletteGlb, atriumMinigamePropsGroup, ROULETTE_POS.x, 0, ROULETTE_POS.z, -0.55, 1.0);
+    placeClone(minigolfGlb, atriumMinigamePropsGroup, MINIGOLF_POS.x, 0, MINIGOLF_POS.z, -Math.PI * 0.65, 1.0);
+
+    return loaded;
+  })();
+
+  const update = (
+    elapsed: number,
+    isUnderground: boolean,
+    isOutdoors: boolean,
+    activeZone: string,
+    playerPos: THREE.Vector3
+  ): void => {
+    // Update flickering red emergency lights (Zero-GC)
+    if (isUnderground) {
+      emergencyLightMat.emissiveIntensity = sampleEmergencyFlicker(elapsed, 0.4);
+    }
+
+    // Strict 3-Level Floor/Portal Culling
+    ugGroup.visible = isUnderground;
+    if (isUnderground) {
+      const px = playerPos.x;
+      const pz = playerPos.z;
+      ugGarageGroup.visible = px > -34 && pz > -24;
+      ugUtilityGroup.visible = px < -14 && pz > -4;
+      ugWarehouseGroup.visible = px < -4 && pz < 2;
+      backhouseGroup.visible = false;
+      loadingDockGroup.visible = false;
+      rampEntryGroup.visible = false;
+      atriumMinigamePropsGroup.visible = false;
+      return;
+    }
+
+    // On EG / OG1:
+    // Show Ramp Entry only outdoors near Parking Lot
+    rampEntryGroup.visible = isOutdoors && playerPos.z > 36;
+    // Strict portal culling: Backhouse & Loading Dock never bleed into interior Mall wings!
+    backhouseGroup.visible = activeZone === "backhouse_corridor";
+    loadingDockGroup.visible =
+      activeZone === "loading_dock" ||
+      (isOutdoors && playerPos.x < -44 && playerPos.z > 10 && playerPos.z < 64);
+    // Show Atrium Minigame Props only inside Atrium (keeps medieval_wing comfortably < 265 DC!)
+    atriumMinigamePropsGroup.visible = !isOutdoors && activeZone === "atrium";
+  };
+
+  return {
+    ugGroup,
+    backhouseGroup,
+    loadingDockGroup,
+    rampEntryGroup,
+    atriumMinigamePropsGroup,
+    ready,
+    update,
+  };
+}

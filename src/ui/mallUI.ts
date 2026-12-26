@@ -1,3 +1,4 @@
+import { computeCompletionTracker } from "../gameplay/mallMinigames";
 import type {
   DynamicMallEvent,
   FloorId,
@@ -74,7 +75,7 @@ export class MallUI {
 
   private menuIndex = 0;
   private gmTeleportIndex = 0;
-  public pauseTab: "main" | "armor" | "items" = "main";
+  public pauseTab: "main" | "armor" | "items" | "tracker" = "main";
   public gmTab: "cheats" | "spawns" | "teleport" = "cheats";
   private sceneBannerTimer = 0;
   private sceneBannerEl!: HTMLDivElement;
@@ -664,10 +665,11 @@ export class MallUI {
     if (this.mode === "pause") {
       if (this.pauseTab === "armor") return ARMOR_SETS.length;
       if (this.pauseTab === "items") return CONSUMABLE_ITEMS.length;
+      if (this.pauseTab === "tracker") return 6;
       return this.isGMAuthorized() ? 10 : 9;
     }
     if (this.mode === "gm") {
-      if (this.gmTab === "cheats") return 15;
+      if (this.gmTab === "cheats") return 16;
       if (this.gmTab === "spawns") return 8;
       return WINGS.length + 1;
     }
@@ -685,8 +687,14 @@ export class MallUI {
     }
     if (this.mode === "map") {
       if (input.mapTogglePressed || input.menuBackPressed || input.pauseTogglePressed) { this.setMode("playing"); return true; }
-      if (input.floorTogglePressed || input.menuLeftPressed || input.menuRightPressed) {
-        this.mapFloor = this.mapFloor === "EG" ? "OG1" : "EG";
+      const floorOrder: FloorId[] = ["UG", "EG", "OG1"];
+      if (input.menuLeftPressed || input.prevWeaponPressed) {
+        this.mapFloor = floorOrder[(floorOrder.indexOf(this.mapFloor) + 2) % 3];
+        this.lastOverlaySignature = "";
+        return true;
+      }
+      if (input.floorTogglePressed || input.menuRightPressed || input.nextWeaponPressed) {
+        this.mapFloor = floorOrder[(floorOrder.indexOf(this.mapFloor) + 1) % 3];
         this.lastOverlaySignature = "";
         return true;
       }
@@ -744,13 +752,15 @@ export class MallUI {
         return true;
       }
       if (input.menuLeftPressed || input.prevWeaponPressed) {
-        this.pauseTab = this.pauseTab === "main" ? "items" : this.pauseTab === "items" ? "armor" : "main";
+        const order: ("main" | "armor" | "items" | "tracker")[] = ["main", "armor", "items", "tracker"];
+        this.pauseTab = order[(order.indexOf(this.pauseTab) + 3) % 4];
         this.menuIndex = 0;
         this.lastOverlaySignature = "";
         return true;
       }
       if (input.menuRightPressed || input.nextWeaponPressed) {
-        this.pauseTab = this.pauseTab === "main" ? "armor" : this.pauseTab === "armor" ? "items" : "main";
+        const order: ("main" | "armor" | "items" | "tracker")[] = ["main", "armor", "items", "tracker"];
+        this.pauseTab = order[(order.indexOf(this.pauseTab) + 1) % 4];
         this.menuIndex = 0;
         this.lastOverlaySignature = "";
         return true;
@@ -768,6 +778,7 @@ export class MallUI {
           this.lastOverlaySignature = "";
           return true;
         }
+        if (this.pauseTab === "tracker") return true;
         if (this.menuIndex === 0) this.setMode("playing");
         else if (this.menuIndex === 1) this.cb.onSaveManual();
         else if (this.menuIndex === 2) this.cb.onLoadManual();
@@ -817,7 +828,7 @@ export class MallUI {
           const actions = [
             "godMode", "oneHitKill", "infiniteDurability", "speedBoost", "maxGore",
             "bigHeadMode", "cycleScale", "danceWave", "moonGravity", "hordeMagnet",
-            "freezeZombies", "heal", "unlockAllGear", "spawnSnowplow", "cycleLighting",
+            "freezeZombies", "heal", "unlockAllGear", "spawnSnowplow", "spawnLawnmower", "cycleLighting",
           ];
           const act = actions[this.menuIndex];
           if (act === "godMode" || act === "oneHitKill" || act === "infiniteDurability" || act === "speedBoost" || act === "maxGore") {
@@ -842,7 +853,7 @@ export class MallUI {
             this.cb.onGMTeleport("atrium", "OG1");
           } else {
             const w = WINGS[this.menuIndex - 1];
-            if (w) this.cb.onGMTeleport(w.id, "EG");
+            if (w) this.cb.onGMTeleport(w.id, w.id.startsWith("ug_") ? "UG" : "EG");
           }
         }
         this.lastOverlaySignature = "";
@@ -1055,7 +1066,7 @@ export class MallUI {
       this.overlayEl.innerHTML = `
         <div class="wm-panel">
           <div class="wm-title">Wintermall: Blackest Friday</div>
-          <div class="wm-subtitle">Kreisrundes Megaplex · EG + OG1 · 20 Kombiwaffen · 100% Controller-Only · Zero-Touch</div>
+          <div class="wm-subtitle">3-Ebenen-Megaplex · UG + EG + OG1 · 20 Kombiwaffen · 100% Controller-Only · Zero-Touch</div>
           <div class="wm-menu-list">
             ${items.map((lbl, i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${lbl}</span><span>${i === this.menuIndex ? "[Bestätigen]" : ""}</span></div>`).join("")}
           </div>
@@ -1070,6 +1081,7 @@ export class MallUI {
           <span class="wm-tab ${this.pauseTab === "main" ? "active" : ""}">Pause & Optionen</span>
           <span class="wm-tab ${this.pauseTab === "armor" ? "active" : ""}">Rüstungssets (5)</span>
           <span class="wm-tab ${this.pauseTab === "items" ? "active" : ""}">Verbrauchsitems (5)</span>
+          <span class="wm-tab ${this.pauseTab === "tracker" ? "active" : ""}">100%-Fortschritt</span>
         </div>
       `;
       let listHtml = "";
@@ -1100,6 +1112,18 @@ export class MallUI {
             <span class="wm-badge">${badge}</span>
           </div>`;
         }).join("");
+      } else if (this.pauseTab === "tracker") {
+        const tr = computeCompletionTracker(params.progress, params.gear.ownedArmorSets.size);
+        const rows = [
+          ["Sperrzonen-Shops besucht", `${tr.shopsVisited}/${tr.shopsTotal}`],
+          ["Ruestungssets gesammelt", `${tr.armorOwned}/${tr.armorTotal}`],
+          ["Dynamische Mall-Events", `${tr.eventsDone}/${tr.eventsTotal}`],
+          ["Mall-Minispiele gemeistert", `${tr.minigamesDone}/${tr.minigamesTotal}`],
+          ["Kombi-Waffen Arsenal", `${tr.weaponsTotal}/${tr.weaponsTotal}`],
+          ["UG-Geheimversteck (B1)", tr.ugSecretFound ? "ENTDECKT" : "OFFEN"],
+        ];
+        listHtml = `<div class="wm-item active"><span><strong>Wintermall-Gesamtfortschritt</strong>${tr.mastered ? " ★ MEISTER" : ""}</span><span class="wm-badge">${tr.percent}%</span></div>` +
+          rows.map(([k, v], i) => `<div class="wm-item ${i === this.menuIndex ? "active" : ""}"><span>${k}</span><span class="wm-badge">${v}</span></div>`).join("");
       } else {
         listHtml = CONSUMABLE_ITEMS.map((it, i) => {
           const cnt = params.gear.consumableCounts[it.id] ?? 0;
@@ -1159,7 +1183,7 @@ export class MallUI {
       this.overlayEl.innerHTML = `
         <div class="wm-panel" style="text-align:center;">
           <div class="wm-title">Mall-Übersichtskarte (${this.mapFloor})</div>
-          <div class="wm-subtitle">[Steuerkreuz ←/→] Etage wechseln (EG / OG1) · [Zurück / Karte] Schliessen</div>
+          <div class="wm-subtitle">[Bumper L/R] oder [Steuerkreuz ←/→] Etage wechseln (UG / EG / OG1) · [Zurück / Karte] Schliessen</div>
           <canvas id="wm-fullmap" width="360" height="360" style="width:min(360px,52dvh);height:min(360px,52dvh);margin:10px auto;display:block;border-radius:50%;border:2px solid rgba(255,210,125,0.5);"></canvas>
           <div class="wm-hint" style="justify-content:center;">
             <span>● Gold: Hank</span><span>⚒ Cyan: Werkbank</span><span>◆ Gelb: Event</span><span>☠ Rot: Boss</span><span>▬ Gold: Rolltreppe</span>
@@ -1219,6 +1243,7 @@ export class MallUI {
           "Vollstaendige Heilung (100% HP)",
           "Alle Waffen & 5 Rüstungssets freischalten",
           "Schneepflug vor dir spawnen",
+          "Chaos-Rasenmaeher vor dir spawnen",
           `Beleuchtung: ${this.lightingLabel}`,
         ];
       } else if (this.gmTab === "spawns") {
@@ -1311,6 +1336,40 @@ export class MallUI {
       }
     }
 
+    if (floor === "UG") {
+      // Dedicated UG B1 Layout: Tiefgarage, Technik-Keller, Hochregal-Lager, Geheimversteck, Schneepflug-Rampe
+      const drawUgBox = (x1: number, z1: number, x2: number, z2: number, fill: string, stroke: string, lbl: string) => {
+        const bx = cx + x1 * scale;
+        const by = cy + z1 * scale;
+        const bw = (x2 - x1) * scale;
+        const bh = (z2 - z1) * scale;
+        ctx.fillStyle = fill;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = isFullMap ? 2 : 1.2;
+        ctx.strokeRect(bx, by, bw, bh);
+        if (isFullMap) {
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "bold 9px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(lbl, bx + bw * 0.5, by + bh * 0.5 + 3);
+        }
+      };
+      drawUgBox(-24, -16, 32, 32, "rgba(200,38,48,0.22)", "#c82630", "TIEFGARAGE B1");
+      drawUgBox(-54, 8, -24, 44, "rgba(212,160,36,0.20)", "#d4a024", "TECHNIK-KELLER");
+      drawUgBox(-54, -48, -14, -16, "rgba(184,90,36,0.22)", "#b85a24", "HOCHREGAL-LAGER");
+      drawUgBox(-54, -48, -48, -42, "rgba(201,166,107,0.45)", "#ffd27d", "STASH");
+      drawUgBox(4, 24, 12, 58, "rgba(212,160,36,0.32)", "#ffd27d", "RAMPE");
+      // Player dot + arrow on UG map
+      const px = cx + playerPos.x * scale;
+      const py = cy + playerPos.z * scale;
+      ctx.fillStyle = "#4dff9e";
+      ctx.beginPath();
+      ctx.arc(px, py, isFullMap ? 5.5 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
     // Outer Mall Promenade Ring (R = 48)
     ctx.strokeStyle = "rgba(201,166,107,0.34)";
     ctx.lineWidth = isFullMap ? 9 : 3.2;
@@ -1327,7 +1386,7 @@ export class MallUI {
 
     // Radial wings (interior only)
     for (const wing of WINGS) {
-      if (wing.id === "atrium" || wing.id === "parking_lot" || wing.id === "film_backlot" || wing.id === "holiday_market") continue;
+      if (wing.id === "atrium" || wing.id === "parking_lot" || wing.id === "film_backlot" || wing.id === "holiday_market" || wing.id === "biohazard_checkpoint" || wing.id === "doomsday_bunker" || wing.id === "radar_armored_convoy" || wing.id === "ferris_wheel_ruin" || wing.id === "backhouse_corridor" || wing.id === "loading_dock" || wing.id.startsWith("ug_")) continue;
       const x1 = cx + Math.cos(wing.angleRad) * 24 * scale;
       const y1 = cy + Math.sin(wing.angleRad) * 24 * scale;
       const x2 = cx + Math.cos(wing.angleRad) * 52 * scale;
